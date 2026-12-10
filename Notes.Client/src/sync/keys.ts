@@ -93,3 +93,32 @@ export function repairTies(items: readonly { id: string, sortKey: string }[]): M
 
   return changes
 }
+
+/**
+ * The new key of a note dropped at `index` of the displayed list (already in its new order). The displayed list can be a filtered view (a group page) of `all`, every live note in display order.
+ * The note goes right after its new previous neighbour in the global order, or right before its new next neighbour when it is first. So it lands between its displayed neighbours without tying with a note outside the view.
+ * @returns undefined when no other note is displayed.
+ */
+export function keyForDrop(displayed: readonly { id: string, sortKey: string }[], all: readonly { id: string, sortKey: string }[], index: number): string | undefined {
+  const moved = displayed[index]
+  if (!moved) {
+    return undefined
+  }
+
+  const others = all.filter(note => note.id !== moved.id)
+  const prev = displayed[index - 1]
+  const next = displayed[index + 1]
+  const prevAt = prev ? others.findIndex(note => note.id === prev.id) : -1
+  const nextAt = next ? others.findIndex(note => note.id === next.id) : -1
+
+  if (prev && prevAt !== -1) {
+    return keyBetween(prev.sortKey, others[prevAt + 1]?.sortKey, others.slice(prevAt + 2).map(note => note.sortKey))
+  }
+
+  if (next && nextAt !== -1) {
+    return keyBetween(others[nextAt - 1]?.sortKey, next.sortKey, others.slice(nextAt + 1).map(note => note.sortKey))
+  }
+
+  // The neighbours aren't in the global list (it is out of date): use the displayed ones
+  return prev || next ? keyBetween(prev?.sortKey, next?.sortKey, displayed.slice(index + 2).map(note => note.sortKey)) : undefined
+}

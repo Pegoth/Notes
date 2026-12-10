@@ -28,7 +28,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P3 Client auth UI | Done 2026-12-10 |
 | P4 Server sync | Done 2026-12-10 |
 | P5 Client data layer | Done 2026-12-10 |
-| P6 Notes UI | Not started |
+| P6 Notes UI | Done 2026-12-10 |
 | P7 Checklist editor | Not started |
 | P8 PWA and offline | Not started |
 | P9 Android shell | Not started |
@@ -38,7 +38,10 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P6 (notes UI). If a new session's first message asks to continue, that is the go-ahead for P6. The rules are in plan §3.2 (the drawer's groups list), §3.3 (`index.vue`, `groups/[id].vue`, the Settings groups section), §3.4 (grid and ordering) and §3.5 (`NoteEditorDialog`); the checks are in the P6 row of §6. Read plan §3.8's "Details settled in P5" block first. The data layer is done: read and change data only through `stores/notes` (`liveNotes` is already sorted by key, `liveGroups` by name; `addNote`, `updateNote`, `deleteNote`, `addGroup`, `renameGroup`, `deleteGroup`), and call `syncStore.hold(id)` when the editor opens a note and `release(id)` when it closes. `keyBetween` in `sync/keys.ts` gives the key for a drop position. `Menu.vue` still has an empty `groups` placeholder for the drawer. Install `vue-draggable-plus` with bun first (plan §3.1). Checklist notes can be created in P6, but their editor is P7.
+**Next step:** P7 (checklist editor). If a new session's first message asks to continue, that is the go-ahead for P7. The rules are in plan §3.6 (`ChecklistEditor`, `ChecklistRow`, keyboard, `useTreeDrag`, collapse) and §3.4's "Interactive checklist preview"; the checks are in the P7 row of §6. Read the "Details settled in P6" block at the end of plan §3.5 first. Where P7 plugs in:
+- `NoteEditorDialog` shows `ChecklistPreview` where `ChecklistEditor` goes (marked with a comment). Its edits must go through the dialog's `setFields`/`write` (field-level writes, the version bookkeeping), and it must never mutate `model.items` in place: write a new tree.
+- `ChecklistPreview` is static (icons only); P7 adds the tick and collapse controls, writing with `notesStore.updateNote(id, note => …)` so the change is computed from the current record.
+- `utils/checklistTree.ts` already has `flattenVisible`, `countVisible`, `hasItemText` and the type conversions; P7 adds the editor operations and their vitest tables there.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -75,8 +78,13 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
 - P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
-- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P5 check, `admin` holds only note tombstones (sync revision 9).
-- Two-profile Playwright checks: open the second profile with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own module instance, so it can create and edit notes before the P6 UI exists.
+- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P6 check, `admin` holds a few test notes (one a conflict copy), a 17-entry checklist and the group "Utazás".
+- Two-profile Playwright checks: open the second profile with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own module instance, so it can create and edit notes directly.
+- Playwright drags of the notes grid (the plan §9 risk "vue-draggable-plus inside a CSS grid with touch" was checked in P6 and works): `locator.dragTo` works (Sortable uses native HTML5 drag on desktop); raw `page.mouse` moves don't start it. Touch drags work through CDP `Input.dispatchTouchEvent` in a `browser.newContext({ hasTouch: true, isMobile: true })`: hold longer than the 200 ms touch delay, then move. Wait for the 1.5 s sync before closing such a context, or its edits are lost.
+- The "second device" for conflict checks is Windows PowerShell 5.1 (there is no `pwsh`): `Invoke-RestMethod` with `-SessionVariable` against `https://localhost:9852` works because the dev certificate is trusted; send `X-Notes-Client: 1`.
+- `vue-draggable-plus` declares its component props without types, so a bare boolean attribute arrives as `""` (falsy). Bind booleans explicitly (`:delay-on-touch-only="true"`); without that the 200 ms delay applied to mouse drags too.
+- Vuetify overlays have `closeOnBack` on by default: on Back they cancel the navigation and close themselves. A dialog the route opens and closes (the note editor) needs `:close-on-back="false"`.
+- `Timeout.InfiniteTimeSpan` is −1 ms, so `delay <= TimeSpan.Zero` is true for it. `MaintenanceService` treated "disabled" as "due" and ran in a tight loop in Development and in every test host until P6 fixed it (`MaintenanceTests.Disabled_NeverRuns`).
 - After new dependencies are added, the first `bun dev` page load can log "504 (Outdated Optimize Dep)" while Vite re-optimizes and reloads; it isn't an app error.
 - Vitest runs in the `node` environment, which has no `window`: code that adds global listeners must be safe to construct and stop without them (see `SyncEngine.start`/`stop`). The engine tests drive it through `test/fakeSyncServer.ts`, so they need no `document` either as long as they don't call `start()`.
 - `jb cleanupcode` moves some `[Theory]` test methods above the `[Fact]`s and drops the final newline in C# files; that is expected formatting churn.
@@ -165,5 +173,9 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `stores/sync` owns the one `SyncEngine` (`sync/engine.ts`). `App.vue` starts it when the session has a user and stops it when the session is cleared; the login page starts it before redirecting. Logout runs `finalSync()` and then `deleteLocalData()`.
   - The merge logic is pure (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`) and covered by vitest tables. Engine scenarios run against `test/fakeSyncServer.ts`, which mirrors the server's §2.7 rules; keep it in step when the server rules change.
   - `ApiError` lives in `services/apiError.ts` so the sync code doesn't load `api.ts`; `useApi().syncApi` makes background requests.
+- Notes UI (plan §3.3–§3.5 and its "Details settled in P6"):
+  - `NotesView` (toolbar, `NotesGrid`, `NoteEditorDialog`) is shared by `index.vue` and `groups/[id].vue`.
+  - The editor follows the `note` query through `composables/useNoteDialog.ts` (`open`, `openNew`, `close`); use it rather than pushing the query by hand, so Back keeps closing the dialog.
+  - `NotesGrid` keeps a local copy of the list for the drag library and computes the dropped note's key with `keyForDrop`.
 
 **Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

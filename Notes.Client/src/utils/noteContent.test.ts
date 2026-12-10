@@ -1,0 +1,114 @@
+import type { ChecklistItemData } from "@/models/api.ts"
+import { describe, expect, it } from "vitest"
+import { checklistToText, countVisible, flattenVisible, MAX_CHECKLIST_ITEMS, MAX_ITEM_TEXT_LENGTH, textToChecklist } from "./checklistTree.ts"
+import { convertContent, isNoteEmpty, MAX_TEXT_LENGTH } from "./noteContent.ts"
+
+function entry(text: string, children: ChecklistItemData[] = [], flags: { checked?: boolean, collapsed?: boolean } = {}): ChecklistItemData {
+  return { id: text, text, checked: flags.checked ?? false, collapsed: flags.collapsed ?? false, children }
+}
+
+// Ids made in order, so results can be compared
+function idMaker() {
+  let next = 0
+  return () => `id${++next}`
+}
+
+// The tree without ids, to compare conversions
+function shape(items: ChecklistItemData[]): unknown {
+  return items.map(item => ({ text: item.text, checked: item.checked, children: shape(item.children) }))
+}
+
+describe("checklistToText and textToChecklist", () => {
+  const tree = [
+    entry("Shop", [entry("Milk", [], { checked: true }), entry("Bread", [entry("Rye")])]),
+    entry("", []),
+    entry("Call  mum", [], { checked: true })
+  ]
+
+  it("writes one line per entry with indentation and check marks", () => {
+    expect(checklistToText(tree)).toBe("Shop\n  [x] Milk\n  Bread\n    Rye\n\n[x] Call  mum")
+  })
+
+  it("reads back the same tree", () => {
+    expect(shape(textToChecklist(checklistToText(tree), idMaker())!)).toEqual(shape(tree))
+  })
+
+  it("keeps the text of a text note", () => {
+    const text = "a\n  b\n    [x] c\n\nd "
+    expect(checklistToText(textToChecklist(text, idMaker())!)).toBe(text)
+  })
+
+  it("gives new ids and no collapsed flags", () => {
+    const items = textToChecklist("a\n  b", idMaker())!
+    expect(items[0]).toEqual({ id: "id1", text: "a", checked: false, collapsed: false, children: [{ id: "id2", text: "b", checked: false, collapsed: false, children: [] }] })
+  })
+
+  it("indents at most one level deeper than the line before, keeping the extra spaces in the text", () => {
+    expect(shape(textToChecklist("      a\n      b", idMaker())!)).toEqual(shape([entry("      a", [entry("    b")])]))
+  })
+
+  it("keeps an odd space in the text", () => {
+    expect(shape(textToChecklist("a\n   b", idMaker())!)).toEqual(shape([entry("a", [entry(" b")])]))
+  })
+
+  it("stops at 8 levels", () => {
+    const text = Array.from({ length: 10 }, (_, i) => "  ".repeat(i) + i).join("\n")
+    let items = textToChecklist(text, idMaker())!
+    let depth = 0
+    while (items.length > 0) {
+      depth++
+      items = items.at(-1)!.children
+    }
+    expect(depth).toBe(8)
+  })
+
+  it("turns empty text into an empty checklist", () => {
+    expect(textToChecklist("", idMaker())).toEqual([])
+  })
+
+  it("refuses text beyond the checklist limits", () => {
+    expect(textToChecklist(Array.from({ length: MAX_CHECKLIST_ITEMS + 1 }, () => "x").join("\n"), idMaker())).toBeNull()
+    expect(textToChecklist("x".repeat(MAX_ITEM_TEXT_LENGTH + 1), idMaker())).toBeNull()
+    expect(textToChecklist("x".repeat(MAX_ITEM_TEXT_LENGTH), idMaker())).toHaveLength(1)
+  })
+})
+
+describe("flattenVisible", () => {
+  const tree = [entry("a", [entry("b", [entry("c")])], { collapsed: false }), entry("d", [entry("e")], { collapsed: true }), entry("f")]
+
+  it("lists entries in pre-order with their depth, skipping collapsed children", () => {
+    expect(flattenVisible(tree).map(e => `${e.depth}${e.item.text}`)).toEqual(["0a", "1b", "2c", "0d", "0f"])
+    expect(countVisible(tree)).toBe(5)
+  })
+
+  it("stops at the limit", () => {
+    expect(flattenVisible(tree, 2).map(e => e.item.text)).toEqual(["a", "b"])
+  })
+})
+
+describe("isNoteEmpty", () => {
+  it.each([
+    [{ title: " ", type: "Text", text: " \n", items: null }, true],
+    [{ title: "", type: "Text", text: "x", items: null }, false],
+    [{ title: "x", type: "Text", text: "", items: null }, false],
+    [{ title: "", type: "Checklist", text: null, items: [entry(" ", [entry("")])] }, true],
+    [{ title: "", type: "Checklist", text: null, items: [entry("", [entry("x")])] }, false]
+  ] as const)("%o is %s", (note, expected) => {
+    expect(isNoteEmpty({ ...note, items: note.items ? [...note.items] : null })).toBe(expected)
+  })
+})
+
+describe("convertContent", () => {
+  it("converts both ways", () => {
+    const checklist = convertContent({ type: "Text", text: "a\n  [x] b", items: null }, "Checklist")!
+    expect(checklist.text).toBeNull()
+    expect(shape(checklist.items!)).toEqual(shape([entry("a", [entry("b", [], { checked: true })])]))
+    expect(convertContent(checklist, "Text")).toEqual({ type: "Text", text: "a\n  [x] b", items: null })
+  })
+
+  it("refuses a checklist whose text would be too long", () => {
+    const items = Array.from({ length: 60 }, (_, i) => entry(`${i}`.padEnd(MAX_ITEM_TEXT_LENGTH, "x")))
+    expect(convertContent({ type: "Checklist", text: null, items }, "Text")).toBeNull()
+    expect(60 * MAX_ITEM_TEXT_LENGTH > MAX_TEXT_LENGTH).toBe(true)
+  })
+})

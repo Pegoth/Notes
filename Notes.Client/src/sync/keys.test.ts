@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compareByKey, compareOrdinal, isValidKey, keyBetween, repairTies } from "./keys.ts"
+import { compareByKey, compareOrdinal, isValidKey, keyBetween, keyForDrop, repairTies } from "./keys.ts"
 
 function note(id: string, sortKey: string) {
   return { id, sortKey }
@@ -124,5 +124,52 @@ describe("repairTies", () => {
 
     expect([...second.entries()].toSorted()).toEqual([...first.entries()].toSorted())
     expect(repairTies(apply(items, first)).size).toBe(0)
+  })
+})
+
+describe("keyForDrop", () => {
+  // Moves the note at `from` to `to` and returns the list in its new order
+  function move<T>(list: T[], from: number, to: number): T[] {
+    const result = [...list]
+    result.splice(to, 0, ...result.splice(from, 1))
+    return result
+  }
+
+  const all = [note("a", "a0"), note("b", "a1"), note("c", "a2"), note("d", "a3"), note("e", "a4")]
+
+  it("places the note between its neighbours in the full list", () => {
+    const displayed = move(all, 0, 2) // b c a d e
+    const key = keyForDrop(displayed, all, 2)!
+    expect(key > "a2" && key < "a3").toBe(true)
+  })
+
+  it("moves to the start and the end", () => {
+    expect(keyForDrop(move(all, 3, 0), all, 0)! < "a0").toBe(true)
+    expect(keyForDrop(move(all, 1, 4), all, 4)! > "a4").toBe(true)
+  })
+
+  it("lands right after the previous note of a filtered view, without tying with notes outside it", () => {
+    // The group shows a, c and e; e moves between a and c, where b sits outside the group
+    const displayed = [all[0]!, all[4]!, all[2]!]
+    const key = keyForDrop(displayed, all, 1)!
+    expect(key > "a0" && key < "a1").toBe(true)
+  })
+
+  it("lands right before the next note when it becomes the first of a filtered view", () => {
+    // The group shows b and d; d moves before b, where a sits outside the group
+    const displayed = [all[3]!, all[1]!]
+    const key = keyForDrop(displayed, all, 0)!
+    expect(key > "a0" && key < "a1").toBe(true)
+  })
+
+  it("skips a note that ties with the previous one", () => {
+    // b and c tie; d moves after b
+    const tied = [note("a", "a0"), note("b", "a1"), note("c", "a1"), note("d", "a2")]
+    const displayed = [tied[0]!, tied[1]!, tied[3]!, tied[2]!]
+    expect(keyForDrop(displayed, tied, 2)! > "a1").toBe(true)
+  })
+
+  it("needs no key when the note is alone", () => {
+    expect(keyForDrop([all[0]!], all, 0)).toBeUndefined()
   })
 })

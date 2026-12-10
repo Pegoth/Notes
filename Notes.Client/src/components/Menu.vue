@@ -60,6 +60,7 @@
   import { useLocale } from "vuetify/framework"
   import i18n, { supportedLanguages } from "@/plugins/i18n.ts"
   import { useAppStore } from "@/stores/app.ts"
+  import { useNotesStore } from "@/stores/notes.ts"
 
   withDefaults(defineProps<{
     hasDrawer?: boolean
@@ -71,11 +72,12 @@
 
   const { t } = useI18n()
   const appStore = useAppStore()
+  const notesStore = useNotesStore()
   const locale = useLocale()
   const languages = supportedLanguages.map(l => ({ value: l, text: t("language", 1, { locale: l }) }))
 
-  // Filled from the local note store in P6, sorted by name
-  const groups: { id: string, name: string }[] = []
+  // Sorted by name
+  const groups = computed(() => notesStore.liveGroups)
 
   watch(() => appStore.locale, newLocale => {
     if (newLocale) {

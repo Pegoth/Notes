@@ -1,0 +1,503 @@
+<template>
+  <!-- The route opens and closes it, so Vuetify mustn't cancel Back to close it itself -->
+  <v-dialog
+    :close-on-back="false"
+    :fullscreen="xs"
+    max-width="800"
+    :model-value="model !== undefined"
+    scrollable
+    @update:model-value="value => !value && close()"
+  >
+    <v-card v-if="model" class="note-editor">
+      <v-toolbar color="surface" density="comfortable" :extended="xs">
+        <v-text-field
+          :autofocus="isNew && model.type === 'Checklist'"
+          class="note-editor__title ms-4"
+          hide-details
+          :maxlength="MAX_TITLE_LENGTH"
+          :model-value="model.title"
+          :placeholder="t('title')"
+          single-line
+          variant="plain"
+          @update:model-value="setTitle"
+        />
+
+        <template #append>
+          <v-menu>
+            <template #activator="{ props: menuProps }">
+              <Tooltip location="bottom" :text="t('type')">
+                <template #activator="{ props: tooltipProps }">
+                  <v-btn :aria-label="t('type')" :icon="typeIcons[model.type]" v-bind="mergeProps(menuProps, tooltipProps ?? {})" />
+                </template>
+              </Tooltip>
+            </template>
+
+            <v-list density="compact">
+              <v-list-item
+                v-for="type in noteTypes"
+                :key="type"
+                :active="model.type === type"
+                :prepend-icon="typeIcons[type]"
+                :title="t(`types.${type}`)"
+                @click="setType(type)"
+              />
+            </v-list>
+          </v-menu>
+
+          <v-select
+            v-if="!xs"
+            class="note-editor__group mx-2"
+            density="compact"
+            hide-details
+            :items="groupItems"
+            :model-value="model.groupId ?? NO_GROUP"
+            prepend-inner-icon="mdi-folder-outline"
+            variant="underlined"
+            @update:model-value="setGroup"
+          />
+
+          <ConfirmDialog v-if="noteId" :title="t('deleteTitle')" @confirm="remove">
+            <template #activator="{ props: confirmProps }">
+              <Tooltip location="bottom" :text="t('delete')">
+                <template #activator="{ props: tooltipProps }">
+                  <v-btn :aria-label="t('delete')" icon="mdi-delete-outline" v-bind="mergeProps(confirmProps, tooltipProps ?? {})" />
+                </template>
+              </Tooltip>
+            </template>
+
+            {{ t("deleteMessage") }}
+          </ConfirmDialog>
+
+          <Tooltip location="bottom" :text="t('close')">
+            <template #activator="{ props: tooltipProps }">
+              <v-btn :aria-label="t('close')" icon="mdi-close" v-bind="tooltipProps" @click="close" />
+            </template>
+          </Tooltip>
+        </template>
+
+        <template v-if="xs" #extension>
+          <v-select
+            class="mx-4"
+            density="compact"
+            hide-details
+            :items="groupItems"
+            :model-value="model.groupId ?? NO_GROUP"
+            prepend-inner-icon="mdi-folder-outline"
+            variant="underlined"
+            @update:model-value="setGroup"
+          />
+        </template>
+      </v-toolbar>
+
+      <v-divider />
+
+      <v-card-text>
+        <v-textarea
+          v-if="model.type === 'Text'"
+          auto-grow
+          :autofocus="isNew"
+          hide-details
+          :maxlength="MAX_TEXT_LENGTH"
+          :model-value="model.text ?? ''"
+          :placeholder="t('text')"
+          rows="8"
+          variant="plain"
+          @update:model-value="setText"
+        />
+
+        <!-- P7 replaces this with ChecklistEditor -->
+        <ChecklistPreview v-else :items="model.items ?? []" />
+      </v-card-text>
+    </v-card>
+
+    <GroupNameDialog v-model="groupDialog" @save="addGroup" />
+  </v-dialog>
+</template>
+
+<script setup lang="ts">
+  import type { NoteRecord } from "@/db/database.ts"
+  import type { NoteType } from "@/models/api.ts"
+  import type { NoteFields } from "@/sync/merge.ts"
+  import { mergeProps } from "vue"
+  import { useDisplay } from "vuetify/framework"
+  import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
+  import { addAlert } from "@/services/alert.ts"
+  import { useNotesStore } from "@/stores/notes.ts"
+  import { useSyncStore } from "@/stores/sync.ts"
+  import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
+  import { itemsEqual } from "@/utils/checklistTree.ts"
+  import { convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
+
+  // The fields the editor changes
+  type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId">
+
+  /**
+   * The bookkeeping of one opened note. Writes still running when another note opens keep working on their own session.
+   */
+  interface Session {
+    // Undefined for a new note until it is saved
+    id?: string
+    // The new note is being saved
+    creating?: Promise<string | undefined>
+    // Opened from the "new" query
+    isNew: boolean
+    // The note was created by this session, so it is discarded if it ends up empty
+    createdHere: boolean
+    // The record was seen in the database, so its disappearance means it was deleted
+    seen: boolean
+    deleted: boolean
+    // The fields as the editor last wrote or loaded them
+    synced: EditorModel
+    // Writes that haven't finished
+    pending: number
+    // The record's localVersion after the editor's last write; older versions are stale reads
+    lastOwnVersion: number
+  }
+
+  const props = defineProps<{
+    // The group of new notes
+    groupId?: string
+  }>()
+
+  // Select values besides the group ids, which are UUIDs (null isn't a selectable value)
+  const NO_GROUP = ""
+  const NEW_GROUP = "new"
+  const noteTypes: NoteType[] = ["Text", "Checklist"]
+  const typeIcons: Record<NoteType, string> = { Text: "mdi-note-text-outline", Checklist: "mdi-checkbox-marked-outline" }
+
+  const { t } = useI18n()
+  const { xs } = useDisplay()
+  const notesStore = useNotesStore()
+  const syncStore = useSyncStore()
+  const { noteQuery, newType, close: closeDialog, replace, addBackEntry } = useNoteDialog()
+
+  // What the editor shows; undefined while closed
+  const model = ref<EditorModel>()
+  // The open note's id; undefined for a new note that isn't saved yet
+  const noteId = ref<string>()
+  const isNew = ref(false)
+  const groupDialog = ref(false)
+  // Opening waits until a missing Back entry has been added
+  const started = ref(false)
+  let session: Session | undefined
+  let closeRequestedAt = 0
+
+  const record = computed(() => noteId.value === undefined ? undefined : notesStore.notes.find(note => note.id === noteId.value))
+
+  const groupItems = computed(() => [
+    { title: t("noGroup"), value: NO_GROUP },
+    ...notesStore.liveGroups.map(group => ({ title: group.name, value: group.id })),
+    { title: t("newGroup"), value: NEW_GROUP }
+  ])
+
+  function fieldsOf(note: EditorModel): EditorModel {
+    return { type: note.type, title: note.title, text: note.text, items: note.items, groupId: note.groupId }
+  }
+
+  // #region Opening and closing
+  void addBackEntry().finally(() => {
+    started.value = true
+  })
+
+  watch([noteQuery, () => notesStore.loaded, started], follow, { immediate: true })
+
+  // Opens the note in the query, after ending the previous one
+  function follow() {
+    if (!started.value) {
+      return
+    }
+
+    const query = noteQuery.value
+    const current = session
+    // Already open: the same note, or the new note before it got its id
+    if (current && query !== undefined && (query === current.id || (query === NEW_NOTE && current.isNew && current.id === undefined))) {
+      return
+    }
+
+    if (query !== undefined && query !== NEW_NOTE && !notesStore.loaded) {
+      // The local data hasn't been read yet
+      return
+    }
+
+    end()
+    closeRequestedAt = 0
+
+    if (query === NEW_NOTE) {
+      const fields: EditorModel = { ...emptyContent(newType.value), title: "", groupId: props.groupId ?? null }
+      begin({ isNew: true, createdHere: false, seen: false, deleted: false, synced: fieldsOf(fields), pending: 0, lastOwnVersion: 0 })
+      return
+    }
+
+    if (query === undefined) {
+      return
+    }
+
+    const note = notesStore.notes.find(n => n.id === query)
+    if (!note || note.deleted) {
+      close()
+      return
+    }
+
+    syncStore.hold(note.id)
+    begin({ id: note.id, isNew: false, createdHere: false, seen: true, deleted: false, synced: fieldsOf(note), pending: 0, lastOwnVersion: note.localVersion })
+  }
+
+  function begin(next: Session) {
+    session = next
+    noteId.value = next.id
+    isNew.value = next.isNew
+    model.value = fieldsOf(next.synced)
+  }
+
+  // Ends the open session: a new note left empty is discarded, and server changes kept while it was open are merged
+  function end() {
+    const ended = session
+    const fields = model.value
+    session = undefined
+    noteId.value = undefined
+    model.value = undefined
+    if (!ended || !fields) {
+      return
+    }
+
+    void finish(ended, fields)
+  }
+
+  async function finish(ended: Session, fields: EditorModel) {
+    const id = ended.id ?? await ended.creating
+    if (id === undefined) {
+      return
+    }
+
+    if (ended.createdHere && !ended.deleted && isNoteEmpty(fields)) {
+      await notesStore.deleteNote(id)
+    }
+
+    await syncStore.release(id)
+  }
+
+  function close() {
+    // The dialog, a delete and the record watcher can all ask at once; only one Back is wanted
+    if (Date.now() - closeRequestedAt < 1000) {
+      return
+    }
+
+    closeRequestedAt = Date.now()
+    closeDialog()
+  }
+
+  onBeforeUnmount(end)
+  // #endregion
+
+  // #region Changes from elsewhere
+  // Another tab or the sync engine changed the note: show the changed fields. The editor's own writes are recognized by their version.
+  watch(record, note => {
+    const current = session
+    const fields = model.value
+    if (!current || !fields || current.id === undefined || current.id !== noteId.value) {
+      return
+    }
+
+    if (!note || note.deleted) {
+      if (current.seen && !current.deleted) {
+        close()
+      }
+      return
+    }
+
+    current.seen = true
+    if (current.pending > 0 || note.localVersion < current.lastOwnVersion) {
+      return
+    }
+
+    const { synced } = current
+    for (const key of ["type", "title", "text", "groupId"] as const) {
+      if (note[key] !== synced[key]) {
+        Object.assign(synced, { [key]: note[key] })
+        Object.assign(fields, { [key]: note[key] })
+      }
+    }
+
+    if (!itemsEqual(note.items, synced.items)) {
+      synced.items = note.items
+      fields.items = note.items
+    }
+  })
+  // #endregion
+
+  // #region Editing
+  // Saves a field change: a field-level read-modify-write of the record, never a put of the editor's state
+  async function write(current: Session, changes: (note: NoteRecord) => Partial<EditorModel>): Promise<Partial<EditorModel> | undefined> {
+    current.pending++
+    try {
+      const id = current.id ?? await current.creating
+      if (id === undefined) {
+        return undefined
+      }
+
+      let written: Partial<EditorModel> | undefined
+      await notesStore.updateNote(id, note => {
+        written = changes(note)
+        current.lastOwnVersion = note.localVersion + 1
+        Object.assign(current.synced, written)
+        return written
+      })
+      return written
+    } finally {
+      current.pending--
+    }
+  }
+
+  // A new note is saved at its first non-empty input
+  function create(current: Session, fields: EditorModel) {
+    const values = fieldsOf(fields)
+    current.pending++
+    current.creating = notesStore.addNote(values)
+      .then(id => {
+        current.id = id
+        current.createdHere = true
+        current.lastOwnVersion = 1
+        current.synced = values
+        if (session === current) {
+          noteId.value = id
+          syncStore.hold(id)
+          void replace(id)
+        }
+
+        return id as string | undefined
+      })
+      .catch((error: unknown) => {
+        console.error(error)
+        return undefined
+      })
+      .finally(() => {
+        current.pending--
+      })
+  }
+
+  function setFields(changes: Partial<EditorModel>) {
+    const current = session
+    const fields = model.value
+    if (!current || !fields) {
+      return
+    }
+
+    Object.assign(fields, changes)
+    if (current.id === undefined && !current.creating) {
+      if (!isNoteEmpty(fields)) {
+        create(current, fields)
+      }
+      return
+    }
+
+    void write(current, () => changes)
+  }
+
+  function setTitle(title: string) {
+    setFields({ title })
+  }
+
+  function setText(text: string) {
+    setFields({ text })
+  }
+
+  function setGroup(value: string) {
+    if (value === NEW_GROUP) {
+      groupDialog.value = true
+      return
+    }
+
+    setFields({ groupId: value === NO_GROUP ? null : value })
+  }
+
+  async function addGroup(name: string) {
+    const id = await notesStore.addGroup(name)
+    setFields({ groupId: id })
+  }
+
+  async function setType(type: NoteType) {
+    const current = session
+    const fields = model.value
+    if (!current || !fields || fields.type === type) {
+      return
+    }
+
+    // Checked on what the editor shows; the stored content is converted inside the write
+    const converted = convertContent(fields, type)
+    if (!converted) {
+      addAlert({ type: "warning", message: t("tooLong") })
+      return
+    }
+
+    if (current.id === undefined && !current.creating) {
+      Object.assign(fields, converted)
+      return
+    }
+
+    const written = await write(current, note => convertContent(note, type) ?? {})
+    if (written && session === current) {
+      Object.assign(fields, written)
+    }
+  }
+
+  async function remove() {
+    const current = session
+    if (!current) {
+      return
+    }
+
+    const id = current.id ?? await current.creating
+    current.deleted = true
+    if (id !== undefined) {
+      await notesStore.deleteNote(id)
+    }
+
+    close()
+  }
+  // #endregion
+</script>
+
+<style scoped>
+  .note-editor__title :deep(input) {
+    font-size: 1.25rem;
+  }
+
+  .note-editor__group {
+    max-width: 200px;
+    min-width: 160px;
+  }
+</style>
+
+<i18n lang="json" locale="en">
+{
+  "title": "Title",
+  "text": "Note",
+  "type": "Type",
+  "types": {
+    "Text": "Text",
+    "Checklist": "Checklist"
+  },
+  "noGroup": "No group",
+  "newGroup": "New group…",
+  "deleteTitle": "Delete note",
+  "deleteMessage": "Delete this note?",
+  "tooLong": "This note is too long to convert."
+}
+</i18n>
+
+<i18n lang="json" locale="hu">
+{
+  "title": "Cím",
+  "text": "Jegyzet",
+  "type": "Típus",
+  "types": {
+    "Text": "Szöveg",
+    "Checklist": "Teendőlista"
+  },
+  "noGroup": "Nincs csoport",
+  "newGroup": "Új csoport…",
+  "deleteTitle": "Jegyzet törlése",
+  "deleteMessage": "Törli ezt a jegyzetet?",
+  "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz."
+}
+</i18n>

@@ -711,6 +711,17 @@ builder.Build().Run();
 
 **Remote changes** to the open note are kept in `pendingServer` and merged when the editor closes. If `localVersion` changes from outside (another tab), the editor model reloads.
 
+**Details settled in P6** (§3.3–§3.5)
+- **Components:** `NotesView` holds the toolbar, `NotesGrid` and `NoteEditorDialog`; `index.vue` and `groups/[id].vue` only add the page title. `GroupNameDialog` adds and renames groups (Settings and the editor's "New group…"). `ChecklistPreview` is static until P7 makes it interactive; the editor shows it in place of `ChecklistEditor` until then.
+- **Dialog routing** (`composables/useNoteDialog.ts`):
+  - A new note is `?note=new`, plus `&type=checklist` for a checklist. Its first non-empty input saves it and replaces the query with its id, so Back still closes the dialog.
+  - Opening pushes the query with the history state `noteDialog: true`; closing goes back when that state is present and replaces the query otherwise. A page opened with `?note=` (no such state) replaces itself without the query and pushes it again.
+  - The editor's `v-dialog` has `close-on-back="false"`: Vuetify's default cancels the Back navigation to close the overlay itself, which fights the route.
+- **Editor writes:** each input is a field-level `updateNote`. A change from elsewhere is shown only when no write of the editor is pending and the record's `localVersion` isn't older than the editor's last write; then the fields that differ from what the editor last wrote are taken over.
+- **Drop key** (`keyForDrop` in `sync/keys.ts`): the note goes right after its new previous neighbour in the *global* order (or right before its next one when it becomes first), so a move on a group page lands between its displayed neighbours without tying with a note outside the group.
+- **Cards** show at most 10 visible checklist entries; "+N more" is in the card footer, outside the faded content.
+- **Type conversion** (`utils/noteContent.ts`, `checklistTree.ts`): text → checklist turns every line into an entry, including empty lines; a line is at most one level deeper than the one before and at most 8 deep, and indentation beyond that stays in its text. A conversion that would break the server limits (2000 entries, 2000 characters an entry, 100 000 characters of text) is refused with a warning. A multi-line entry becomes several entries.
+
 ### 3.6 Checklist editor (`ChecklistEditor`, `ChecklistRow`)
 **Rows**
 - The tree `{id, text, checked, collapsed, children}` is rendered as flattened rows (`utils/checklistTree.ts`), skipping the descendants of collapsed entries.
