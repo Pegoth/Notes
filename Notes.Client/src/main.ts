@@ -1,9 +1,24 @@
 import { createApp } from "vue"
 import { registerPlugins } from "@/plugins"
+import { ApiError } from "@/services/api.ts"
 import App from "./App.vue"
 import "unfonts.css"
 import "@/styles/site.css"
 
 const app = createApp(App)
 registerPlugins(app)
+
+// Failed API requests were already reported to the user, so callers can let them propagate
+app.config.errorHandler = error => {
+  if (!(error instanceof ApiError)) {
+    console.error(error)
+  }
+}
+
+window.addEventListener("unhandledrejection", event => {
+  if (event.reason instanceof ApiError) {
+    event.preventDefault()
+  }
+})
+
 app.mount("#app")

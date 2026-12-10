@@ -165,8 +165,11 @@ public class AdminTests
         var             client  = factory.CreateApiClient();
         await client.LoginAsAdmin();
 
-        // Fresh right after login
+        // Fresh right after login, and Me says until when
         Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Admin/Users")).StatusCode);
+        var freshUntil = (await client.GetJson<MeResponse>("/api/Auth/Me")).FreshUntil;
+        Assert.NotNull(freshUntil);
+        Assert.Equal(factory.Clock.GetUtcNow().UtcDateTime.AddMinutes(1), freshUntil.Value, TimeSpan.FromSeconds(1));
 
         // Development uses a 1 minute window
         factory.Clock.Advance(TimeSpan.FromMinutes(2));
@@ -181,8 +184,8 @@ public class AdminTests
 
         Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Admin/Users")).StatusCode);
 
-        // The session itself never needed the fresh window
-        Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Auth/Me")).StatusCode);
+        // The session itself never needed the fresh window, and Me reports the new one
+        Assert.Equal(validUntil, (await client.GetJson<MeResponse>("/api/Auth/Me")).FreshUntil);
     }
 
     [Fact]

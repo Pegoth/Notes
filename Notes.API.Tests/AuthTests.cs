@@ -25,6 +25,7 @@ public class AuthTests
         Assert.Equal(NotesApiFactory.AdminUserName, me.UserName);
         Assert.True(me.IsAdmin);
         Assert.Equal(kind, me.SessionKind);
+        Assert.Equal(factory.Clock.GetUtcNow().UtcDateTime.AddMinutes(1), me.FreshUntil);
 
         var cookie = response.GetSessionSetCookie();
         Assert.NotNull(cookie);

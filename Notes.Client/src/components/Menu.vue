@@ -16,6 +16,7 @@
       />
 
       <DarkModeToggle />
+      <UserMenu v-if="hasAccount" />
     </template>
   </v-app-bar>
 

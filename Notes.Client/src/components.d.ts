@@ -11,13 +11,22 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AddUserDialog: typeof import('./components/AddUserDialog.vue')['default']
     AlertHolder: typeof import('./components/AlertHolder.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
     DarkModeToggle: typeof import('./components/DarkModeToggle.vue')['default']
     Menu: typeof import('./components/Menu.vue')['default']
     PageTitle: typeof import('./components/PageTitle.vue')['default']
+    PasswordField: typeof import('./components/PasswordField.vue')['default']
+    ReauthDialog: typeof import('./components/ReauthDialog.vue')['default']
+    ResetPasswordDialog: typeof import('./components/ResetPasswordDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SettingsAbout: typeof import('./components/SettingsAbout.vue')['default']
+    SettingsAccount: typeof import('./components/SettingsAccount.vue')['default']
+    SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']
     Tooltip: typeof import('./components/Tooltip.vue')['default']
+    UserMenu: typeof import('./components/UserMenu.vue')['default']
+    UserNameField: typeof import('./components/UserNameField.vue')['default']
   }
 }

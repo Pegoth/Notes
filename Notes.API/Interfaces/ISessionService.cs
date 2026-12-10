@@ -56,6 +56,11 @@ public interface ISessionService
     bool IsFresh(DateTime? reauthenticatedAt);
 
     /// <summary>
+    ///     When a session reauthenticated at <paramref name="reauthenticatedAt" /> stops being fresh, or null when it never was.
+    /// </summary>
+    DateTime? GetFreshUntil(DateTime? reauthenticatedAt);
+
+    /// <summary>
     ///     Drops every cached session, so changed users and sessions are read again on their next request.
     /// </summary>
     void InvalidateCache();

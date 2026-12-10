@@ -79,7 +79,7 @@ public class SessionService
         db.Sessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
 
-        return new(session.Id, Base64Url.EncodeToString(tokenBytes), session.ExpiresAt);
+        return new(session.Id, Base64Url.EncodeToString(tokenBytes), session.ExpiresAt, session.ReauthenticatedAt);
     }
 
     public async Task<SessionValidationResult?> Validate(string token, bool device, CancellationToken cancellationToken)
@@ -184,7 +184,10 @@ public class SessionService
     }
 
     public bool IsFresh(DateTime? reauthenticatedAt)
-        => reauthenticatedAt is not null && reauthenticatedAt.Value + ReauthenticationWindow > UtcNow;
+        => GetFreshUntil(reauthenticatedAt) > UtcNow;
+
+    public DateTime? GetFreshUntil(DateTime? reauthenticatedAt)
+        => reauthenticatedAt + ReauthenticationWindow;
 
     public void InvalidateCache()
         => Interlocked.Increment(ref _generation);

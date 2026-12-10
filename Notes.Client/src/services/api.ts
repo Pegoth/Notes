@@ -1,0 +1,262 @@
+import type {
+  AdminPasswordResetRequest,
+  AdminUserCreateRequest,
+  AdminUserData,
+  AdminUserUpdateRequest,
+  ChangePasswordRequest,
+  ChangeUserNameRequest,
+  DeviceSessionCreateRequest,
+  DeviceSessionCreateResponse,
+  ErrorResponse,
+  InfoResponse,
+  LoginRequest,
+  MeResponse,
+  ReauthenticateRequest,
+  ReauthenticateResponse,
+  SessionData
+} from "@/models/api.ts"
+import axios, { type AxiosResponse } from "axios"
+import i18n from "@/plugins/i18n.ts"
+import router from "@/router"
+import { addAlert } from "@/services/alert.ts"
+import { requestReauthentication } from "@/services/reauth.ts"
+import { useSessionStore } from "@/stores/session.ts"
+
+// The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
+export const PROTOCOL_VERSION = 1
+
+declare module "axios" {
+  interface AxiosRequestConfig {
+    // Network errors raise no alert (startup and background requests)
+    background?: boolean
+    // Set on the retry after a password prompt, so it is retried only once
+    reauthenticated?: boolean
+  }
+}
+
+/**
+ * A failed API request. It was already reported (alert, password prompt or login redirect), so callers only need to stop.
+ */
+export class ApiError extends Error {
+  readonly status?: number
+  readonly code?: string
+
+  constructor(message: string, status?: number, code?: string, options?: ErrorOptions) {
+    super(message, options)
+    this.name = "ApiError"
+    this.status = status
+    this.code = code
+  }
+}
+
+const client = axios.create({
+  baseURL: "/api",
+  headers: {
+    "X-Notes-Client": String(PROTOCOL_VERSION)
+  }
+})
+
+client.interceptors.response.use(undefined, handleError)
+
+// #region Error handling
+async function handleError(error: unknown): Promise<AxiosResponse> {
+  if (!axios.isAxiosError(error)) {
+    throw error
+  }
+
+  const { config, response } = error
+
+  // Offline or the server is down
+  if (!response) {
+    if (!axios.isCancel(error) && !config?.background) {
+      addAlert({ type: "error", message: i18n.global.t("errors.network") })
+    }
+
+    throw new ApiError(error.message, undefined, undefined, { cause: error })
+  }
+
+  const data = response.data as Partial<ErrorResponse> | undefined
+  const code = typeof data?.code === "string" ? data.code : undefined
+  const apiError = new ApiError(data?.message ?? error.message, response.status, code, { cause: error })
+
+  switch (response.status) {
+    case 401: {
+      // Only a wrong login means something else than an ended session
+      if (code !== "InvalidCredentials") {
+        await onUnauthorized()
+        throw apiError
+      }
+      break
+    }
+    case 403: {
+      // Never log out on a 403
+      if (code === "ReauthenticationRequired" && config && !config.reauthenticated) {
+        if (await requestReauthentication()) {
+          return client.request({ ...config, reauthenticated: true })
+        }
+
+        throw apiError
+      }
+      break
+    }
+    case 426: {
+      await onClientOutdated()
+      throw apiError
+    }
+  }
+
+  showError(code, response)
+  throw apiError
+}
+
+function showError(code: string | undefined, response?: AxiosResponse) {
+  const key = `errors.${code}`
+  const retryAfter = Number(response?.headers["retry-after"])
+  const minutes = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter / 60) : 1
+
+  addAlert({
+    type: "error",
+    message: code && i18n.global.te(key) ? i18n.global.t(key, { minutes }) : i18n.global.t("errors.unknown")
+  })
+}
+
+// The session is gone: forget it and log in again, but keep the local data
+async function onUnauthorized() {
+  const session = useSessionStore()
+  const route = router.currentRoute.value
+
+  // Already handled by a concurrent request, or nothing to leave
+  if (route.meta.public || !session.isLoggedIn) {
+    return
+  }
+
+  session.clear()
+  addAlert({ type: "warning", message: i18n.global.t("errors.Unauthorized") })
+  await router.replace({ path: "/login", query: { redirect: route.fullPath } })
+}
+
+const outdatedReloadKey = "notes-outdated-reload"
+
+// The server no longer supports this build: fetch the new one
+async function onClientOutdated() {
+  // Reload at most once a minute, in case the new build isn't available yet
+  const lastReload = Number(sessionStorage.getItem(outdatedReloadKey))
+  if (Date.now() - lastReload < 60_000) {
+    showError("ClientOutdated")
+    return
+  }
+
+  sessionStorage.setItem(outdatedReloadKey, String(Date.now()))
+
+  if ("serviceWorker" in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration()
+      await registration?.update()
+    } catch {
+      // Reloading is still worth a try
+    }
+  }
+
+  location.reload()
+}
+// #endregion
+
+// #region Endpoints
+const authApi = {
+  async login(request: LoginRequest) {
+    const resp = await client.post<MeResponse>("Auth/Login", request)
+    return resp.data
+  },
+  async logout() {
+    await client.post("Auth/Logout")
+  },
+  async me() {
+    const resp = await client.get<MeResponse>("Auth/Me", { background: true })
+    return resp.data
+  },
+  async reauthenticate(password: string) {
+    const resp = await client.post<ReauthenticateResponse>("Auth/Reauthenticate", { password } satisfies ReauthenticateRequest)
+    return resp.data
+  }
+}
+
+const accountApi = {
+  async changeUserName(request: ChangeUserNameRequest) {
+    await client.put("Account/UserName", request)
+  },
+  async changePassword(request: ChangePasswordRequest) {
+    await client.put("Account/Password", request)
+  },
+  async sessions() {
+    const resp = await client.get<SessionData[]>("Account/Sessions")
+    return resp.data
+  },
+  async revokeSession(id: number) {
+    await client.delete(`Account/Sessions/${id}`)
+  },
+  async logoutEverywhere() {
+    await client.post("Account/LogoutEverywhere")
+  },
+  async createDeviceSession(request: DeviceSessionCreateRequest) {
+    const resp = await client.post<DeviceSessionCreateResponse>("Account/DeviceSession", request)
+    return resp.data
+  }
+}
+
+const adminApi = {
+  async users() {
+    const resp = await client.get<AdminUserData[]>("Admin/Users")
+    return resp.data
+  },
+  async createUser(request: AdminUserCreateRequest) {
+    const resp = await client.post<AdminUserData>("Admin/Users", request)
+    return resp.data
+  },
+  async updateUser(id: number, request: AdminUserUpdateRequest) {
+    await client.patch(`Admin/Users/${id}`, request)
+  },
+  async resetPassword(id: number, request: AdminPasswordResetRequest) {
+    await client.put(`Admin/Users/${id}/Password`, request)
+  },
+  async deleteUser(id: number) {
+    await client.delete(`Admin/Users/${id}`)
+  }
+}
+
+const infoApi = {
+  async get() {
+    const resp = await client.get<InfoResponse>("Info", { background: true })
+    return resp.data
+  }
+}
+
+export function useApi() {
+  return { authApi, accountApi, adminApi, infoApi }
+}
+// #endregion
+
+// #region Session helpers
+/**
+ * Refreshes the cached identity. Offline, the cached one stays in use.
+ */
+export async function refreshSession() {
+  const session = useSessionStore()
+  if (!session.isLoggedIn || !navigator.onLine) {
+    return
+  }
+
+  try {
+    session.set(await authApi.me())
+  } catch {
+    // Already handled: offline, or redirected to the login page
+  }
+}
+
+/**
+ * Forgets the cached identity and opens the login page.
+ */
+export async function endSession() {
+  useSessionStore().clear()
+  await router.replace("/login")
+}
+// #endregion

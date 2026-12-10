@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from "node:fs"
 import { fileURLToPath, URL } from "node:url"
 import VueI18nPlugin from "@intlify/unplugin-vue-i18n/vite"
 import Vue from "@vitejs/plugin-vue"
@@ -9,6 +10,8 @@ import { defineConfig } from "vite"
 import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify"
 import { VueRouterAutoImports } from "vue-router/unplugin"
 import VueRouter from "vue-router/vite"
+
+const appVersion = (JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf8")) as { version: string }).version
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -55,7 +58,12 @@ export default defineConfig({
     }),
     VueI18nPlugin()
   ],
-  define: { "process.env": {} },
+  define: {
+    "process.env": {},
+    // Shown in Settings > About
+    "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
+    "import.meta.env.VITE_BUILD_TIME": JSON.stringify(new Date().toISOString())
+  },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("src", import.meta.url))

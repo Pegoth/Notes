@@ -78,7 +78,8 @@ public class AuthController
             UserName    = user.UserName,
             IsAdmin     = user.IsAdmin,
             SessionId   = session.SessionId,
-            SessionKind = request.Kind
+            SessionKind = request.Kind,
+            FreshUntil  = sessions.GetFreshUntil(session.ReauthenticatedAt)
         });
     }
 
@@ -110,7 +111,8 @@ public class AuthController
             UserName    = User.Identity?.Name ?? "",
             IsAdmin     = User.IsAdmin(),
             SessionId   = SessionId,
-            SessionKind = SessionKind
+            SessionKind = SessionKind,
+            FreshUntil  = sessions.GetFreshUntil(User.GetReauthenticatedAt())
         }));
 
     /// <summary>

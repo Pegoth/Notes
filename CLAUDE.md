@@ -25,7 +25,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 |---|---|
 | P1 Foundation | Done 2026-12-10 |
 | P2 Server auth | Done 2026-12-10 |
-| P3 Client auth UI | Not started |
+| P3 Client auth UI | Done 2026-12-10 |
 | P4 Server sync | Not started |
 | P5 Client data layer | Not started |
 | P6 Notes UI | Not started |
@@ -38,7 +38,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P3 (client auth UI). If a new session's first message asks to continue, that is the go-ahead for P3. Start by adding `Notes.Client/src/models/api.nswag` (plan §3.1), then run the API (`dotnet run --project Notes.API --launch-profile https`), `bun run restore:dotnet-tools` and `bun run generate:api`. Then build `services/api.ts` and the `sessionStore` (plan §3.9, §3.2). The server's error codes are listed in plan §2.5 "Details settled in P2" and `Notes.API/Utils/ErrorCodes.cs`; each needs an `errors.<code>` string in en and hu.
+**Next step:** P4 (server sync). If a new session's first message asks to continue, that is the go-ahead for P4. The rules are in plan §2.7 (sync), §2.6 (the `Sync` and `Widget` endpoints and DTOs) and §2.8 (the tombstone purge, added to the existing `MaintenanceService`); the checks are in the P4 row of §6. `NoteDbo.Items` already has its JSON converter. Read the `WidgetController` gotcha below first. Finish by regenerating `Notes.Client/src/models/api.ts` (`bun run generate:api` with the API running) and adding `errors.<code>` strings in en and hu for any new error code.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -61,6 +61,14 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - EF Core opens SQLite connections with foreign keys on, so `ExecuteDeleteAsync` on sessions or users cascades in the database (child device sessions, a user's data). A test covers the device-session case.
 - P4: `WidgetController` must not derive from `ControllerWithUserBase`. That base's `[Authorize]` (the `Session` default policy) would be combined with the `Device` policy.
 - TestServer requests have no remote IP, so all anonymous requests in one test share a single per-IP rate-limit partition (10/s, and the `login` policy's 10/min). Keep a test under 10 logins.
+- P3 added `MeResponse.freshUntil` (plan §2.6), so the client can colour the Admin menu item without a request. `ISessionService.GetFreshUntil` is the one place that adds the reauthentication window.
+- VueUse 15's `useNow` has no `interval` option; pass `scheduler: callback => useIntervalFn(callback, ms)`.
+- ESLint's `unicorn/consistent-compound-words` rejects local names like `userName`; use `username` for locals and keep `userName` only where the API's DTOs use it.
+- Clear a Vuetify form by bumping its `:key`, not by emptying the fields: validation is async and re-shows "required" errors after `resetValidation()`.
+- In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
+- Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
+- P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
+- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3.
 
 ## Commands
 
@@ -131,5 +139,8 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - The app is always hosted at the root of its domain (`createWebHistory("/")`), because of the service-worker scope and the cookie path.
 - UI text must exist in both **`en` and `hu`**. `src/plugins/i18n.ts` holds only generic words, `errors.<code>` and page titles keyed by route path. Component strings go in the component's own `<i18n>` blocks.
 - Destructive actions go through `ConfirmDialog`, which skips the dialog when Ctrl, Shift, Alt or Meta is held.
+- API calls go through `useApi()` (`services/api.ts`), never a separate axios instance. Its interceptor reports every failure itself (alert, `ReauthDialog`, login redirect) and rejects with `ApiError`, so callers only `try/finally` their loading state. Mark requests the user didn't start with `{ background: true }` so a network error raises no alert. Plan §3.9 "Details settled in P3" has the rules.
+- Routes are public with `definePage({ meta: { public: true } })` and admin-only with `meta: { admin: true }`; everything else needs the cached session (`stores/session.ts`). Use `getLoginRedirect` from `@/router` for `?redirect=` values.
+- `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters).
 
 **Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

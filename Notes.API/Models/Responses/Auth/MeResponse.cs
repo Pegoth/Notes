@@ -13,4 +13,9 @@ public class MeResponse
     public required uint SessionId { get; set; }
 
     public required SessionKind SessionKind { get; set; }
+
+    /// <summary>
+    ///     Admin actions are allowed until then without asking for the password again. Null when the session was never reauthenticated.
+    /// </summary>
+    public DateTime? FreshUntil { get; set; }
 }

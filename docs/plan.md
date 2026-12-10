@@ -404,7 +404,7 @@ Every error body is `ErrorResponse { code, message? }`.
 | GET `/api/Info` | anonymous | → `InfoResponse {version, protocolVersion, minProtocolVersion}` | 200 |
 | POST `/api/Auth/Login` | anonymous, `login` limiter | `LoginRequest {userName, password, kind, deviceName?}` → `MeResponse`, plus the cookie | 200, 400, 401 `InvalidCredentials`, 429 `RateLimited`/`TooManyFailedLogins` |
 | POST `/api/Auth/Logout` | Session | revokes the current session and its children, clears the cookie | 204 |
-| GET `/api/Auth/Me` | Session | → `MeResponse {userId, userName, isAdmin, sessionId, sessionKind}` | 200, 401 |
+| GET `/api/Auth/Me` | Session | → `MeResponse {userId, userName, isAdmin, sessionId, sessionKind, freshUntil?}` | 200, 401 |
 | POST `/api/Auth/Reauthenticate` | Session, limiter | `ReauthenticateRequest {password}` → `ReauthenticateResponse {validUntil}` | 200, 400, 429 |
 | PUT `/api/Account/UserName` | Session, limiter | `ChangeUserNameRequest {newUserName, password}` | 204, 400, 409 `UserNameTaken`, 429 |
 | PUT `/api/Account/Password` | Session, limiter | `ChangePasswordRequest {currentPassword, newPassword}`; revokes the other sessions | 204, 400 |
@@ -420,6 +420,8 @@ Every error body is `ErrorResponse { code, message? }`.
 | PATCH `/api/Admin/Users/{id}` | Admin | `AdminUserUpdateRequest {userName?, isAdmin?}` | 204, 400 `Self`/`LastAdmin`, 404, 409 |
 | PUT `/api/Admin/Users/{id}/Password` | Admin | `AdminPasswordResetRequest {newPassword}`; revokes the target's sessions | 204, 404 |
 | DELETE `/api/Admin/Users/{id}` | Admin | deletes the user's data by cascade | 204, 400 `Self`, 404 |
+
+`MeResponse.freshUntil` (added in P3) is when the session's reauthentication window ends, or null if the session was never reauthenticated. Login sets it too, because a password login counts as a reauthentication. The client uses it to colour the Admin menu item.
 
 **Entity and change DTOs**
 - `GroupData {id, name, revision, createdAt, updatedAt, deleted}`
@@ -586,13 +588,15 @@ builder.Build().Run();
 
 **Stores**
 - `appStore` (persisted): `isDarkMode`, `isDrawerOpen`, `locale`, `openedMenuGroups` (the open drawer groups, default `["groups"]`).
-- `sessionStore` (persisted): `{ userId, userName, isAdmin }`. This lets the app open the right local DB while offline.
+- `sessionStore` (persisted): `{ userId, userName, isAdmin, freshUntil }`. This lets the app open the right local DB while offline. `ReauthDialog` updates `freshUntil` from `ReauthenticateResponse.validUntil`.
 
 **Router**
 - `createWebHistory("/")` with auto routes.
 - Guard:
   - Any route not marked `definePage({ meta: { public: true } })` requires a cached session user; otherwise redirect to `/login?redirect=…`.
-  - `/admin` also requires `isAdmin`.
+  - Routes marked `meta: { admin: true }` (`/admin`) also require `isAdmin`; others are sent to `/`.
+  - `/login` while signed in goes straight to its redirect target.
+  - The `redirect` query is followed only when it is a local path (starts with `/` but not `//`); otherwise it is `/`.
 - Workaround: on "Failed to fetch dynamically imported module", reload once, using a localStorage flag.
 
 **Page titles:** `PageTitle` (renderless) sets `document.title` to `"<title> | Notes"`.
@@ -615,7 +619,7 @@ builder.Build().Run();
   - **Groups** (`#groups`): add, rename, delete (confirm dialog; notes are kept).
   - **Sync and storage:** unsynced count, last sync, `storage.persist` status, "Sync now".
   - **Android app** (only when the bridge is present): widget refresh interval (off, 15 min, 30 min, 1 h, 2 h, 6 h) and a server-URL button that opens the native settings.
-  - **About:** server version and protocol, and the client build.
+  - **About:** server version and protocol, and the client version, protocol and build time (the version comes from `package.json`; both are injected through Vite `define` as `VITE_APP_VERSION` and `VITE_BUILD_TIME`).
 - **`admin.vue`** (admin only):
   - `v-data-table-virtual` with columns name, admin, created, last seen, note count and actions (toggle admin, reset-password dialog, delete through `ConfirmDialog`).
   - An "Add user" dialog with name, password entered twice, and an admin checkbox.
@@ -787,8 +791,19 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - 401 → clear the session store and go to `/login?redirect=`. This doesn't apply on `/login` itself, or to `Auth/Me` while offline.
   - 403 `ReauthenticationRequired` → `ReauthDialog`, then retry once.
   - 426 → update the service worker and reload.
-  - Network errors don't raise alerts; the sync engine shows offline status.
+  - Network errors don't raise alerts for background requests (`background: true` in the axios config: the startup `Auth/Me`, `Info`, sync); the sync engine shows offline status. A user action that fails for lack of a network shows `errors.network`.
 - **Startup:** if online, `Auth/Me` refreshes the cached identity; if offline, the persisted identity is used.
+
+**Details settled in P3**
+- Every failed request rejects with `ApiError { status?, code? }` after it was reported (alert, password prompt or login redirect), so callers only stop. `main.ts` keeps `ApiError` out of the Vue error handler and the `unhandledrejection` log.
+- Client-only error strings: `errors.unknown` (no code, or a code without a string) and `errors.network`. `errors.TooManyFailedLogins` takes `{minutes}` from `Retry-After`.
+- 401 `InvalidCredentials` is a wrong login, not an ended session, so it only shows the alert. Any other 401 clears the session store once, shows `errors.Unauthorized` as a warning and replaces the route with `/login?redirect=<current path>`.
+- `services/reauth.ts` holds the pending password prompt; concurrent 403 `ReauthenticationRequired` responses share one `ReauthDialog`. Cancel rejects the original request without an alert or logout.
+- 426 in P3: at most one reload a minute (a `sessionStorage` timestamp), after `registration.update()` when a service worker exists; within the minute it shows `errors.ClientOutdated`. P8 completes this with the `ReloadPrompt` flow.
+- The login page sends `kind: "Web"`. P9 makes it send `kind: "App"` and the device name when the bridge is present.
+- `PasswordField` (eye toggle, optional 8–256 rule and "must match") and `UserNameField` (`autocomplete="username"`, optional 1–64 rule) are shared by the login page, Settings, `ReauthDialog` and the admin dialogs. Forms that hold a password include a hidden username input for password managers.
+- Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and clearing the fields re-shows the "required" errors.
+- The Sessions list names a session by its device name, else by its user agent ("Firefox · Windows", `utils/userAgent.ts`), else by its kind. Child device sessions are listed under their app session. Changing the password reloads the list.
 
 ### 3.10 PWA
 **`VitePWA` options**

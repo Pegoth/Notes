@@ -1,9 +1,25 @@
 <template>
   <PageTitle :title="t('pages./settings')" />
 
-  <div class="page pa-4" />
+  <div class="page">
+    <div class="overflow-y-auto">
+      <div class="settings d-flex flex-column ga-4 mx-auto pa-4">
+        <SettingsAccount @password-changed="sessionsKey++" />
+        <!-- A password change logs out other sessions, so the list is loaded again -->
+        <SettingsSessions :key="sessionsKey" />
+        <SettingsAbout />
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
   const { t } = useI18n()
+  const sessionsKey = ref(0)
 </script>
+
+<style scoped>
+  .settings {
+    max-width: 960px;
+  }
+</style>

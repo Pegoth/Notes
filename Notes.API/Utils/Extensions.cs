@@ -68,6 +68,11 @@ public static class Extensions
 
         public bool IsAdmin()
             => principal.FindFirstValue(SessionClaims.IsAdmin) == SessionClaims.True;
+
+        public DateTime? GetReauthenticatedAt()
+            => DateTime.TryParse(principal.FindFirstValue(SessionClaims.ReauthenticatedAt), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var reauthenticatedAt)
+                   ? reauthenticatedAt
+                   : null;
     }
 
     extension(string? value)

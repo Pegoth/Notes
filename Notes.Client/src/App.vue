@@ -1,6 +1,7 @@
 <template>
   <v-app class="app-shell">
-    <Menu />
+    <!-- Public pages (the login page) have no drawer and no account menu -->
+    <Menu :has-account="!route.meta.public" :has-drawer="!route.meta.public" />
 
     <v-main class="app-main">
       <router-view v-slot="{ Component }">
@@ -17,17 +18,24 @@
     </v-main>
 
     <AlertHolder />
+    <ReauthDialog />
   </v-app>
 </template>
 
 <script lang="ts" setup>
   import { useTheme } from "vuetify/framework"
+  import { refreshSession } from "@/services/api.ts"
   import { useAppStore } from "@/stores/app.ts"
 
   const { t } = useI18n()
   const appStore = useAppStore()
   const theme = useTheme()
+  const route = useRoute()
+  const router = useRouter()
 
   // Initialize settings
   theme.change(appStore.theme)
+
+  // Online, the server refreshes the cached identity; offline, the cached one is used
+  router.isReady().then(refreshSession)
 </script>

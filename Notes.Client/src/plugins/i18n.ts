@@ -38,12 +38,32 @@ const i18n = createI18n({
       close: "Close",
       back: "Back",
       edit: "Edit",
+      confirm: "Confirm",
+      retry: "Retry",
       errors: {
-        unknown: "An unexpected error occurred."
+        unknown: "An unexpected error occurred.",
+        network: "Can't reach the server. Check your connection and try again.",
+        InvalidRequest: "The request was invalid. Check the entered values.",
+        Unauthorized: "Your session has ended. Please log in again.",
+        Forbidden: "You don't have permission to do this.",
+        ReauthenticationRequired: "Confirm your password to continue.",
+        InvalidCredentials: "Wrong user name or password.",
+        InvalidPassword: "The password is wrong.",
+        TooManyFailedLogins: "Too many failed password attempts. Try again in {minutes} min.",
+        RateLimited: "Too many requests. Wait a moment and try again.",
+        MissingClientHeader: "The app sent an incomplete request. Reload the page.",
+        ClientOutdated: "This version of the app is out of date. Reload the page to update it.",
+        UserNameTaken: "This user name is already taken.",
+        NotFound: "It no longer exists. Reload the page.",
+        Self: "You can't delete or demote yourself.",
+        LastAdmin: "There must be at least one admin.",
+        AppSessionRequired: "This only works in the Android app."
       },
       pages: {
         "/": "Notes",
+        "/admin": "Admin",
         "/groups": "Groups",
+        "/login": "Log in",
         "/settings": "Settings"
       }
     },
@@ -57,12 +77,32 @@ const i18n = createI18n({
       close: "Bezárás",
       back: "Vissza",
       edit: "Szerkesztés",
+      confirm: "Megerősítés",
+      retry: "Újra",
       errors: {
-        unknown: "Váratlan hiba történt."
+        unknown: "Váratlan hiba történt.",
+        network: "A szerver nem érhető el. Ellenőrizze a kapcsolatot, majd próbálja újra.",
+        InvalidRequest: "Érvénytelen kérés. Ellenőrizze a megadott adatokat.",
+        Unauthorized: "A munkamenete véget ért. Jelentkezzen be újra.",
+        Forbidden: "Ehhez nincs jogosultsága.",
+        ReauthenticationRequired: "A folytatáshoz erősítse meg a jelszavát.",
+        InvalidCredentials: "Hibás felhasználónév vagy jelszó.",
+        InvalidPassword: "A jelszó hibás.",
+        TooManyFailedLogins: "Túl sok sikertelen jelszómegadás. Próbálja újra {minutes} perc múlva.",
+        RateLimited: "Túl sok kérés. Várjon egy kicsit, majd próbálja újra.",
+        MissingClientHeader: "Az alkalmazás hiányos kérést küldött. Töltse újra az oldalt.",
+        ClientOutdated: "Az alkalmazás ezen verziója elavult. A frissítéshez töltse újra az oldalt.",
+        UserNameTaken: "Ez a felhasználónév már foglalt.",
+        NotFound: "Ez már nem létezik. Töltse újra az oldalt.",
+        Self: "Saját magát nem törölheti, és az adminisztrátori jogát sem veheti el.",
+        LastAdmin: "Legalább egy adminisztrátornak lennie kell.",
+        AppSessionRequired: "Ez csak az Android alkalmazásban működik."
       },
       pages: {
         "/": "Jegyzetek",
+        "/admin": "Adminisztráció",
         "/groups": "Csoportok",
+        "/login": "Bejelentkezés",
         "/settings": "Beállítások"
       }
     }
