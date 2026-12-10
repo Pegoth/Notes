@@ -1,13 +1,21 @@
 <template>
   <v-text-field
     v-model="model"
-    :append-inner-icon="visible ? 'mdi-eye-off' : 'mdi-eye'"
     :label="fieldLabel"
     prepend-inner-icon="mdi-lock-outline"
     :rules="rules"
     :type="visible ? 'text' : 'password'"
-    @click:append-inner="visible = !visible"
-  />
+  >
+    <!-- Replaces append-inner-icon, whose generated aria-label is "<label> appended action" -->
+    <template #append-inner>
+      <v-icon
+        :aria-label="visible ? t('hide') : t('show')"
+        :icon="visible ? 'mdi-eye-off' : 'mdi-eye'"
+        @click="visible = !visible"
+        @keydown.enter.space.prevent.stop="visible = !visible"
+      />
+    </template>
+  </v-text-field>
 </template>
 
 <script setup lang="ts">
@@ -35,6 +43,8 @@
 <i18n lang="json" locale="en">
 {
   "password": "Password",
+  "show": "Show password",
+  "hide": "Hide password",
   "length": "The password must be {min} to {max} characters long.",
   "mismatch": "The passwords don't match."
 }
@@ -43,6 +53,8 @@
 <i18n lang="json" locale="hu">
 {
   "password": "Jelszó",
+  "show": "Jelszó megjelenítése",
+  "hide": "Jelszó elrejtése",
   "length": "A jelszónak {min}–{max} karakter hosszúnak kell lennie.",
   "mismatch": "A jelszavak nem egyeznek."
 }

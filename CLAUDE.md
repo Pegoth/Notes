@@ -65,6 +65,8 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - VueUse 15's `useNow` has no `interval` option; pass `scheduler: callback => useIntervalFn(callback, ms)`.
 - ESLint's `unicorn/consistent-compound-words` rejects local names like `userName`; use `username` for locals and keep `userName` only where the API's DTOs use it.
 - Clear a Vuetify form by bumping its `:key`, not by emptying the fields: validation is async and re-shows "required" errors after `resetValidation()`.
+- `vite.config.mts` sets `build.chunkSizeWarningLimit: 1000` (kB). The main chunk is about 560 kB (196 kB gzipped) and every page needs it, so splitting it wouldn't speed up the first load. The user chose to silence the warning instead. Revisit only if the main chunk nears 1 MB.
+- `PasswordField` puts its eye toggle in the `append-inner` slot rather than using `append-inner-icon`, because Vuetify names a clickable input icon `"<label> appended action"` and has no prop to change that. Do the same for any other clickable field icon.
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
 - P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.

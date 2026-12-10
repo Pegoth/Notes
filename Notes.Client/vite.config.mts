@@ -58,6 +58,10 @@ export default defineConfig({
     }),
     VueI18nPlugin()
   ],
+  build: {
+    // The main chunk (Vue, Vuetify, vue-i18n, axios and the shell) is over 500 kB, but every page needs it, so splitting it wouldn't speed up the first load
+    chunkSizeWarningLimit: 1000
+  },
   define: {
     "process.env": {},
     // Shown in Settings > About
