@@ -30,8 +30,9 @@ public class MaintenanceService
                 using var configChanged = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 using var registration  = config.OnChange(_ => configChanged.Cancel());
 
+                // InfiniteTimeSpan (disabled) is -1 ms, so it must not count as due
                 var delay = await GetDelay(stoppingToken);
-                if (delay <= TimeSpan.Zero)
+                if (delay != Timeout.InfiniteTimeSpan && delay <= TimeSpan.Zero)
                 {
                     await Run(stoppingToken);
                     continue;

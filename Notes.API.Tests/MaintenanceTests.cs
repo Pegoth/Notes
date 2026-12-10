@@ -10,6 +10,18 @@ public class MaintenanceTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Disabled_NeverRuns()
+    {
+        // Development sets Maintenance:Disable
+        await using var factory = new NotesApiFactory();
+        await factory.CreateApiClient().GetAsync("/api/Info", Ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), Ct);
+
+        await using var db = factory.CreateDbContext();
+        Assert.Null(await db.GetStateValue<DateTime?>(StateKeys.LastMaintenance, null, Ct));
+    }
+
+    [Fact]
     public async Task Run_DeletesExpiredSessionsOnly()
     {
         await using var factory = new NotesApiFactory();
