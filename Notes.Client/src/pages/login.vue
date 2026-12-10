@@ -33,6 +33,7 @@
   import { getLoginRedirect } from "@/router"
   import { useApi } from "@/services/api.ts"
   import { useSessionStore } from "@/stores/session.ts"
+  import { useSyncStore } from "@/stores/sync.ts"
 
   definePage({
     meta: { public: true }
@@ -41,6 +42,7 @@
   const { t } = useI18n()
   const { authApi } = useApi()
   const sessionStore = useSessionStore()
+  const syncStore = useSyncStore()
   const route = useRoute()
   const router = useRouter()
   const username = ref("")
@@ -52,7 +54,10 @@
 
     loggingIn.value = true
     try {
-      sessionStore.set(await authApi.login({ userName: username.value, password: password.value, kind: "Web" }))
+      const me = await authApi.login({ userName: username.value, password: password.value, kind: "Web" })
+      sessionStore.set(me)
+      // The first sync fills the local data before the notes are shown; a failure is retried in the background
+      await syncStore.start(me.userId)
       await router.replace(getLoginRedirect(route.query.redirect))
     } finally {
       loggingIn.value = false

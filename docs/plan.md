@@ -519,11 +519,11 @@ builder.Build().Run();
 ### 3.1 Packages and config
 **Dependencies**
 - Existing set: `@fontsource/roboto ^5.3.1`, `@mdi/font 7.4.47`, `@vueuse/core ^15.1.0`, `axios ^1.22.0`, `pinia ^4.1.0`, `pinia-plugin-persistedstate ^4.7.1`, `vue ^3.5.47`, `vue-i18n ^11.4.27`, `vue-router ^5.6.1`, `vuetify ^4.4.0`.
-- New: `dexie ^4.4.7`, `fractional-indexing`, `uuid` (v7), `node-diff3 ^4.0.0`, `vue-draggable-plus ^0.6.1`.
+- New: `dexie ^4.4.7`, `fractional-indexing ^4.0.0`, `uuid ^14.0.3` (v7), `node-diff3 ^4.0.0` (all four added in P5), `vue-draggable-plus ^0.6.1` (P6).
 
 **devDependencies**
 - Existing set: `@intlify/eslint-plugin-vue-i18n ^4.5.1`, `@intlify/unplugin-vue-i18n ^11.2.9`, `@tsconfig/node22 ^22.0.7`, `@types/node ^26.6.11`, `@vitejs/plugin-vue ^6.1.1`, `@vue/tsconfig ^0.9.1`, `eslint ^10.16.0`, `eslint-config-vuetify ^4.7.2`, `npm-run-all2 ^9.1.0`, `sass-embedded ^1.109.0`, `typescript ~6.0.3` (vue-tsc and typescript-eslint don't support TS 7 yet), `unplugin-auto-import ^21.1.0`, `unplugin-fonts ^2.1.0`, `unplugin-vue-components ^32.1.0`, `vite ^8.4.2`, `vite-plugin-vuetify ^2.1.3`, `vue-tsc ^3.4.1`.
-- New: `vite-plugin-pwa ^2.0.0`, `vitest`, `fake-indexeddb`.
+- New: `vite-plugin-pwa ^2.0.0` (P8), `vitest ^5.1.2`, `fake-indexeddb ^6.2.9` (P5).
 - `overrides`: `{ "glob": "^15.0.0" }`. The lockfile is the text `bun.lock`.
 
 **Scripts**
@@ -550,7 +550,7 @@ builder.Build().Run();
 - Other settings:
   - `define: { "process.env": {} }` and alias `@` → `src`.
   - `server: { host: "0.0.0.0", port: 9853, strictPort: true, proxy: { "/api": { target: "https://localhost:9852", changeOrigin: true, secure: false, ws: true } } }`.
-  - A vitest block running in the `node` environment.
+  - A vitest block running `src/**/*.test.ts` in the `node` environment, with `fake-indexeddb/auto` as its setup file (an in-memory IndexedDB for Dexie).
 
 **Other files**
 - **tsconfig:**
@@ -576,11 +576,12 @@ builder.Build().Run();
 
 **`src/` structure**
 - `plugins/` (`index`, `vuetify`, `i18n`, `pinia`), `router/index.ts`
-- `services/` (`api.ts`, `alert.ts`, `native.ts`)
+- `services/` (`api.ts`, `apiError.ts`, `alert.ts`, `native.ts`)
 - `stores/` (`app`, `session`, `notes`, `sync`)
 - `db/` (`database.ts`, `useLiveQuery.ts`)
-- `sync/` (`engine.ts`, `merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`)
-- `utils/checklistTree.ts`, `composables/useTreeDrag.ts`
+- `sync/` (`engine.ts`, `merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`), each with a `*.test.ts` next to it
+- `test/fakeSyncServer.ts`: an in-memory server with the §2.7 rules, for the engine tests
+- `utils/checklistTree.ts` (limits and tree helpers from P5; P7 adds the editor operations), `composables/useTreeDrag.ts`
 - `components/`, `pages/`, `styles/`, `models/`
 
 **Vuetify:** `createVuetify({ locale: { locale: "en", fallback: "en", messages: { en, hu } }, theme: { defaultTheme: "system" } })`. `App.vue` applies the persisted theme (`isDarkMode`, default `false`, so light).
@@ -754,7 +755,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - `groups: "id, dirty"`
 - `meta: "key"` (cursor, lastSyncAt)
 
-**Record fields:** the entity fields plus `deleted`, `dirty`, `localVersion`, `serverRevision|null`, `base|null`, `sent {localVersion, payload}|null`, `pendingServer|null` and `syncError|null`.
+**Record fields:** the entity fields plus `deleted`, `dirty`, `localVersion`, `serverRevision|null`, `base|null`, `sent {localVersion, payload, unconfirmed}|null`, `pendingServer|null` and `syncError|null`.
 
 **Engine** (`sync/engine.ts`)
 - Single-flight within a tab, plus `navigator.locks.request("notes-sync-<userId>")` across tabs.
@@ -812,6 +813,48 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - Its key is placed right after the original.
 - The original takes the server version, in the same Dexie transaction.
 
+**Details settled in P5**
+- **Records:**
+  - `dirty` is `0 | 1`, because IndexedDB can't index booleans. `base` holds the synced fields only (`GroupFields`, `NoteFields` in `sync/merge.ts`), not the whole server entity.
+  - `sent.unconfirmed` keeps up to 5 earlier payloads whose response never arrived; the server may hold any of them, so echo detection compares the server version with all of them.
+  - A record the server never had is deleted at once when deleted locally. Other local deletes become tombstones (`deleted`, `groupId: null`, title `""`, no content) until the server confirms them; a confirmed tombstone is dropped, so the local DB keeps no tombstones.
+  - Local edits go through the helpers in `db/database.ts` (`addNote`, `editNote`, `removeNote`, `addGroup`, `renameGroup`, `removeGroup`), each one read-write transaction that raises `localVersion`, sets `dirty` and clears `syncError`. A new note gets the key before the first note (top of the grid). `stores/notes` wraps them and schedules a sync.
+- **Engine runs:**
+  - A run is up to 5 passes of push and pull; it ends when nothing is left to push. A record is pushed at most once plus 3 times after merges per run; then it waits for the next run.
+  - Push batches hold at most 200 changes and about 4 000 000 JSON characters; a single larger change goes alone. Records with `syncError` or `pendingServer` aren't pushed.
+  - A Rejected change sets `syncError` only if the record wasn't edited after it was sent; a newer version is pushed normally. An Applied delete without an entity drops the record.
+  - An Applied result merges the current record against the sent payload, so only the edits made since the push stay dirty.
+  - When a group is brought back by the server (deleted locally, live on the server: edit beats delete), the next pull is a full pull, because the local delete had taken notes out of the group that the server still holds in it.
+  - On a full pull, a record that is no longer on the server and is open in the editor gets the tombstone as `pendingServer` instead of being dropped.
+  - Pulled records with a revision the record already has are skipped, except on a full pull of a non-dirty record.
+  - Ties repaired after a pull are pushed in the same run.
+- **Hold and release:** `syncStore.hold(id)` when the editor opens a note and `release(id)` when it closes. Server versions of a held note wait in `pendingServer` (unless they are echoes of its own pushes); release merges them in one transaction and schedules a sync.
+- **Triggers:** start (login or a stored session), the `online` event (also clears the back-off), focus and `visibilitychange` while visible, 1.5 s after the last local edit, every 60 s while visible, and the sync status button or "Sync now" (also clear the back-off). While a back-off retry is pending, edits and visibility don't start a run.
+- **Errors:**
+  - A failure without a response sets status `offline`; any other `ApiError` sets `error` with its code. Back-off doubles from 2 s to 5 min. Non-`ApiError` failures are also logged to the console.
+  - A 401 stops the engine; the API interceptor already went to login, and the local DB is kept. `App.vue` stops sync when the session store is cleared and starts it again for the next user.
+  - `navigator.onLine === false` skips the run with status `offline`.
+- **Keys** (`sync/keys.ts`):
+  - Keys are compared ordinally, then by id. `isValidKey` accepts what the server accepts and what `fractional-indexing` can extend.
+  - `keyBetween(prev, next, following)` never throws: an invalid `prev` counts as the start, and a `next` equal to `prev` or invalid is skipped for the first usable key in `following`.
+  - `repairTies` keeps the first key of each run of equal keys (smallest id) and re-keys the rest between their neighbours; it also replaces invalid keys. Every client computes the same result, so the repaired keys converge.
+- **Merge:**
+  - A tombstone base counts as no base: local wins every field, and text merges against an empty base.
+  - The type rule: when both sides changed the content and the types differ (or the local side changed the type), it is a conflict.
+  - `node-diff3` treats edits of adjacent lines as a conflict, like GNU diff3. Edits separated by an unchanged line merge.
+  - Checklists flatten to `id → {parentId, pre-order index, text, checked, collapsed}`. An entry is "edited" when one of those three fields changed. An entry deleted on one side and edited on the other is kept, and so are its surviving children.
+  - An entry counts as locally moved when its parent changed or its order among siblings that stayed changed (it is outside the longest increasing run of base positions).
+  - Entries deeper than 8 levels move up to become siblings after their depth-8 ancestor. More than 2000 entries after merging is a conflict.
+  - Groups: edit beats delete; the name follows the field rule.
+  - The conflict copy keeps the local version. Its title is cut so the suffix fits in 500 characters; an empty title becomes the suffix without its leading space. Its key goes between the original and the next live note.
+- **UI added in P5:**
+  - `SyncStatus` (first in the app bar's append slot): syncing, offline with the pending count, error, rejected count, pending count, or synced. Clicking it syncs now.
+  - Settings **Sync** card (`#sync`, `SettingsSync.vue`): waiting count, rejected count (only when there are some), last synced, "Sync now". P8 adds the `storage.persist` status to it.
+  - Logout runs a final sync. If changes are still unsynced, a dialog offers Cancel or "Log out anyway"; logging out deletes the local DB.
+  - The login page starts sync for the new user before redirecting.
+- **API client:** `ApiError` moved to `services/apiError.ts` (re-exported from `api.ts`) so the engine and its tests don't import axios. Background requests also stay silent on 5xx and 429.
+- **Not in P5:** the widget snapshot (step 6) comes with P10 and the native logout calls with P9.
+
 ### 3.9 API client (`services/api.ts`)
 - One axios instance with `baseURL: "/api"` and the `X-Notes-Client: <PROTOCOL_VERSION>` header.
 - Wrapped as hand-written `useApi()` groups: `authApi`, `accountApi`, `syncApi`, `adminApi`, `infoApi`.
@@ -820,7 +863,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - 401 → clear the session store and go to `/login?redirect=`. This doesn't apply on `/login` itself, or to `Auth/Me` while offline.
   - 403 `ReauthenticationRequired` → `ReauthDialog`, then retry once.
   - 426 → update the service worker and reload.
-  - Network errors don't raise alerts for background requests (`background: true` in the axios config: the startup `Auth/Me`, `Info`, sync); the sync engine shows offline status. A user action that fails for lack of a network shows `errors.network`.
+  - Network errors, 5xx and 429 don't raise alerts for background requests (`background: true` in the axios config: the startup `Auth/Me`, `Info`, sync); the sync engine shows offline or error status. A user action that fails for lack of a network shows `errors.network`.
 - **Startup:** if online, `Auth/Me` refreshes the cached identity; if offline, the persisted identity is used.
 
 **Details settled in P3**

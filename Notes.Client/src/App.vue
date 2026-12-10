@@ -26,9 +26,13 @@
   import { useTheme } from "vuetify/framework"
   import { refreshSession } from "@/services/api.ts"
   import { useAppStore } from "@/stores/app.ts"
+  import { useSessionStore } from "@/stores/session.ts"
+  import { useSyncStore } from "@/stores/sync.ts"
 
   const { t } = useI18n()
   const appStore = useAppStore()
+  const sessionStore = useSessionStore()
+  const syncStore = useSyncStore()
   const theme = useTheme()
   const route = useRoute()
   const router = useRouter()
@@ -38,4 +42,13 @@
 
   // Online, the server refreshes the cached identity; offline, the cached one is used
   router.isReady().then(refreshSession)
+
+  // The signed-in user's local data syncs while the session lasts. When it ends (401), the data stays on the device.
+  watch(() => sessionStore.userId, userId => {
+    if (userId === undefined) {
+      syncStore.stop()
+    } else {
+      void syncStore.start(userId)
+    }
+  }, { immediate: true })
 </script>

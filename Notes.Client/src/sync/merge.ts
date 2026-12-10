@@ -1,0 +1,180 @@
+import type { ChecklistItemData, NoteType } from "@/models/api.ts"
+import { mergeChecklist } from "@/sync/checklistMerge.ts"
+import { mergeText } from "@/sync/textMerge.ts"
+import { itemsEqual } from "@/utils/checklistTree.ts"
+
+// The server's title limit (plan §2.4)
+export const MAX_TITLE_LENGTH = 500
+
+/**
+ * The synced fields of a group.
+ */
+export interface GroupFields {
+  deleted: boolean
+  name: string
+}
+
+/**
+ * The synced fields of a note. A text note has `text` and no `items`; a checklist has `items` and no `text`.
+ */
+export interface NoteFields {
+  deleted: boolean
+  groupId: string | null
+  type: NoteType
+  title: string
+  text: string | null
+  items: ChecklistItemData[] | null
+  sortKey: string
+}
+
+export interface NoteMergeResult {
+  fields: NoteFields
+  // The local changes couldn't be merged: `fields` is the server's version, and the local one goes to a conflict copy
+  conflict: boolean
+}
+
+type NoteContent = Pick<NoteFields, "type" | "text" | "items">
+
+// #region Equality
+/**
+ * Two deleted groups are equal whatever their content, because a tombstone has none.
+ */
+export function groupsEqual(a: GroupFields, b: GroupFields): boolean {
+  return a.deleted || b.deleted ? a.deleted === b.deleted : a.name === b.name
+}
+
+/**
+ * Two deleted notes are equal whatever their content, because a tombstone has none.
+ */
+export function notesEqual(a: NoteFields, b: NoteFields): boolean {
+  if (a.deleted || b.deleted) {
+    return a.deleted === b.deleted
+  }
+
+  return a.groupId === b.groupId && a.title === b.title && a.sortKey === b.sortKey && contentEqual(a, b)
+}
+
+function contentEqual(a: NoteContent, b: NoteContent) {
+  return a.type === b.type && a.text === b.text && itemsEqual(a.items, b.items)
+}
+// #endregion
+
+// #region Merging
+/**
+ * Merges a group changed on both sides since `base` (null: no common version).
+ */
+export function mergeGroup(base: GroupFields | null, local: GroupFields, server: GroupFields): GroupFields {
+  const shortcut = mergeShortcut(base, local, server, groupsEqual)
+  if (shortcut) {
+    return shortcut
+  }
+
+  // An edit beats a delete
+  if (local.deleted) {
+    return server
+  }
+  if (server.deleted) {
+    return local
+  }
+
+  return { deleted: false, name: pick(base?.name, local.name, server.name) }
+}
+
+/**
+ * Merges a note changed on both sides since `base` (null: no common version), by the rules of plan §3.8.
+ */
+export function mergeNote(base: NoteFields | null, local: NoteFields, server: NoteFields): NoteMergeResult {
+  const shortcut = mergeShortcut(base, local, server, notesEqual)
+  if (shortcut) {
+    return { fields: shortcut, conflict: false }
+  }
+
+  // An edit beats a delete
+  if (local.deleted) {
+    return { fields: server, conflict: false }
+  }
+  if (server.deleted) {
+    return { fields: local, conflict: false }
+  }
+
+  // A tombstone has no content to merge against
+  const common = base?.deleted ? null : base
+  const content = mergeContent(common, local, server)
+  if (!content) {
+    return { fields: server, conflict: true }
+  }
+
+  return {
+    fields: {
+      deleted: false,
+      groupId: pick(common?.groupId, local.groupId, server.groupId),
+      title: pick(common?.title, local.title, server.title),
+      sortKey: pick(common?.sortKey, local.sortKey, server.sortKey),
+      ...content
+    },
+    conflict: false
+  }
+}
+
+/**
+ * The note that keeps the local version after a failed merge: the same content with a suffixed title, sorted after `sortKey`.
+ */
+export function conflictCopy(local: NoteFields, suffix: string, sortKey: string): NoteFields {
+  const title = local.title ? local.title.slice(0, MAX_TITLE_LENGTH - suffix.length) + suffix : suffix.trim()
+  return { ...local, deleted: false, title, sortKey }
+}
+
+/**
+ * The cases that need no field rules: equal sides, deleted on both sides, or only one side changed.
+ */
+function mergeShortcut<T extends { deleted: boolean }>(base: T | null, local: T, server: T, equal: (a: T, b: T) => boolean): T | undefined {
+  // This also covers a delete on both sides: the server's tombstone is kept
+  if (equal(local, server)) {
+    return server
+  }
+  if (base && equal(local, base)) {
+    return server
+  }
+  if (base && equal(server, base)) {
+    return local
+  }
+  return undefined
+}
+
+/**
+ * Merges the type and content of two live notes. Undefined means they can't be merged.
+ */
+function mergeContent(base: NoteFields | null, local: NoteFields, server: NoteFields): NoteContent | undefined {
+  if (contentEqual(local, server)) {
+    return contentOf(server)
+  }
+  if (base && contentEqual(local, base)) {
+    return contentOf(server)
+  }
+  if (base && contentEqual(server, base)) {
+    return contentOf(local)
+  }
+
+  // Both sides changed the content, and at least one of them changed the type
+  if (local.type !== server.type || (base && base.type !== local.type)) {
+    return undefined
+  }
+
+  if (local.type === "Text") {
+    const text = mergeText(base?.text ?? "", local.text ?? "", server.text ?? "")
+    return text === undefined ? undefined : { type: "Text", text, items: null }
+  }
+
+  const merged = mergeChecklist(base?.items ?? [], local.items ?? [], server.items ?? [])
+  return merged.ok ? { type: "Checklist", text: null, items: merged.items } : undefined
+}
+
+function contentOf(note: NoteFields): NoteContent {
+  return { type: note.type, text: note.text, items: note.items }
+}
+
+// The local value wins if it changed relative to the base (undefined: there is no base)
+function pick<T>(base: T | undefined, local: T, server: T): T {
+  return base !== undefined && local === base ? server : local
+}
+// #endregion

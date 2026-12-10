@@ -1,0 +1,112 @@
+/* eslint-disable unicorn/no-this-outside-of-class */
+import { defineStore } from "pinia"
+import { closeDatabase, countUnsynced, currentDatabase, deleteDatabase, openDatabase } from "@/db/database.ts"
+import i18n, { type SupportedLanguages } from "@/plugins/i18n.ts"
+import { useApi } from "@/services/api.ts"
+import { useNotesStore } from "@/stores/notes.ts"
+import { SyncEngine, type SyncStatus } from "@/sync/engine.ts"
+
+// The title suffix of conflict copies (plan §3.8)
+const conflictSuffixes: Record<SupportedLanguages, string> = {
+  en: " (conflict copy)",
+  hu: " (ütköző másolat)"
+}
+
+// Kept outside the state, so it isn't made reactive
+let engine: SyncEngine | undefined
+let firstRun: Promise<boolean> | undefined
+
+/**
+ * Runs the sync engine for the signed-in user and publishes its state.
+ */
+export const useSyncStore = defineStore("sync", {
+  state: () => ({
+    // The user whose local data is open
+    userId: undefined as number | undefined,
+    status: "idle" as SyncStatus,
+    // The error code of the last failed run, when the server sent one
+    errorCode: undefined as string | undefined
+  }),
+  actions: {
+    /**
+     * Opens the user's local data and starts syncing it.
+     * @returns The first run: whether it succeeded.
+     */
+    start(userId: number): Promise<boolean> {
+      if (engine && firstRun && this.userId === userId) {
+        return firstRun
+      }
+
+      this.stop()
+      const db = openDatabase(userId)
+      useNotesStore().bind(db)
+      engine = new SyncEngine({
+        db,
+        api: useApi().syncApi,
+        lockName: `notes-sync-${userId}`,
+        // Missing outside secure contexts (plain http on a LAN address)
+        locks: navigator.locks,
+        conflictSuffix: () => conflictSuffixes[i18n.global.locale.value as SupportedLanguages] ?? conflictSuffixes.en,
+        isOnline: () => navigator.onLine,
+        onState: state => {
+          this.status = state.status
+          this.errorCode = state.errorCode
+        }
+      })
+
+      this.userId = userId
+      engine.start()
+      firstRun = engine.run()
+      return firstRun
+    },
+    /**
+     * Stops syncing and closes the local data, which stays on the device (the session ended, or logout).
+     */
+    stop() {
+      engine?.stop()
+      engine = undefined
+      firstRun = undefined
+      useNotesStore().unbind()
+      closeDatabase()
+      this.$reset()
+    },
+    // Syncs once local edits pause
+    schedule() {
+      engine?.schedule()
+    },
+    syncNow(): Promise<boolean> {
+      return engine?.syncNow() ?? Promise.resolve(false)
+    },
+    // The note editor opened: server changes to the note wait until it closes
+    hold(id: string) {
+      engine?.hold(id)
+    },
+    // The note editor closed: merge the server changes that arrived meanwhile
+    async release(id: string) {
+      await engine?.release(id)
+    },
+    /**
+     * Before logging out: one last sync.
+     * @returns The number of local changes the server still doesn't have.
+     */
+    async finalSync(): Promise<number> {
+      if (!engine) {
+        return 0
+      }
+
+      await engine.syncNow()
+      return countUnsynced(currentDatabase())
+    },
+    /**
+     * Deletes the signed-in user's local data (logout).
+     */
+    async deleteLocalData() {
+      const userId = this.userId
+      await engine?.dispose()
+      this.stop()
+      if (userId !== undefined) {
+        await deleteDatabase(userId)
+      }
+    }
+  }
+})

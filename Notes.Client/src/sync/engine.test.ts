@@ -1,0 +1,341 @@
+import Dexie from "dexie"
+import { v7 as uuidv7 } from "uuid"
+import { afterEach, describe, expect, it } from "vitest"
+import { addGroup, addNote, editNote, MetaKeys, NotesDatabase, removeGroup, removeNote } from "@/db/database.ts"
+import { ApiError } from "@/services/apiError.ts"
+import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
+import { SyncEngine, type SyncEngineState } from "./engine.ts"
+import { compareByKey, keyBetween } from "./keys.ts"
+
+// fake-indexeddb is loaded by the vitest setup (vite.config.mts)
+
+interface Device {
+  db: NotesDatabase
+  client: FakeSyncClient
+  engine: SyncEngine
+  states: SyncEngineState[]
+}
+
+const devices: Device[] = []
+
+function device(server: FakeSyncServer): Device {
+  const db = new NotesDatabase(`test-${uuidv7()}`)
+  const client = new FakeSyncClient(server)
+  const states: SyncEngineState[] = []
+  const engine = new SyncEngine({ db, api: client, lockName: db.name, conflictSuffix: () => " (conflict copy)", onState: state => states.push(state) })
+  const created = { db, client, engine, states }
+  devices.push(created)
+  return created
+}
+
+// The live notes in display order
+async function live(db: NotesDatabase) {
+  return (await db.notes.filter(note => !note.deleted).toArray()).toSorted(compareByKey)
+}
+
+// A text note that both devices have synced
+async function sharedNote(a: Device, b: Device, text = "a\nb\nc") {
+  const id = await addNote(a.db, { type: "Text", title: "T", text })
+  expect(await a.engine.run()).toBe(true)
+  expect(await b.engine.run()).toBe(true)
+  return id
+}
+
+afterEach(async() => {
+  for (const { db, engine } of devices.splice(0)) {
+    await engine.dispose()
+    db.close()
+    await Dexie.delete(db.name)
+  }
+})
+
+describe("SyncEngine", () => {
+  it("syncs a new note to another device", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+
+    const id = await sharedNote(a, b, "World")
+
+    expect(await b.db.notes.get(id)).toMatchObject({ title: "T", text: "World", dirty: 0, serverRevision: 1, base: { title: "T", text: "World" } })
+    expect(await a.db.notes.get(id)).toMatchObject({ dirty: 0, sent: null, serverRevision: 1 })
+    expect(await b.db.meta.get(MetaKeys.cursor)).toMatchObject({ value: 1 })
+    expect(a.states.map(state => state.status)).toEqual(["syncing", "idle"])
+  })
+
+  it("treats a lost response as applied when the change is sent again", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const id = await sharedNote(a, device(server))
+
+    await editNote(a.db, id, { title: "Changed" })
+    a.client.loseNextResponse = true
+    expect(await a.engine.run()).toBe(false)
+    expect(a.states.at(-1)).toEqual({ status: "offline", errorCode: undefined })
+    expect(server.notes.get(id)!.title).toBe("Changed")
+    expect(await a.db.notes.get(id)).toMatchObject({ dirty: 1, sent: { payload: { title: "Changed" } } })
+
+    // The server answers Conflict, because the base is outdated, but with the sent fields
+    expect(await a.engine.syncNow()).toBe(true)
+    const notes = await a.db.notes.toArray()
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ title: "Changed", dirty: 0, sent: null, serverRevision: server.notes.get(id)!.revision })
+  })
+
+  it("keeps an edit made after a lost response without a conflict copy", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const id = await sharedNote(a, device(server))
+
+    await editNote(a.db, id, { text: "1\nb\nc" })
+    a.client.loseNextResponse = true
+    expect(await a.engine.run()).toBe(false)
+
+    await editNote(a.db, id, { text: "2\nb\nc" })
+    expect(await a.engine.syncNow()).toBe(true)
+
+    expect(await a.db.notes.count()).toBe(1)
+    expect(await a.db.notes.get(id)).toMatchObject({ text: "2\nb\nc", dirty: 0 })
+    expect(server.notes.get(id)!.text).toBe("2\nb\nc")
+  })
+
+  it("pushes an edit made while a push is in flight", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const id = await sharedNote(a, device(server))
+
+    await editNote(a.db, id, { text: "y" })
+    a.client.afterPush = async() => {
+      a.client.afterPush = undefined
+      await editNote(a.db, id, { title: "During" })
+    }
+
+    expect(await a.engine.run()).toBe(true)
+    expect(server.notes.get(id)).toMatchObject({ title: "During", text: "y" })
+    expect(await a.db.notes.get(id)).toMatchObject({ title: "During", text: "y", dirty: 0 })
+  })
+
+  it("stops merging a record after three attempts in one run", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const id = await sharedNote(a, device(server))
+    const before = server.pushes.length
+
+    await editNote(a.db, id, { text: "edited" })
+    a.client.afterPush = () => editNote(a.db, id, note => ({ title: `${note.title}!` }))
+    expect(await a.engine.run()).toBe(true)
+    expect(server.pushes.length - before).toBe(4)
+    expect(await a.db.notes.get(id)).toMatchObject({ dirty: 1 })
+
+    a.client.afterPush = undefined
+    expect(await a.engine.run()).toBe(true)
+    expect(await a.db.notes.get(id)).toMatchObject({ title: "T!!!!", dirty: 0 })
+  })
+
+  it("merges concurrent edits of different lines", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    await editNote(a.db, id, { text: "A\nb\nc" })
+    await editNote(b.db, id, { text: "a\nb\nC", title: "B" })
+    await a.engine.run()
+    await b.engine.run()
+    await a.engine.run()
+
+    for (const { db } of [a, b]) {
+      expect(await db.notes.toArray()).toMatchObject([{ id, title: "B", text: "A\nb\nC", dirty: 0 }])
+    }
+
+    expect(server.notes.get(id)).toMatchObject({ title: "B", text: "A\nb\nC" })
+  })
+
+  it("keeps both versions in a conflict copy when edits can't be merged", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    await editNote(a.db, id, { text: "a\nX\nc" })
+    await editNote(b.db, id, { text: "a\nY\nc" })
+    await a.engine.run()
+    await b.engine.run()
+    await a.engine.run()
+
+    const notes = await live(b.db)
+    expect(notes.map(note => [note.title, note.text])).toEqual([["T", "a\nX\nc"], ["T (conflict copy)", "a\nY\nc"]])
+    expect(notes[0]!.id).toBe(id)
+    expect(notes.every(note => note.dirty === 0)).toBe(true)
+    expect((await live(a.db)).map(note => [note.id, note.sortKey])).toEqual(notes.map(note => [note.id, note.sortKey]))
+  })
+
+  it("finishes a delete made on both sides without pushing it again", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    await removeNote(a.db, id)
+    await removeNote(b.db, id)
+    await a.engine.run()
+    await b.engine.run()
+
+    expect(await b.db.notes.get(id)).toBeUndefined()
+    expect(await a.db.notes.get(id)).toBeUndefined()
+    // The create, a's delete and b's delete (a Conflict with the tombstone)
+    expect(server.pushes.filter(push => push.notes.some(note => note.id === id))).toHaveLength(3)
+  })
+
+  it("lets an edit beat a delete", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    await removeNote(a.db, id)
+    await editNote(b.db, id, { title: "Edited" })
+    await a.engine.run()
+    await b.engine.run()
+    await a.engine.run()
+
+    expect(server.notes.get(id)).toMatchObject({ deleted: false, title: "Edited", text: "a\nb\nc" })
+    expect(await a.db.notes.get(id)).toMatchObject({ deleted: false, title: "Edited", dirty: 0 })
+  })
+
+  it("doesn't push a rejected change again until the next local edit", async() => {
+    const server = new FakeSyncServer()
+    server.rejectNote = change => change.title.length > 5 ? "Invalid" : undefined
+    const a = device(server)
+
+    const id = await addNote(a.db, { type: "Text", title: "Too long" })
+    expect(await a.engine.run()).toBe(true)
+    expect(await a.db.notes.get(id)).toMatchObject({ syncError: "Invalid", dirty: 1, sent: null })
+
+    const pushes = server.pushes.length
+    expect(await a.engine.run()).toBe(true)
+    expect(server.pushes).toHaveLength(pushes)
+
+    await editNote(a.db, id, { title: "Short" })
+    expect(await a.engine.run()).toBe(true)
+    expect(await a.db.notes.get(id)).toMatchObject({ syncError: null, dirty: 0 })
+    expect(server.notes.get(id)!.title).toBe("Short")
+  })
+
+  it("drops what the server no longer has on a full pull, but keeps unsynced records", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const kept = await sharedNote(a, b)
+    const purged = await sharedNote(a, b)
+
+    await removeNote(a.db, purged)
+    await a.engine.run()
+    server.purge()
+
+    server.rejectNote = change => change.title === "Unsynced" ? "Invalid" : undefined
+    const unsynced = await addNote(b.db, { type: "Text", title: "Unsynced" })
+    expect(await b.engine.run()).toBe(true)
+
+    expect((await b.db.notes.toArray()).map(note => note.id).toSorted()).toEqual([kept, unsynced].toSorted())
+    expect(await b.db.notes.get(unsynced)).toMatchObject({ dirty: 1, syncError: "Invalid" })
+    expect(await b.db.meta.get(MetaKeys.cursor)).toMatchObject({ value: server.revision })
+  })
+
+  it("converges when two devices add a note at the same place", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    await sharedNote(a, b)
+
+    const fromA = await addNote(a.db, { type: "Text", title: "A" })
+    const fromB = await addNote(b.db, { type: "Text", title: "B" })
+    expect((await a.db.notes.get(fromA))!.sortKey).toBe((await b.db.notes.get(fromB))!.sortKey)
+
+    await a.engine.run()
+    await b.engine.run()
+    await a.engine.run()
+
+    const order = async(db: NotesDatabase) => (await live(db)).map(note => [note.id, note.sortKey, note.dirty])
+    const onA = await order(a.db)
+    expect(onA).toEqual(await order(b.db))
+    expect(new Set(onA.map(([, key]) => key)).size).toBe(3)
+    expect(onA.every(([id, key, dirty]) => dirty === 0 && server.notes.get(id as string)!.sortKey === key)).toBe(true)
+  })
+
+  it("keeps server changes to a note open in the editor until it closes", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    a.engine.hold(id)
+    await editNote(b.db, id, { title: "Remote" })
+    await b.engine.run()
+    await a.engine.run()
+    expect(await a.db.notes.get(id)).toMatchObject({ title: "T", dirty: 0, pendingServer: { title: "Remote" } })
+
+    // Edits while it is open wait for the editor to close
+    await editNote(a.db, id, { text: "local" })
+    await a.engine.run()
+    expect(server.notes.get(id)!.text).toBe("a\nb\nc")
+
+    await a.engine.release(id)
+    expect(await a.db.notes.get(id)).toMatchObject({ title: "Remote", text: "local", dirty: 1, pendingServer: null })
+
+    await a.engine.run()
+    expect(server.notes.get(id)).toMatchObject({ title: "Remote", text: "local" })
+  })
+
+  it("moves the notes of a deleted group out of it", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const groupId = await addGroup(a.db, "G")
+    const id = await addNote(a.db, { type: "Text", title: "T", groupId })
+    await a.engine.run()
+    await b.engine.run()
+    expect(await b.db.notes.get(id)).toMatchObject({ groupId })
+
+    await removeGroup(a.db, groupId)
+    expect(await a.db.notes.get(id)).toMatchObject({ groupId: null, dirty: 0, base: { groupId: null } })
+
+    await a.engine.run()
+    await b.engine.run()
+    expect(server.notes.get(id)!.groupId).toBeNull()
+    expect(server.groups.get(groupId)!.deleted).toBe(true)
+    for (const { db } of [a, b]) {
+      expect(await db.groups.count()).toBe(0)
+      expect(await db.notes.get(id)).toMatchObject({ groupId: null, dirty: 0 })
+    }
+  })
+
+  it("pushes in batches of at most 200 changes", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+
+    let sortKey: string | null = null
+    for (let i = 0; i < 450; i++) {
+      sortKey = keyBetween(sortKey, null)
+      await addNote(a.db, { type: "Text", title: `${i}`, sortKey })
+    }
+
+    expect(await a.engine.run()).toBe(true)
+    expect(server.pushes.map(push => push.notes.length)).toEqual([200, 200, 50])
+    expect(await a.db.notes.where("dirty").equals(1).count()).toBe(0)
+  })
+
+  it("reports offline on a network error and an error status otherwise", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+
+    a.client.offline = true
+    expect(await a.engine.run()).toBe(false)
+    expect(a.states.at(-1)).toEqual({ status: "offline", errorCode: undefined })
+
+    a.client.offline = false
+    a.client.pull = () => Promise.reject(new ApiError("Server error", 500, "Unknown"))
+    expect(await a.engine.syncNow()).toBe(false)
+    expect(a.states.at(-1)).toEqual({ status: "error", errorCode: "Unknown" })
+  })
+})

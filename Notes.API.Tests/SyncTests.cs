@@ -8,6 +8,22 @@ namespace Notes.API.Tests;
 
 public class SyncTests
 {
+    [Theory]
+    [InlineData("""{"groups": [], "notes": [null]}""")]
+    [InlineData("""{"groups": null, "notes": []}""")]
+    [InlineData("""{"groups": []}""")]
+    [InlineData("""{"groups": [""")]
+    public async Task Push_MalformedBody_Returns400(string json)
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        var response = await client.PushJson(json);
+
+        await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+    }
+
     [Fact]
     public async Task Pull_CursorAheadOfTheServer_IsFull()
     {
@@ -347,22 +363,6 @@ public class SyncTests
                        Assert.Equal(SyncResultStatus.Applied, n.Status);
                        Assert.Null(n.Note?.GroupId);
                    });
-    }
-
-    [Theory]
-    [InlineData("""{"groups": [], "notes": [null]}""")]
-    [InlineData("""{"groups": null, "notes": []}""")]
-    [InlineData("""{"groups": []}""")]
-    [InlineData("""{"groups": [""")]
-    public async Task Push_MalformedBody_Returns400(string json)
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        await client.LoginAsAdmin();
-
-        var response = await client.PushJson(json);
-
-        await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
     }
 
     [Fact]

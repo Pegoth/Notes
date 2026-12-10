@@ -7,6 +7,7 @@
         <SettingsAccount @password-changed="sessionsKey++" />
         <!-- A password change logs out other sessions, so the list is loaded again -->
         <SettingsSessions :key="sessionsKey" />
+        <SettingsSync />
         <SettingsAbout />
       </div>
     </div>

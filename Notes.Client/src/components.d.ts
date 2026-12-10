@@ -25,6 +25,8 @@ declare module 'vue' {
     SettingsAbout: typeof import('./components/SettingsAbout.vue')['default']
     SettingsAccount: typeof import('./components/SettingsAccount.vue')['default']
     SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']
+    SettingsSync: typeof import('./components/SettingsSync.vue')['default']
+    SyncStatus: typeof import('./components/SyncStatus.vue')['default']
     Tooltip: typeof import('./components/Tooltip.vue')['default']
     UserMenu: typeof import('./components/UserMenu.vue')['default']
     UserNameField: typeof import('./components/UserNameField.vue')['default']

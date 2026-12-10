@@ -8,18 +8,6 @@ namespace Notes.API.Tests;
 
 public class ErrorBodyTests
 {
-    [Fact]
-    public async Task MissingFileOutsideTheApi_HasNoBody()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-
-        var response = await client.Get("/missing.png");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Null(response.Content.Headers.ContentType);
-    }
-
     // Answered by ASP.NET itself (no endpoint, wrong method, wrong content type), not by a controller
     [Theory]
     [InlineData("GET", "/api/Nope", null, HttpStatusCode.NotFound, ErrorCodes.NotFound)]
@@ -36,5 +24,17 @@ public class ErrorBodyTests
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         await response.AssertError(status, code);
+    }
+
+    [Fact]
+    public async Task MissingFileOutsideTheApi_HasNoBody()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+
+        var response = await client.Get("/missing.png");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Null(response.Content.Headers.ContentType);
     }
 }

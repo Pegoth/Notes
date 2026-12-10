@@ -1,0 +1,692 @@
+import type {
+  GroupChangeData,
+  GroupData,
+  NoteChangeData,
+  NoteData,
+  SyncPullResponse,
+  SyncPushRequest,
+  SyncPushResponse,
+  SyncResultStatus
+} from "@/models/api.ts"
+import type { Table } from "dexie"
+import { v7 as uuidv7 } from "uuid"
+import { MetaKeys, type NoteRecord, type NotesDatabase, type SentChange, type SyncState } from "@/db/database.ts"
+import { ApiError } from "@/services/apiError.ts"
+import { compareByKey, keyBetween, repairTies } from "@/sync/keys.ts"
+import { conflictCopy, type GroupFields, groupsEqual, mergeGroup, mergeNote, type NoteFields, notesEqual } from "@/sync/merge.ts"
+
+export interface SyncApi {
+  pull: (since: number) => Promise<SyncPullResponse>
+  push: (request: SyncPushRequest) => Promise<SyncPushResponse>
+}
+
+export type SyncStatus = "idle" | "syncing" | "offline" | "error"
+
+export interface SyncEngineState {
+  status: SyncStatus
+  // The error code of the last failed run, when the server sent one
+  errorCode?: string
+}
+
+export interface SyncEngineOptions {
+  db: NotesDatabase
+  api: SyncApi
+  // The lock that keeps the runs of one user's tabs apart
+  lockName: string
+  // navigator.locks; without it, runs are only single-flight within this tab
+  locks?: Pick<LockManager, "request">
+  // The title suffix of conflict copies, in the current language
+  conflictSuffix: () => string
+  isOnline?: () => boolean
+  onState?: (state: SyncEngineState) => void
+}
+
+// #region Limits
+// SyncService's limit on changes per push
+const MAX_BATCH_CHANGES = 200
+// Keeps a push far below Kestrel's 30 MB body limit (a character is at most 3 bytes in UTF-8)
+const MAX_BATCH_CHARS = 4_000_000
+const MAX_MERGES_PER_RUN = 3
+const MAX_UNCONFIRMED = 5
+// Push and pull passes per run; another pass runs when something changed during the last one
+const MAX_PASSES = 5
+const EDIT_DELAY = 1500
+const POLL_INTERVAL = 60_000
+const MIN_BACKOFF = 2000
+const MAX_BACKOFF = 300_000
+// #endregion
+
+interface EntityData {
+  id: string
+  revision: number
+  deleted: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+type SyncRecord<F, D, C> = F & SyncState<F, D, C>
+
+/**
+ * What the engine needs to know about groups and notes.
+ */
+interface Kind<F extends { deleted: boolean }, D extends EntityData, C> {
+  table: Table<SyncRecord<F, D, C>, string>
+  fields: (source: F | D | C) => F
+  change: (record: SyncRecord<F, D, C>) => C
+  equal: (a: F, b: F) => boolean
+  merge: (base: F | null, local: F, server: F) => { fields: F, conflict: boolean }
+  // A delete undone by a merge needs a full pull (groups: the local delete moved the notes out of the group)
+  fullPullOnRevive: boolean
+}
+
+interface Batch {
+  request: SyncPushRequest
+  groups: Map<string, SentChange<GroupChangeData>>
+  notes: Map<string, SentChange<NoteChangeData>>
+}
+
+/**
+ * Syncs one user's local database with the server (plan §3.7). All merge policy lives here and in `merge.ts`; the server only checks revisions.
+ */
+export class SyncEngine {
+  private readonly options: SyncEngineOptions
+  private readonly groups: Kind<GroupFields, GroupData, GroupChangeData>
+  private readonly notes: Kind<NoteFields, NoteData, NoteChangeData>
+  // Notes open in the editor of this tab
+  private readonly held = new Set<string>()
+  private running: Promise<boolean> | undefined
+  private again = false
+  private fullPull = false
+  private stopped = false
+  private listening = false
+  private failures = 0
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private editTimer: ReturnType<typeof setTimeout> | undefined
+  private pollTimer: ReturnType<typeof setInterval> | undefined
+
+  constructor(options: SyncEngineOptions) {
+    this.options = options
+    this.groups = {
+      table: options.db.groups,
+      fields: ({ deleted, name }) => ({ deleted, name }),
+      change: record => ({ id: record.id, baseRevision: record.serverRevision, deleted: record.deleted, name: record.name }),
+      equal: groupsEqual,
+      merge: (base, local, server) => ({ fields: mergeGroup(base, local, server), conflict: false }),
+      fullPullOnRevive: true
+    }
+    this.notes = {
+      table: options.db.notes,
+      fields: source => ({
+        deleted: source.deleted,
+        groupId: source.groupId ?? null,
+        type: source.type,
+        title: source.title,
+        text: source.text ?? null,
+        items: source.items ?? null,
+        sortKey: source.sortKey
+      }),
+      change: record => record.deleted
+        // The server checks only the id of a delete
+        ? { id: record.id, baseRevision: record.serverRevision, deleted: true, groupId: null, type: record.type, title: "", text: null, items: null, sortKey: record.sortKey }
+        : {
+            id: record.id,
+            baseRevision: record.serverRevision,
+            deleted: false,
+            groupId: record.groupId,
+            type: record.type,
+            title: record.title,
+            text: record.text,
+            items: record.items,
+            sortKey: record.sortKey
+          },
+      equal: notesEqual,
+      merge: mergeNote,
+      fullPullOnRevive: false
+    }
+  }
+
+  // #region Triggers
+  /**
+   * Starts the automatic runs: back online, the page becoming visible, and every minute while visible.
+   */
+  start() {
+    this.stopped = false
+    this.listening = true
+    globalThis.addEventListener("online", this.onOnline)
+    globalThis.addEventListener("focus", this.onVisible)
+    document.addEventListener("visibilitychange", this.onVisible)
+    this.pollTimer = setInterval(this.onVisible, POLL_INTERVAL)
+  }
+
+  /**
+   * Stops the automatic runs. A run in progress still finishes.
+   */
+  stop() {
+    this.stopped = true
+    if (this.listening) {
+      this.listening = false
+      globalThis.removeEventListener("online", this.onOnline)
+      globalThis.removeEventListener("focus", this.onVisible)
+      document.removeEventListener("visibilitychange", this.onVisible)
+    }
+
+    clearInterval(this.pollTimer)
+    clearTimeout(this.editTimer)
+    clearTimeout(this.retryTimer)
+    this.pollTimer = this.editTimer = this.retryTimer = undefined
+  }
+
+  /**
+   * Stops, then waits for a run in progress (before the database is deleted).
+   */
+  async dispose() {
+    this.stop()
+    await this.running
+  }
+
+  /**
+   * Runs after a local edit, once the edits pause. While waiting to retry after a failure, the retry runs instead.
+   */
+  schedule(delay = EDIT_DELAY) {
+    if (this.stopped || this.retryTimer) {
+      return
+    }
+
+    clearTimeout(this.editTimer)
+    this.editTimer = setTimeout(() => {
+      this.editTimer = undefined
+      void this.run()
+    }, delay)
+  }
+
+  /**
+   * Runs now, even while waiting to retry after a failure.
+   */
+  syncNow(): Promise<boolean> {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+    this.failures = 0
+    return this.run()
+  }
+  // #endregion
+
+  // #region Editor
+  /**
+   * Keeps server changes to a note open in the editor in `pendingServer`, so they don't change it while it is edited.
+   */
+  hold(id: string) {
+    this.held.add(id)
+  }
+
+  /**
+   * Merges the server changes kept while the note was open in the editor.
+   */
+  async release(id: string) {
+    this.held.delete(id)
+
+    const { db } = this.options
+    const merged = await db.transaction("rw", db.notes, async() => {
+      const record = await db.notes.get(id)
+      const pending = record?.pendingServer
+      if (!record || !pending) {
+        return false
+      }
+
+      record.pendingServer = null
+      await this.applyServerVersion(this.notes, record, pending)
+      return true
+    })
+
+    if (merged) {
+      this.schedule()
+    }
+  }
+  // #endregion
+
+  // #region Running
+  /**
+   * Pushes the local changes and pulls the server's. Single-flight: a call during a run makes it do another pass.
+   * @returns Whether the run succeeded.
+   */
+  run(): Promise<boolean> {
+    if (this.running) {
+      this.again = true
+      return this.running
+    }
+
+    this.running = this.runExclusive().finally(() => {
+      this.running = undefined
+      if (this.again && !this.stopped) {
+        this.again = false
+        this.schedule()
+      }
+    })
+
+    return this.running
+  }
+
+  private readonly onOnline = () => {
+    void this.syncNow()
+  }
+
+  private readonly onVisible = () => {
+    if (document.visibilityState === "visible" && !this.retryTimer && !this.running) {
+      void this.run()
+    }
+  }
+
+  private async runExclusive(): Promise<boolean> {
+    if (this.options.isOnline?.() === false) {
+      this.setState({ status: "offline" })
+      return false
+    }
+
+    this.setState({ status: "syncing" })
+    try {
+      const { locks, lockName } = this.options
+      await (locks ? locks.request(lockName, () => this.passes()) : this.passes())
+      this.failures = 0
+      this.setState({ status: "idle" })
+      return true
+    } catch(error) {
+      this.fail(error)
+      return false
+    }
+  }
+
+  private async passes() {
+    // Pushes per record in this run: the first one plus at most MAX_MERGES_PER_RUN after merges
+    const sends = new Map<string, number>()
+    for (let pass = 0; pass < MAX_PASSES; pass++) {
+      this.again = false
+      await this.push(sends)
+      // Repaired ties are local changes too
+      if (await this.pull()) {
+        this.again = true
+      }
+
+      if (!this.again) {
+        return
+      }
+    }
+  }
+
+  private fail(error: unknown) {
+    const apiError = error instanceof ApiError ? error : undefined
+    if (!apiError) {
+      console.error(error)
+    }
+
+    // The session is gone: the API layer opens the login page, and the local data stays
+    if (apiError?.status === 401) {
+      this.stop()
+      this.setState({ status: "idle" })
+      return
+    }
+
+    // Network errors, 5xx and 429 (and anything else) back off
+    if (!this.stopped) {
+      this.failures++
+      const delay = Math.min(MIN_BACKOFF * 2 ** (this.failures - 1), MAX_BACKOFF)
+      clearTimeout(this.retryTimer)
+      this.retryTimer = setTimeout(() => {
+        this.retryTimer = undefined
+        void this.run()
+      }, delay)
+    }
+
+    this.setState({ status: apiError && apiError.status === undefined ? "offline" : "error", errorCode: apiError?.code })
+  }
+
+  private setState(state: SyncEngineState) {
+    this.options.onState?.(state)
+  }
+  // #endregion
+
+  // #region Push
+  private async push(sends: Map<string, number>) {
+    for (;;) {
+      const batch = await this.prepareBatch(sends)
+      if (!batch) {
+        return
+      }
+
+      const response = await this.options.api.push(batch.request)
+      await this.applyResults(batch, response)
+    }
+  }
+
+  /**
+   * Picks the next batch of dirty records, groups first, and saves what is sent before sending it.
+   */
+  private async prepareBatch(sends: Map<string, number>): Promise<Batch | undefined> {
+    const { db } = this.options
+    return db.transaction("rw", db.groups, db.notes, async() => {
+      const batch: Batch = { request: { groups: [], notes: [] }, groups: new Map(), notes: new Map() }
+      let count = 0
+      let chars = 0
+
+      const fits = (payload: unknown) => {
+        if (count >= MAX_BATCH_CHANGES) {
+          return false
+        }
+
+        const size = JSON.stringify(payload).length
+        if (count > 0 && chars + size > MAX_BATCH_CHARS) {
+          return false
+        }
+
+        count++
+        chars += size
+        return true
+      }
+
+      const take = async <F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, payloads: C[], sent: Map<string, SentChange<C>>) => {
+        for (const record of await kind.table.where("dirty").equals(1).toArray()) {
+          // Rejected records wait for the next local edit; notes with a pending server version wait for the editor to close
+          if (record.syncError || record.pendingServer || (sends.get(record.id) ?? 0) > MAX_MERGES_PER_RUN) {
+            continue
+          }
+
+          const payload = kind.change(record)
+          if (!fits(payload)) {
+            return false
+          }
+
+          record.sent = this.sentChange(kind, record, payload)
+          await kind.table.put(record)
+          payloads.push(payload)
+          sent.set(record.id, record.sent)
+          sends.set(record.id, (sends.get(record.id) ?? 0) + 1)
+        }
+
+        return true
+      }
+
+      if (await take(this.groups, batch.request.groups, batch.groups)) {
+        await take(this.notes, batch.request.notes, batch.notes)
+      }
+
+      return count > 0 ? batch : undefined
+    })
+  }
+
+  /**
+   * A record sent again before its last response arrived keeps the earlier payloads: the server may already have one of them.
+   */
+  private sentChange<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, record: SyncRecord<F, D, C>, payload: C): SentChange<C> {
+    const fields = kind.fields(payload)
+    const previous = record.sent ? [record.sent.payload, ...record.sent.unconfirmed] : []
+    return {
+      localVersion: record.localVersion,
+      payload,
+      unconfirmed: previous.filter(earlier => !kind.equal(kind.fields(earlier), fields)).slice(0, MAX_UNCONFIRMED)
+    }
+  }
+
+  private async applyResults(batch: Batch, response: SyncPushResponse) {
+    const { db } = this.options
+    await db.transaction("rw", db.groups, db.notes, async() => {
+      for (const result of response.groups) {
+        await this.applyResult(this.groups, result.id, result.status, result.group ?? undefined, result.error, batch.groups.get(result.id))
+      }
+
+      for (const result of response.notes) {
+        await this.applyResult(this.notes, result.id, result.status, result.note ?? undefined, result.error, batch.notes.get(result.id))
+      }
+    })
+  }
+
+  private async applyResult<F extends { deleted: boolean }, D extends EntityData, C>(
+    kind: Kind<F, D, C>,
+    id: string,
+    status: SyncResultStatus,
+    entity: D | undefined,
+    error: string | null | undefined,
+    sent: SentChange<C> | undefined
+  ) {
+    const record = await kind.table.get(id)
+    if (!record || !sent) {
+      return
+    }
+
+    if (status === "Rejected") {
+      record.sent = null
+      // Only the rejected version waits for an edit; a newer one is pushed
+      if (record.localVersion === sent.localVersion) {
+        record.syncError = error ?? "Invalid"
+      }
+
+      await kind.table.put(record)
+      return
+    }
+
+    if (!entity) {
+      // An applied delete of a record the server never had
+      if (record.deleted) {
+        await kind.table.delete(id)
+      } else {
+        Object.assign(record, { sent: null, base: null, serverRevision: null })
+        await kind.table.put(record)
+      }
+
+      return
+    }
+
+    // Applied: the server has the payload, so merging against it keeps only the edits made since it was sent. Conflict: the server has a newer version.
+    await (status === "Applied"
+      ? this.reconcile(kind, record, entity, kind.fields(sent.payload))
+      : this.applyServerVersion(kind, record, entity))
+  }
+  // #endregion
+
+  // #region Pull
+  /**
+   * Pulls the changes since the cursor, repairs sort key ties and saves the new cursor, in one transaction.
+   * @returns Whether ties were repaired, which makes local changes to push.
+   */
+  private async pull(): Promise<boolean> {
+    const { db, api } = this.options
+    const since = this.fullPull ? 0 : Number((await db.meta.get(MetaKeys.cursor))?.value ?? 0)
+    const response = await api.pull(since)
+
+    return db.transaction("rw", db.groups, db.notes, db.meta, async() => {
+      for (const group of response.groups) {
+        await this.applyPulled(this.groups, group, response.full)
+      }
+
+      for (const note of response.notes) {
+        await this.applyPulled(this.notes, note, response.full)
+      }
+
+      if (response.full) {
+        await this.dropMissing(response)
+      }
+
+      const repaired = await this.repairTies()
+      await db.meta.bulkPut([
+        { key: MetaKeys.cursor, value: response.cursor },
+        { key: MetaKeys.lastSyncAt, value: new Date().toISOString() }
+      ])
+      this.fullPull = false
+      return repaired
+    })
+  }
+
+  private async applyPulled<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, entity: D, full: boolean) {
+    const record = await kind.table.get(entity.id)
+    if (!record) {
+      if (!entity.deleted) {
+        const fields = kind.fields(entity)
+        await kind.table.add({
+          ...fields,
+          id: entity.id,
+          createdAt: entity.createdAt,
+          updatedAt: entity.updatedAt,
+          dirty: 0,
+          localVersion: 0,
+          serverRevision: entity.revision,
+          base: fields,
+          sent: null,
+          pendingServer: null,
+          syncError: null
+        } as SyncRecord<F, D, C>)
+      }
+
+      return
+    }
+
+    // Nothing new; a full pull still corrects a record without local changes
+    const latest = record.pendingServer?.revision ?? record.serverRevision
+    if (latest !== null && entity.revision <= latest && (record.dirty || !full)) {
+      return
+    }
+
+    await this.applyServerVersion(kind, record, entity)
+  }
+
+  /**
+   * After a full pull: records without local changes that the server no longer has are dropped.
+   */
+  private async dropMissing(response: SyncPullResponse) {
+    const { db } = this.options
+    const groupIds = new Set(response.groups.map(group => group.id))
+    await db.groups.filter(group => !group.dirty && !groupIds.has(group.id)).delete()
+
+    const noteIds = new Set(response.notes.map(note => note.id))
+    for (const note of await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).toArray()) {
+      if (this.held.has(note.id)) {
+        note.pendingServer = {
+          id: note.id,
+          groupId: null,
+          type: note.type,
+          title: "",
+          text: null,
+          items: null,
+          sortKey: note.sortKey,
+          revision: note.serverRevision ?? 0,
+          createdAt: note.createdAt,
+          updatedAt: note.updatedAt,
+          deleted: true
+        }
+        await db.notes.put(note)
+      } else {
+        await db.notes.delete(note.id)
+      }
+    }
+  }
+
+  /**
+   * Gives every live note a distinct, valid sort key (keys.ts). The re-keyed notes are pushed like local edits.
+   */
+  private async repairTies(): Promise<boolean> {
+    const { db } = this.options
+    const notes = await db.notes.filter(note => !note.deleted).toArray()
+    const changes = repairTies(notes)
+    for (const note of notes) {
+      const sortKey = changes.get(note.id)
+      if (sortKey === undefined) {
+        continue
+      }
+
+      note.sortKey = sortKey
+      note.localVersion++
+      note.dirty = 1
+      await db.notes.put(note)
+    }
+
+    return changes.size > 0
+  }
+  // #endregion
+
+  // #region Merging
+  /**
+   * Brings a record up to a newer server version: from a pull, a Conflict, or the editor closing.
+   */
+  private async applyServerVersion<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, record: SyncRecord<F, D, C>, entity: D) {
+    const server = kind.fields(entity)
+
+    // Our own change, applied by a request whose response was lost (echo detection)
+    const sent = record.sent
+    const echo = sent ? [sent.payload, ...sent.unconfirmed].map(payload => kind.fields(payload)).find(fields => kind.equal(fields, server)) : undefined
+
+    if (!echo && this.held.has(record.id)) {
+      record.sent = null
+      record.pendingServer = entity
+      await kind.table.put(record)
+      return
+    }
+
+    await this.reconcile(kind, record, entity, echo ?? record.base)
+  }
+
+  /**
+   * Merges the local fields with a server version, based on `mergeBase`, and makes that version the record's base.
+   */
+  private async reconcile<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, record: SyncRecord<F, D, C>, entity: D, mergeBase: F | null) {
+    const server = kind.fields(entity)
+    const local = kind.fields(record)
+    const { fields, conflict } = record.dirty ? kind.merge(mergeBase, local, server) : { fields: server, conflict: false }
+    const atServer = kind.equal(fields, server)
+
+    if (atServer && server.deleted) {
+      // A tombstone: nothing to keep
+      await kind.table.delete(record.id)
+    } else {
+      const next = atServer ? server : fields
+      if (!kind.equal(next, local)) {
+        Object.assign(record, next)
+        record.localVersion++
+      }
+
+      if (kind.fullPullOnRevive && local.deleted && !next.deleted) {
+        this.fullPull = true
+      }
+
+      Object.assign(record, {
+        base: server,
+        serverRevision: entity.revision,
+        createdAt: entity.createdAt,
+        updatedAt: atServer ? entity.updatedAt : record.updatedAt,
+        sent: null,
+        pendingServer: null,
+        dirty: atServer ? 0 : 1
+      })
+
+      if (atServer) {
+        record.syncError = null
+      }
+
+      await kind.table.put(record)
+    }
+
+    // The original took the server's version; the local one goes to a new note
+    if (conflict) {
+      await this.addConflictCopy(local as unknown as NoteFields, record as unknown as NoteRecord)
+    }
+  }
+
+  private async addConflictCopy(local: NoteFields, original: NoteRecord) {
+    const { db } = this.options
+    const following = (await db.notes.filter(note => !note.deleted && note.id !== original.id).toArray())
+      .filter(note => compareByKey(note, original) > 0)
+      .toSorted(compareByKey)
+      .map(note => note.sortKey)
+
+    const now = new Date().toISOString()
+    await db.notes.add({
+      ...conflictCopy(local, this.options.conflictSuffix(), keyBetween(original.sortKey, following[0], following.slice(1))),
+      id: uuidv7(),
+      createdAt: now,
+      updatedAt: now,
+      dirty: 1,
+      localVersion: 1,
+      serverRevision: null,
+      base: null,
+      sent: null,
+      pendingServer: null,
+      syncError: null
+    })
+  }
+  // #endregion
+}

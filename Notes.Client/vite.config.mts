@@ -97,6 +97,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"]
+    include: ["src/**/*.test.ts"],
+    // An in-memory IndexedDB for the local database
+    setupFiles: ["fake-indexeddb/auto"]
   }
 })

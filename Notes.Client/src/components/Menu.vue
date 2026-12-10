@@ -5,6 +5,8 @@
     </template>
 
     <template #append>
+      <SyncStatus v-if="hasAccount" />
+
       <v-select
         v-model="appStore.locale"
         density="default"

@@ -28,6 +28,26 @@ public class WidgetTests
         return client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
+    [Theory]
+    [InlineData("*")]
+    [InlineData("W/\"0\"")]
+    public async Task Widget_WildcardOrWeakETag_Returns304(string ifNoneMatch)
+    {
+        await using var factory = new NotesApiFactory();
+        var             app     = factory.CreateApiClient();
+        await app.LoginAsAdmin(SessionKind.App);
+        var widget = await CreateWidgetClient(factory, app);
+
+        // Nothing was pushed, so the revision is 0
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/Widget");
+        request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
+        var response = await widget.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
+        Assert.Equal("\"0\"", response.Headers.ETag?.Tag);
+        Assert.True(response.Headers.CacheControl?.NoCache);
+    }
+
     [Fact]
     public async Task Sync_DeviceToken_IsRefused()
     {
@@ -112,25 +132,5 @@ public class WidgetTests
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         Assert.Equal("\"3\"", changed.Headers.ETag?.Tag);
         Assert.Equal("Changed", (await changed.ReadJson<WidgetResponse>()).Notes[1].Title);
-    }
-
-    [Theory]
-    [InlineData("*")]
-    [InlineData("W/\"0\"")]
-    public async Task Widget_WildcardOrWeakETag_Returns304(string ifNoneMatch)
-    {
-        await using var factory = new NotesApiFactory();
-        var             app     = factory.CreateApiClient();
-        await app.LoginAsAdmin(SessionKind.App);
-        var widget = await CreateWidgetClient(factory, app);
-
-        // Nothing was pushed, so the revision is 0
-        var request = new HttpRequestMessage(HttpMethod.Get, "/api/Widget");
-        request.Headers.TryAddWithoutValidation("If-None-Match", ifNoneMatch);
-        var response = await widget.SendAsync(request, TestContext.Current.CancellationToken);
-
-        Assert.Equal(HttpStatusCode.NotModified, response.StatusCode);
-        Assert.Equal("\"0\"", response.Headers.ETag?.Tag);
-        Assert.True(response.Headers.CacheControl?.NoCache);
     }
 }

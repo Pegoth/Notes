@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest"
+import { compareByKey, compareOrdinal, isValidKey, keyBetween, repairTies } from "./keys.ts"
+
+function note(id: string, sortKey: string) {
+  return { id, sortKey }
+}
+
+// Applies the repaired keys and returns the ids in display order
+function apply(items: { id: string, sortKey: string }[], changes: Map<string, string>) {
+  return items.map(item => ({ ...item, sortKey: changes.get(item.id) ?? item.sortKey })).toSorted(compareByKey)
+}
+
+describe("compareOrdinal", () => {
+  it("compares by code unit, not by locale", () => {
+    expect(compareOrdinal("B", "a")).toBe(-1)
+    expect(compareOrdinal("a", "B")).toBe(1)
+    expect(compareOrdinal("Z9", "a0")).toBe(-1)
+    expect(compareOrdinal("a0", "a0")).toBe(0)
+  })
+
+  it("breaks key ties by id", () => {
+    expect([note("b", "a0"), note("a", "a0"), note("c", "Zz")].toSorted(compareByKey).map(n => n.id)).toEqual(["c", "a", "b"])
+  })
+})
+
+describe("isValidKey", () => {
+  it.each([
+    ["a0", true],
+    ["a1V", true],
+    ["Zz", true],
+    ["", false],
+    ["a", false], // the integer part is too short
+    ["a10", false], // trailing zero
+    ["0", false], // not a head character
+    ["a-", false],
+    ["a".padEnd(257, "1"), false]
+  ])("%s is %s", (key, expected) => {
+    expect(isValidKey(key)).toBe(expected)
+  })
+})
+
+describe("keyBetween", () => {
+  it("creates a first key", () => {
+    expect(isValidKey(keyBetween(null, null))).toBe(true)
+  })
+
+  it.each([
+    [null, "a0"],
+    ["a0", null],
+    ["a0", "a1"],
+    ["a0", "a0V"],
+    ["Zz", "a0"]
+  ])("sorts between %s and %s", (prev, next) => {
+    const key = keyBetween(prev, next)
+    expect(isValidKey(key)).toBe(true)
+    if (prev) {
+      expect(key > prev).toBe(true)
+    }
+    if (next) {
+      expect(key < next).toBe(true)
+    }
+  })
+
+  it("skips a tie to the next distinct key", () => {
+    const key = keyBetween("a0", "a0", ["a0", "a1"])
+    expect(key > "a0" && key < "a1").toBe(true)
+  })
+
+  it("skips an invalid or out-of-order next key", () => {
+    const key = keyBetween("a0", "a10", ["Zz", "a2"])
+    expect(key > "a0" && key < "a2").toBe(true)
+  })
+
+  it("goes to the end when nothing usable follows", () => {
+    expect(keyBetween("a5", "a5") > "a5").toBe(true)
+  })
+
+  it("treats an invalid previous key as the start", () => {
+    expect(keyBetween("0", "a0") < "a0").toBe(true)
+  })
+
+  it("never throws on bad input", () => {
+    expect(() => keyBetween("", "")).not.toThrow()
+    expect(() => keyBetween("!!", "??", ["", "a"])).not.toThrow()
+  })
+})
+
+describe("repairTies", () => {
+  it("changes nothing when the keys are distinct and valid", () => {
+    expect(repairTies([note("1", "a0"), note("2", "a1"), note("3", "Zz")]).size).toBe(0)
+  })
+
+  it("keeps the smallest id in each tie and re-keys the rest in id order", () => {
+    const items = [note("c", "a1"), note("a", "a1"), note("b", "a1"), note("d", "a2"), note("e", "a0")]
+    const changes = repairTies(items)
+
+    expect([...changes.keys()].toSorted()).toEqual(["b", "c"])
+    const repaired = apply(items, changes)
+    expect(repaired.map(n => n.id)).toEqual(["e", "a", "b", "c", "d"])
+    expect(new Set(repaired.map(n => n.sortKey)).size).toBe(items.length)
+  })
+
+  it("replaces invalid keys without changing the order", () => {
+    const items = [note("1", "a0"), note("2", "a10"), note("3", "a2"), note("4", "0")]
+    const changes = repairTies(items)
+
+    expect([...changes.keys()].toSorted()).toEqual(["2", "4"])
+    const repaired = apply(items, changes)
+    expect(repaired.map(n => n.id)).toEqual(["4", "1", "2", "3"])
+    expect(repaired.every(n => isValidKey(n.sortKey))).toBe(true)
+  })
+
+  it("re-keys a tie at the end of the list", () => {
+    const items = [note("1", "a0"), note("2", "a5"), note("3", "a5")]
+    const repaired = apply(items, repairTies(items))
+    expect(repaired.map(n => n.id)).toEqual(["1", "2", "3"])
+    expect(repaired[2]!.sortKey > "a5").toBe(true)
+  })
+
+  it("makes the same changes on every device, so they converge", () => {
+    const items = [note("x", "a0"), note("y", "a0"), note("z", "a0"), note("w", "a1"), note("v", "a1")]
+    const first = repairTies(items)
+    const second = repairTies(items.toReversed())
+
+    expect([...second.entries()].toSorted()).toEqual([...first.entries()].toSorted())
+    expect(repairTies(apply(items, first)).size).toBe(0)
+  })
+})

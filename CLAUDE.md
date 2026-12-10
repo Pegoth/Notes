@@ -27,7 +27,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P2 Server auth | Done 2026-12-10 |
 | P3 Client auth UI | Done 2026-12-10 |
 | P4 Server sync | Done 2026-12-10 |
-| P5 Client data layer | Not started |
+| P5 Client data layer | Done 2026-12-10 |
 | P6 Notes UI | Not started |
 | P7 Checklist editor | Not started |
 | P8 PWA and offline | Not started |
@@ -38,7 +38,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P5 (client data layer). If a new session's first message asks to continue, that is the go-ahead for P5. The rules are in plan §3.7 (local store and sync engine), §3.8 (merge rules) and §3.9 (the `syncApi` group; sync requests use `{ background: true }`); the checks are in the P5 row of §6. The server side is done: read plan §2.7 and its "Details settled in P4" block first (for example, an Applied delete of a row the server never had returns no entity). The sync DTOs are already in `Notes.Client/src/models/api.ts`. Install the P5 packages from plan §3.1 with bun first: `dexie`, `fractional-indexing`, `uuid`, `node-diff3` and the dev dependency `fake-indexeddb` (vitest is already there). P5 is the largest phase so far. If it has to be split, the natural seam is the pure logic first (`sync/keys`, `textMerge`, `checklistMerge`, `merge` and their vitest tables), then the Dexie store, engine, stores, `SyncStatus` and the two-profile Playwright check; ask the user before committing mid-phase.
+**Next step:** P6 (notes UI). If a new session's first message asks to continue, that is the go-ahead for P6. The rules are in plan §3.2 (the drawer's groups list), §3.3 (`index.vue`, `groups/[id].vue`, the Settings groups section), §3.4 (grid and ordering) and §3.5 (`NoteEditorDialog`); the checks are in the P6 row of §6. Read plan §3.8's "Details settled in P5" block first. The data layer is done: read and change data only through `stores/notes` (`liveNotes` is already sorted by key, `liveGroups` by name; `addNote`, `updateNote`, `deleteNote`, `addGroup`, `renameGroup`, `deleteGroup`), and call `syncStore.hold(id)` when the editor opens a note and `release(id)` when it closes. `keyBetween` in `sync/keys.ts` gives the key for a drop position. `Menu.vue` still has an empty `groups` placeholder for the drawer. Install `vue-draggable-plus` with bun first (plan §3.1). Checklist notes can be created in P6, but their editor is P7.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -70,12 +70,16 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - VueUse 15's `useNow` has no `interval` option; pass `scheduler: callback => useIntervalFn(callback, ms)`.
 - ESLint's `unicorn/consistent-compound-words` rejects local names like `userName`; use `username` for locals and keep `userName` only where the API's DTOs use it.
 - Clear a Vuetify form by bumping its `:key`, not by emptying the fields: validation is async and re-shows "required" errors after `resetValidation()`.
-- `vite.config.mts` sets `build.chunkSizeWarningLimit: 1000` (kB). The main chunk is about 560 kB (196 kB gzipped) and every page needs it, so splitting it wouldn't speed up the first load. The user chose to silence the warning instead. Revisit only if the main chunk nears 1 MB.
+- `vite.config.mts` sets `build.chunkSizeWarningLimit: 1000` (kB). The main chunk is about 694 kB (239 kB gzipped) since P5 added Dexie and the sync code, and every page needs it, so splitting it wouldn't speed up the first load. The user chose to silence the warning instead. Revisit only if the main chunk nears 1 MB.
 - `PasswordField` puts its eye toggle in the `append-inner` slot rather than using `append-inner-icon`, because Vuetify names a clickable input icon `"<label> appended action"` and has no prop to change that. Do the same for any other clickable field icon.
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
 - P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
-- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. A P4 smoke test left one note tombstone for `admin` (sync revision 2).
+- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P5 check, `admin` holds only note tombstones (sync revision 9).
+- Two-profile Playwright checks: open the second profile with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own module instance, so it can create and edit notes before the P6 UI exists.
+- After new dependencies are added, the first `bun dev` page load can log "504 (Outdated Optimize Dep)" while Vite re-optimizes and reloads; it isn't an app error.
+- Vitest runs in the `node` environment, which has no `window`: code that adds global listeners must be safe to construct and stop without them (see `SyncEngine.start`/`stop`). The engine tests drive it through `test/fakeSyncServer.ts`, so they need no `document` either as long as they don't call `start()`.
+- `jb cleanupcode` moves some `[Theory]` test methods above the `[Fact]`s and drops the final newline in C# files; that is expected formatting churn.
 
 ## Commands
 
@@ -156,5 +160,10 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - API calls go through `useApi()` (`services/api.ts`), never a separate axios instance. Its interceptor reports every failure itself (alert, `ReauthDialog`, login redirect) and rejects with `ApiError`, so callers only `try/finally` their loading state. Mark requests the user didn't start with `{ background: true }` so a network error raises no alert. Plan §3.9 "Details settled in P3" has the rules.
 - Routes are public with `definePage({ meta: { public: true } })` and admin-only with `meta: { admin: true }`; everything else needs the cached session (`stores/session.ts`). Use `getLoginRedirect` from `@/router` for `?redirect=` values.
 - `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters).
+- Local-first data (plan §3.7, §3.8):
+  - Each user has a Dexie database `notes-<userId>` (`db/database.ts`). All local edits go through its helpers, which `stores/notes` wraps; components read `notesStore.liveNotes`/`liveGroups` (kept current by Dexie `liveQuery`) or use `db/useLiveQuery`.
+  - `stores/sync` owns the one `SyncEngine` (`sync/engine.ts`). `App.vue` starts it when the session has a user and stops it when the session is cleared; the login page starts it before redirecting. Logout runs `finalSync()` and then `deleteLocalData()`.
+  - The merge logic is pure (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`) and covered by vitest tables. Engine scenarios run against `test/fakeSyncServer.ts`, which mirrors the server's §2.7 rules; keep it in step when the server rules change.
+  - `ApiError` lives in `services/apiError.ts` so the sync code doesn't load `api.ts`; `useApi().syncApi` makes background requests.
 
 **Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

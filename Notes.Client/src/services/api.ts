@@ -13,39 +13,30 @@ import type {
   MeResponse,
   ReauthenticateRequest,
   ReauthenticateResponse,
-  SessionData
+  SessionData,
+  SyncPullResponse,
+  SyncPushRequest,
+  SyncPushResponse
 } from "@/models/api.ts"
 import axios, { type AxiosResponse } from "axios"
 import i18n from "@/plugins/i18n.ts"
 import router from "@/router"
 import { addAlert } from "@/services/alert.ts"
+import { ApiError } from "@/services/apiError.ts"
 import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
 export const PROTOCOL_VERSION = 1
 
+export { ApiError } from "@/services/apiError.ts"
+
 declare module "axios" {
   interface AxiosRequestConfig {
-    // Network errors raise no alert (startup and background requests)
+    // Network errors, 5xx and 429 raise no alert (startup and background requests)
     background?: boolean
     // Set on the retry after a password prompt, so it is retried only once
     reauthenticated?: boolean
-  }
-}
-
-/**
- * A failed API request. It was already reported (alert, password prompt or login redirect), so callers only need to stop.
- */
-export class ApiError extends Error {
-  readonly status?: number
-  readonly code?: string
-
-  constructor(message: string, status?: number, code?: string, options?: ErrorOptions) {
-    super(message, options)
-    this.name = "ApiError"
-    this.status = status
-    this.code = code
   }
 }
 
@@ -103,6 +94,11 @@ async function handleError(error: unknown): Promise<AxiosResponse> {
       await onClientOutdated()
       throw apiError
     }
+  }
+
+  // Background requests retry on their own and show their state elsewhere (the sync status)
+  if (config?.background && (response.status >= 500 || response.status === 429)) {
+    throw apiError
   }
 
   showError(code, response)
@@ -223,6 +219,18 @@ const adminApi = {
   }
 }
 
+// Sync requests are always background requests: the sync status shows failures, and the engine retries
+const syncApi = {
+  async pull(since: number) {
+    const resp = await client.get<SyncPullResponse>("Sync", { params: { since }, background: true })
+    return resp.data
+  },
+  async push(request: SyncPushRequest) {
+    const resp = await client.post<SyncPushResponse>("Sync", request, { background: true })
+    return resp.data
+  }
+}
+
 const infoApi = {
   async get() {
     const resp = await client.get<InfoResponse>("Info", { background: true })
@@ -231,7 +239,7 @@ const infoApi = {
 }
 
 export function useApi() {
-  return { authApi, accountApi, adminApi, infoApi }
+  return { authApi, accountApi, syncApi, adminApi, infoApi }
 }
 // #endregion
 
