@@ -43,7 +43,7 @@
       icon="mdi-close"
       size="small"
       variant="text"
-      @click="emit('remove', item.id, false)"
+      @click="emit('remove', item.id, hasModifier($event))"
     />
   </div>
 </template>
@@ -67,8 +67,10 @@
     "update:text": [id: string, text: string]
     // Enter: split the entry at the selection; text is what the textarea holds
     "split": [id: string, text: string, start: number, end: number]
-    // refocus: removed with Backspace, so the focus moves to the previous row
-    "remove": [id: string, refocus: boolean]
+    // Backspace at the start: join the entry to the row before; text is what the textarea holds
+    "merge": [id: string, text: string]
+    // The remove button; confirmed: a modifier key was held, so no confirmation is wanted
+    "remove": [id: string, confirmed: boolean]
     // The caret left the first or last line
     "move-focus": [id: string, direction: "up" | "down"]
     "toggle-checked": [id: string]
@@ -78,7 +80,7 @@
 
   const { t } = useI18n()
 
-  function hasModifier(event: KeyboardEvent) {
+  function hasModifier(event: KeyboardEvent | MouseEvent) {
     return event.ctrlKey || event.altKey || event.shiftKey || event.metaKey
   }
 
@@ -101,9 +103,9 @@
         break
       }
       case "Backspace": {
-        if (!hasModifier(event) && textarea.value === "") {
+        if (!hasModifier(event) && isAtStart(textarea)) {
           event.preventDefault()
-          emit("remove", props.item.id, true)
+          emit("merge", props.item.id, textarea.value)
         }
         break
       }
@@ -125,10 +127,15 @@
     if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
       event.preventDefault()
       split(textarea)
-    } else if (event.inputType === "deleteContentBackward" && textarea.value === "") {
+    } else if (event.inputType === "deleteContentBackward" && isAtStart(textarea)) {
       event.preventDefault()
-      emit("remove", props.item.id, true)
+      emit("merge", props.item.id, textarea.value)
     }
+  }
+
+  // The caret is before the first character, with nothing selected
+  function isAtStart(textarea: HTMLTextAreaElement) {
+    return textarea.selectionStart === 0 && textarea.selectionEnd === 0
   }
 
   function split(textarea: HTMLTextAreaElement) {

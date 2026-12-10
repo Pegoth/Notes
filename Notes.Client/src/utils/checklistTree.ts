@@ -206,15 +206,15 @@ export function splitItem(items: readonly ChecklistItemData[], id: string, text:
   return head ? { items: insertBeside(head, id, { ...entry, text: text.slice(end) }, 1)!, focusId: newId } : { items: [...items], focusId: id }
 }
 
-// Takes the entry out of the tree; with keepChildren, its children take its place
-function without(items: readonly ChecklistItemData[], id: string, keepChildren: boolean): ChecklistItemData[] | undefined {
+// Takes the entry with its subtree out of the tree; undefined when the id isn't in the tree
+function without(items: readonly ChecklistItemData[], id: string): ChecklistItemData[] | undefined {
   const index = items.findIndex(item => item.id === id)
   if (index !== -1) {
-    return items.toSpliced(index, 1, ...(keepChildren ? items[index]!.children : []))
+    return items.toSpliced(index, 1)
   }
 
   for (const [i, item] of items.entries()) {
-    const children = without(item.children, id, keepChildren)
+    const children = without(item.children, id)
     if (children) {
       return items.with(i, { ...item, children })
     }
@@ -224,10 +224,27 @@ function without(items: readonly ChecklistItemData[], id: string, keepChildren: 
 }
 
 /**
- * Removes an entry. Its children move up into its place.
+ * Removes an entry with all its descendants.
  */
 export function removeItem(items: readonly ChecklistItemData[], id: string): ChecklistItemData[] {
-  return without(items, id, true) ?? [...items]
+  return without(items, id) ?? [...items]
+}
+
+/**
+ * Merges an entry into the row shown before it, as Backspace at its start does: its text is appended to that entry's text, and the entry is removed.
+ * The other entry keeps its checked state, collapse flag and children.
+ * @param intoId The row before the entry: its parent, or the last shown entry of the previous sibling's subtree.
+ * @param text The entry's text as the editor holds it.
+ * @returns undefined, and nothing to do, when the entry has children, the joined text would be longer than MAX_ITEM_TEXT_LENGTH, or either id isn't in the tree.
+ */
+export function mergeItem(items: readonly ChecklistItemData[], id: string, intoId: string, text: string): ChecklistItemData[] | undefined {
+  const entry = findItem(items, id)
+  const into = findItem(items, intoId)
+  if (!entry || !into || entry === into || entry.children.length > 0 || into.text.length + text.length > MAX_ITEM_TEXT_LENGTH) {
+    return undefined
+  }
+
+  return without(mapItem(items, intoId, item => ({ ...item, text: item.text + text }))!, id)
 }
 
 /**
@@ -249,7 +266,7 @@ export function moveItem(items: readonly ChecklistItemData[], id: string, positi
     return [...items]
   }
 
-  const rest = without(items, id, false)!
+  const rest = without(items, id)!
 
   // undefined when afterId isn't one of the siblings
   function insertInto(siblings: readonly ChecklistItemData[]): ChecklistItemData[] | undefined {

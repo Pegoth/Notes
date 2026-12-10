@@ -6,6 +6,8 @@ import {
   flattenVisible,
   insertItemAfter,
   MAX_CHECKLIST_DEPTH,
+  MAX_ITEM_TEXT_LENGTH,
+  mergeItem,
   moveItem,
   newItem,
   projectDrop,
@@ -41,6 +43,16 @@ function shape(items: readonly ChecklistItemData[]): string {
 // A chain of nested entries, `levels` deep: "D1[D2[…]]"
 function chain(levels: number, level = 1): ChecklistItemData {
   return item(`D${level}`, level < levels ? [chain(levels, level + 1)] : [])
+}
+
+// The structure with each entry's text: "A=Shop[A1=Milk],B=Call"
+function texts(items: readonly ChecklistItemData[]): string {
+  return items.map(entry => `${entry.id}=${entry.text}${entry.children.length > 0 ? `[${texts(entry.children)}]` : ""}`).join(",")
+}
+
+// A=Shopping[A1=Milk],B=Call
+function shopping() {
+  return frozen([{ ...item("A", [{ ...item("A1"), text: "Milk" }]), text: "Shopping" }, { ...item("B"), text: "Call" }])
 }
 
 // A[A1[A1a],A2],B,C[C1]
@@ -116,16 +128,6 @@ describe("insertItemAfter", () => {
 })
 
 describe("splitItem", () => {
-  // The structure with each entry's text: "A=Shop[A1=Milk],B=Call"
-  function texts(items: readonly ChecklistItemData[]): string {
-    return items.map(entry => `${entry.id}=${entry.text}${entry.children.length > 0 ? `[${texts(entry.children)}]` : ""}`).join(",")
-  }
-
-  // A=Shopping[A1=Milk],B=Call
-  function shopping() {
-    return frozen([{ ...item("A", [{ ...item("A1"), text: "Milk" }]), text: "Shopping" }, { ...item("B"), text: "Call" }])
-  }
-
   it.each<[string, string, number, number, string, string]>([
     ["in the middle: the rest moves to a new entry after the subtree", "A", 4, 4, "A=Shop[A1=Milk],N=ping,B=Call", "N"],
     ["at the end: the new entry is empty", "A", 8, 8, "A=Shopping[A1=Milk],N=,B=Call", "N"],
@@ -161,11 +163,52 @@ describe("splitItem", () => {
 describe("removeItem", () => {
   it.each([
     ["a leaf", "B", "A[A1[A1a],A2],C[C1]"],
-    ["a root entry: its children move up into its place", "A", "A1[A1a],A2,B,C[C1]"],
-    ["a nested entry: its children move up into its place", "A1", "A[A1a,A2],B,C[C1]"],
+    ["a root entry with all its descendants", "A", "B,C[C1]"],
+    ["a nested entry with its descendants", "A1", "A[A2],B,C[C1]"],
     ["an unknown id changes nothing", "X", "A[A1[A1a],A2],B,C[C1]"]
   ])("%s", (_, id, expected) => {
     expect(shape(removeItem(sample(), id))).toBe(expected)
+  })
+})
+
+describe("mergeItem", () => {
+  it.each<[string, string, string, string]>([
+    ["into the last shown entry of the previous subtree", "B", "A1", "A=Shopping[A1=MilkCall]"],
+    ["a first child into its parent", "A1", "A", "A=ShoppingMilk,B=Call"]
+  ])("%s", (_, id, intoId, expected) => {
+    const items = shopping()
+    expect(texts(mergeItem(items, id, intoId, findItem(items, id)!.text)!)).toBe(expected)
+  })
+
+  it("removes an empty entry", () => {
+    const items = frozen([{ ...item("A"), text: "Shopping" }, { ...item("B"), text: "" }])
+    expect(texts(mergeItem(items, "B", "A", "")!)).toBe("A=Shopping")
+  })
+
+  it("uses the given text, which can be newer than the tree's", () => {
+    expect(texts(mergeItem(shopping(), "B", "A1", " and call")!)).toBe("A=Shopping[A1=Milk and call]")
+  })
+
+  it("keeps the other entry's flags and children", () => {
+    const items = frozen([{ ...item("A", [item("A1")], { checked: true, collapsed: true }), text: "Done" }, { ...item("B", [], { checked: false }), text: "!" }])
+    const result = mergeItem(items, "B", "A", "!")!
+    expect(texts(result)).toBe("A=Done![A1=A1]")
+    expect(findItem(result, "A")).toMatchObject({ checked: true, collapsed: true })
+  })
+
+  it("allows a joined text of exactly the maximum length", () => {
+    const items = frozen([{ ...item("A"), text: "a".repeat(MAX_ITEM_TEXT_LENGTH - 1) }, { ...item("B"), text: "b" }])
+    expect(findItem(mergeItem(items, "B", "A", "b")!, "A")!.text).toHaveLength(MAX_ITEM_TEXT_LENGTH)
+  })
+
+  it.each<[string, ChecklistItemData[], string, string, string]>([
+    ["an entry with children", sample(), "C", "B", "C"],
+    ["a joined text that would be too long", frozen([{ ...item("A"), text: "a".repeat(MAX_ITEM_TEXT_LENGTH) }, { ...item("B"), text: "b" }]), "B", "A", "b"],
+    ["into itself", sample(), "B", "B", "B"],
+    ["an unknown entry", sample(), "X", "B", "X"],
+    ["into an unknown entry", sample(), "B", "X", "B"]
+  ])("refuses %s", (_, items, id, intoId, text) => {
+    expect(mergeItem(items, id, intoId, text)).toBeUndefined()
   })
 })
 

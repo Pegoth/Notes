@@ -730,7 +730,7 @@ builder.Build().Run();
   - a collapse chevron, only when the entry has children;
   - a checkbox;
   - a one-row auto-grow textarea;
-  - a remove button shown on hover or focus.
+  - a remove button shown on hover or focus. It deletes the entry with all its descendants; when there are any, it asks first with `ConfirmDialog` (a modifier key skips the question, as everywhere).
 - An "Add entry" row sits at the end.
 
 **Checking:** toggling an entry sets it and **all its descendants** to the same state. There is no upward propagation.
@@ -740,10 +740,10 @@ builder.Build().Run();
 |---|---|
 | Enter, no Ctrl/Alt/Shift, not composing | Split the entry at the caret: it keeps the text before the selection, and the text after it moves to a new sibling right after the entry's subtree, which gets the focus (caret at its start). Selected text is dropped. At the very start of an entry with text, insert an empty sibling before it instead and leave the caret where it is. |
 | Ctrl/Alt/Shift+Enter | Insert a newline at the caret with `setRangeText("\n")`. |
-| Backspace in an empty entry | Remove it; its children move up to its position. Focus the previous row. |
+| Backspace at the start of an entry (nothing selected), no Ctrl/Alt/Shift | Merge the entry into the row shown before it (its parent, or the last shown entry of the previous sibling's subtree): append its text to that row's text, remove it, and put the caret where the two texts meet. An empty entry is simply removed. Do nothing when the entry has children, when it is the first row, or when the joined text would be longer than 2000 characters. |
 | ArrowUp / ArrowDown on the first / last line | Move focus to the previous / next row. |
 
-Android keyboards send keyCode 229, so also handle `beforeinput` events of type `insertParagraph` and `insertLineBreak`.
+Android keyboards send keyCode 229, so also handle `beforeinput` events of type `insertParagraph` and `insertLineBreak` (Enter) and `deleteContentBackward` (Backspace).
 
 **Drag and drop** (`composables/useTreeDrag.ts`, pointer events, `touch-action: none` on handles)
 - On drag start, hide the dragged entry's descendants.
@@ -763,7 +763,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 **Details settled in P7** (§3.4 "Interactive checklist preview" and §3.6)
 - **Components:** `ChecklistEditor` (the rows, "Add entry", focus moves, the entry limit), `ChecklistRow`, and `ChecklistCheckbox` and `ChecklistChevron`, which the editor rows and the card preview share (icon buttons that own their labels; the parent sets their size).
 - **Writes:** the editor hands each change to `NoteEditorDialog` as a new tree, which saves it with `setFields`. The card preview writes with `updateNote(id, note => …)`, computed from the stored record.
-- **Tree operations** (`utils/checklistTree.ts`): each returns a new tree and leaves its input untouched; an unknown id gives an unchanged copy. `moveItem` refuses a move into the entry's own subtree, after a sibling that isn't there, or one that breaks the depth limit.
+- **Tree operations** (`utils/checklistTree.ts`): each returns a new tree and leaves its input untouched; an unknown id gives an unchanged copy. `moveItem` refuses a move into the entry's own subtree, after a sibling that isn't there, or one that breaks the depth limit. `mergeItem` returns undefined when it refuses, so the editor knows to leave the caret alone.
 - **Rows:**
   - The text is a plain `<textarea>` sized by a hidden copy of its text (a CSS grid `::after`), not `v-textarea`, because up to 2000 rows render. Measured on the production build, `v-textarea` made a 2000-entry list open in about 14 s instead of 1.2 s (a 200-entry one in 0.6 s instead of 0.2 s) and doubled the memory; typing cost the same.
   - Checked entries are struck through and muted, as on the cards.
@@ -771,8 +771,8 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - **Keyboard:**
   - Enter splits the entry (`splitItem`). The first part keeps the children, the checked state and the collapse flag; the new part is unchecked. At 2000 entries it shows a warning and changes nothing.
   - ArrowUp and ArrowDown count wrapped lines (`utils/caret.ts` measures a hidden copy of the textarea). The caret lands at the end of the previous entry or the start of the next.
-  - Backspace in the first entry, which has no previous row, focuses whatever took its place.
-- **Remove button:** it works like Backspace in an empty entry (the children move up), but leaves the focus alone.
+  - Backspace at the start merges (`mergeItem`). The row it merges into keeps its checked state, collapse flag and children, also when it is a collapsed entry whose children are hidden.
+- **Remove button:** `removeItem` deletes the whole subtree. One `ConfirmDialog` in `ChecklistEditor` serves every row, so the rows don't each carry a dialog; it names the number of descendants that go too. The focus is left alone.
 - **Drag:**
   - It starts after 4 px of movement, so a click on the handle does nothing.
   - The rows stay in place and the dragged one fades; the indicator starts at the projected depth's indent.
@@ -1217,7 +1217,7 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 | P4 | Server sync | `SyncService`/`SyncController` (§2.7), Items converter, `WidgetController`, tombstone purge, tests | `dotnet test`: create/update, stale push → Conflict, another user's id → Rejected, group cascade, purge → full, `since > SyncRevision` → full, 20 parallel pushes → distinct increasing revisions, widget 200/304/200, cookie session refused on `/api/Widget`; regenerate `api.ts` |
 | P5 | Client data layer | `db/`, `sync/` (engine, merge, textMerge, checklistMerge, keys), `stores/notes`, `stores/sync`, `SyncStatus` | `bun run test`: merge truth tables, tie-repair convergence, lost-response echo, edit during an in-flight push, full resync keeps dirty rows, Rejected not retried; two browser profiles sync through the real API |
 | P6 | Notes UI | `index.vue`, `groups/[id].vue`, `NotesGrid`, `NoteCard`, `NoteEditorDialog` (text notes, autosave, group select, delete, type conversion), groups drawer and Settings groups section | Playwright at desktop and 390×844: new note at the top, drag reorder persists after reload and in a second profile, group filter, deleting a group keeps its notes, Back closes the dialog, empty new note discarded, conflicting edit from a PowerShell session → merge or conflict copy |
-| P7 | Checklist editor | `checklistTree.ts`, `ChecklistEditor`, `ChecklistRow`, `useTreeDrag`, keyboard rules, synced `collapsed` flag, interactive `ChecklistPreview` on cards (tick and collapse) | vitest for tree operations and `collapsed` merging; Playwright key flows (Enter splitting an entry, Shift/Ctrl/Alt+Enter, Backspace), drag to a child and to the root, cascade check in the editor **and on a card** (without opening the dialog), collapse on a card shows up in a second profile, touch emulation |
+| P7 | Checklist editor | `checklistTree.ts`, `ChecklistEditor`, `ChecklistRow`, `useTreeDrag`, keyboard rules, synced `collapsed` flag, interactive `ChecklistPreview` on cards (tick and collapse) | vitest for tree operations and `collapsed` merging; Playwright key flows (Enter splitting an entry, Shift/Ctrl/Alt+Enter, Backspace merging entries), the remove button with its confirmation, drag to a child and to the root, cascade check in the editor **and on a card** (without opening the dialog), collapse on a card shows up in a second profile, touch emulation |
 | P8 | PWA and offline | VitePWA config, manifest and icons, `ReloadPrompt`, `storage.persist`, 426 handling, `publish:local` | Serve from :9851, go offline in Playwright (`setOffline`) and reload: the shell and data render and edits work; back online they push; a new build shows the reload prompt; Cache Storage holds no `/api` responses |
 | P9 | Android shell | Toolchain (§4.6, confirm first); `Notes.Droid` project, `MainActivity`, `SettingsActivity`, `AppSettings`, bridge, insets, back handling, error view, icons; SPA `native.ts` and the Settings "Android app" section | `-t:Run` on a device or emulator; login survives `adb shell am force-stop`; with the URL on :9851, an airplane-mode cold start works offline and syncs on reconnect; the keyboard doesn't cover the editor; Back closes the dialog and then exits; `chrome://inspect` works |
 | P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |

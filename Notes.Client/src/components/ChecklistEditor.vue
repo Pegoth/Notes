@@ -8,6 +8,7 @@
       :dragging="item.id === draggedId"
       :item="item"
       @drag-start="startDrag"
+      @merge="merge"
       @move-focus="moveFocus"
       @remove="remove"
       @split="split"
@@ -29,6 +30,13 @@
       variant="text"
       @click="add"
     />
+
+    <!-- One dialog for every row, opened by remove(); the empty activator slot keeps ConfirmDialog from showing its own button -->
+    <ConfirmDialog v-model="confirmingRemoval" :title="t('deleteTitle')" @confirm="confirmRemoval">
+      <template #activator />
+
+      {{ t("deleteMessage", removal.count) }}
+    </ConfirmDialog>
   </div>
 </template>
 
@@ -44,6 +52,7 @@
     insertItemAfter,
     itemsEqual,
     MAX_CHECKLIST_ITEMS,
+    mergeItem,
     moveItem,
     newItem,
     removeItem,
@@ -105,16 +114,16 @@
     update(toggleItemCollapsed(tree.value, id))
   }
 
-  // Focuses an entry's text once it is rendered
-  async function focusEntry(id: string | undefined, at: "start" | "end") {
+  // Focuses an entry's text once it is rendered, with the caret at its start, its end or the given offset
+  async function focusEntry(id: string, at: "start" | "end" | number) {
     await nextTick()
-    const textarea = id === undefined ? null : root.value?.querySelector<HTMLTextAreaElement>(`[data-entry-id="${CSS.escape(id)}"] textarea`)
+    const textarea = root.value?.querySelector<HTMLTextAreaElement>(`[data-entry-id="${CSS.escape(id)}"] textarea`)
     if (!textarea) {
       return
     }
 
     textarea.focus()
-    const position = at === "start" ? 0 : textarea.value.length
+    const position = at === "start" ? 0 : (at === "end" ? textarea.value.length : at)
     textarea.setSelectionRange(position, position)
   }
 
@@ -150,14 +159,35 @@
     void focusEntry(result.focusId, "start")
   }
 
-  function remove(id: string, refocus: boolean) {
+  // Backspace at the start: joins the entry to the row before it and puts the caret where they meet. Does nothing in the first row, or when mergeItem refuses (the entry has children, or the text would be too long).
+  function merge(id: string, text: string) {
     const index = rows.value.findIndex(row => row.item.id === id)
-    const previous = rows.value[index - 1]?.item.id
-    update(removeItem(tree.value, id))
-    if (refocus) {
-      // The first row has no previous one: focus whatever took its place
-      void (previous === undefined ? nextTick(() => focusEntry(rows.value[0]?.item.id, "start")) : focusEntry(previous, "end"))
+    const previous = index > 0 ? rows.value[index - 1]!.item : undefined
+    const merged = previous ? mergeItem(tree.value, id, previous.id, text) : undefined
+    if (previous && merged) {
+      update(merged)
+      void focusEntry(previous.id, previous.text.length)
     }
+  }
+
+  const confirmingRemoval = ref(false)
+  // Kept after the dialog closes, so its text doesn't change while it fades out
+  const removal = shallowRef({ id: "", count: 0 })
+
+  // The remove button: deletes the entry with its descendants, after a confirmation when it has any (unless a modifier key was held)
+  function remove(id: string, confirmed: boolean) {
+    const count = countItems(findItem(tree.value, id)?.children ?? [])
+    if (count === 0 || confirmed) {
+      update(removeItem(tree.value, id))
+      return
+    }
+
+    removal.value = { id, count }
+    confirmingRemoval.value = true
+  }
+
+  function confirmRemoval() {
+    update(removeItem(tree.value, removal.value.id))
   }
 
   function moveFocus(id: string, direction: "up" | "down") {
@@ -191,13 +221,17 @@
 <i18n lang="json" locale="en">
 {
   "add": "Add entry",
-  "tooMany": "A checklist can have at most {n} entries."
+  "tooMany": "A checklist can have at most {n} entries.",
+  "deleteTitle": "Delete entry",
+  "deleteMessage": "Delete this entry and its sub-entry? | Delete this entry and its {n} sub-entries?"
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
   "add": "Elem hozzáadása",
-  "tooMany": "Egy teendőlista legfeljebb {n} elemet tartalmazhat."
+  "tooMany": "Egy teendőlista legfeljebb {n} elemet tartalmazhat.",
+  "deleteTitle": "Elem törlése",
+  "deleteMessage": "Törli ezt az elemet és a hozzá tartozó alelemet? | Törli ezt az elemet és a hozzá tartozó {n} alelemet?"
 }
 </i18n>
