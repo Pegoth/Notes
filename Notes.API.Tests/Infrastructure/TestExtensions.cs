@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Auth;
+using Notes.API.Models.Responses.Sync;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Tests.Infrastructure;
@@ -58,6 +59,40 @@ public static class TestExtensions
 
         public Task<(MeResponse Me, string Token)> LoginAsAdmin(SessionKind kind = SessionKind.Web)
             => client.Login(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword, kind);
+
+        /// <summary>
+        ///     Creates a non-admin user through the admin API. The client must hold a fresh admin session.
+        /// </summary>
+        public async Task CreateUser(string userName, string password)
+        {
+            var response = await client.PostJson("/api/Admin/Users",
+                                                 new
+                                                 {
+                                                     userName,
+                                                     password,
+                                                     isAdmin = false
+                                                 });
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        public Task<HttpResponseMessage> PushRaw(object[]? groups = null, object[]? notes = null)
+            => client.PostJson("/api/Sync",
+                               new
+                               {
+                                   groups = groups ?? [],
+                                   notes  = notes ?? []
+                               });
+
+        public async Task<SyncPushResponse> Push(object[]? groups = null, object[]? notes = null)
+        {
+            var response = await client.PushRaw(groups, notes);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.ReadJson<SyncPushResponse>();
+        }
+
+        public Task<SyncPullResponse> Pull(long since)
+            => client.GetJson<SyncPullResponse>($"/api/Sync?since={since}");
     }
 
     extension(HttpResponseMessage response)

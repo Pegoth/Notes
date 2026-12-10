@@ -26,7 +26,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P1 Foundation | Done 2026-12-10 |
 | P2 Server auth | Done 2026-12-10 |
 | P3 Client auth UI | Done 2026-12-10 |
-| P4 Server sync | Not started |
+| P4 Server sync | Done 2026-12-10 |
 | P5 Client data layer | Not started |
 | P6 Notes UI | Not started |
 | P7 Checklist editor | Not started |
@@ -38,7 +38,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P4 (server sync). If a new session's first message asks to continue, that is the go-ahead for P4. The rules are in plan §2.7 (sync), §2.6 (the `Sync` and `Widget` endpoints and DTOs) and §2.8 (the tombstone purge, added to the existing `MaintenanceService`); the checks are in the P4 row of §6. `NoteDbo.Items` already has its JSON converter. Read the `WidgetController` gotcha below first. Finish by regenerating `Notes.Client/src/models/api.ts` (`bun run generate:api` with the API running) and adding `errors.<code>` strings in en and hu for any new error code.
+**Next step:** P5 (client data layer). If a new session's first message asks to continue, that is the go-ahead for P5. The rules are in plan §3.7 (local store and sync engine), §3.8 (merge rules) and §3.9 (the `syncApi` group; sync requests use `{ background: true }`); the checks are in the P5 row of §6. The server side is done: read plan §2.7 and its "Details settled in P4" block first (for example, an Applied delete of a row the server never had returns no entity). The sync DTOs are already in `Notes.Client/src/models/api.ts`.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -59,7 +59,10 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - `xunit.v3` 4.x brings Microsoft Testing Platform v2, and then `dotnet test` fails with "Testing with VSTest target is no longer supported". The tests use `xunit.v3.mtp-off` instead, which needs no `global.json`.
 - Anything cached in a session (user name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `ISessionService.InvalidateCache()`. Otherwise the change shows up only after the 60 s cache expires.
 - EF Core opens SQLite connections with foreign keys on, so `ExecuteDeleteAsync` on sessions or users cascades in the database (child device sessions, a user's data). A test covers the device-session case.
-- P4: `WidgetController` must not derive from `ControllerWithUserBase`. That base's `[Authorize]` (the `Session` default policy) would be combined with the `Device` policy.
+- `WidgetController` must not derive from `ControllerWithUserBase`. That base's `[Authorize]` (the `Session` default policy) would be combined with the `Device` policy.
+- MVC adds an implicit `[Required]` to non-nullable reference properties, and it also rejects empty strings. The sync change DTOs opt out with `[ValidateNever]` (allowed on classes), and `SyncService` validates them itself. JSON can still put a null into a non-nullable property, so its checks take nullable parameters (`IsLength(string?)`, `ContainsNull()`), which ReSharper's cleanup leaves alone.
+- EF's `Database.BeginTransactionAsync()` is `BEGIN IMMEDIATE` on SQLite (a write lock). For a read snapshot use `BeginDeferredTransactionAsync` (`Utils/Extensions.cs`). EF creates the database in WAL mode.
+- `Guid.CreateVersion7()` ids made in the same millisecond aren't ordered. Sort both sides before comparing id lists in tests.
 - TestServer requests have no remote IP, so all anonymous requests in one test share a single per-IP rate-limit partition (10/s, and the `login` policy's 10/min). Keep a test under 10 logins.
 - P3 added `MeResponse.freshUntil` (plan §2.6), so the client can colour the Admin menu item without a request. `ISessionService.GetFreshUntil` is the one place that adds the reauthentication window.
 - VueUse 15's `useNow` has no `interval` option; pass `scheduler: callback => useIntervalFn(callback, ms)`.
@@ -70,7 +73,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
 - P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
-- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3.
+- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. A P4 smoke test left one note tombstone for `admin` (sync revision 2).
 
 ## Commands
 
@@ -122,6 +125,12 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `ClientHeaderMiddleware` runs before authentication and requires `X-Notes-Client` on every `/api` request except GET, HEAD and device-token requests.
   - `SessionService` (singleton) creates, validates, caches and revokes sessions and writes the cookie. Every password check goes through `PasswordService.Check`, which applies the per-username lockout of `LoginThrottleService`.
   - Controllers that need a user derive from `Controllers/Base/ControllerWithUserBase`, which carries `[Authorize]` and provides `UserId`, `SessionId`, `SessionKind` and `Error(status, code, message)`. Error codes are constants in `Utils/ErrorCodes.cs`.
+- Sync (plan §2.7):
+  - `ISyncService` (scoped) runs pulls in a deferred transaction and pushes in an immediate one; `SyncController` only checks the batch size and null changes. The limits are constants on `SyncService`.
+  - `Utils/SyncMaps.cs` holds the group and note projections and the checklist tree conversions, shared by sync and the widget.
+  - `WidgetController` (Device policy) serves `GET /api/Widget` with the sync revision as its ETag.
+  - `MaintenanceService` also purges old tombstones and raises `PurgedRevision`.
+  - Tests build change bodies with `Infrastructure/Changes.cs` and call `Push`/`Pull`/`CreateUser` from `TestExtensions`.
 - Get the current time from the injected `TimeProvider`, never `DateTime.UtcNow`, so tests can move the clock.
 - Hosting:
   - The API serves the built SPA from `wwwroot`. `/assets/*` is cached for a year and marked immutable; everything else is `no-cache`.

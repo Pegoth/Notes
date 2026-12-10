@@ -111,6 +111,7 @@ builder.Services
        .AddSingleton<ISessionService, SessionService>()
        .AddSingleton<LoginThrottleService>()
        .AddSingleton<PasswordService>()
+       .AddScoped<ISyncService, SyncService>()
        .AddSingleton<IMaintenanceService, MaintenanceService>()
        .AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())
        .AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>()

@@ -73,4 +73,19 @@ public static class ErrorCodes
     ///     Device sessions can only be created from an app session.
     /// </summary>
     public const string AppSessionRequired = nameof(AppSessionRequired);
+
+    /// <summary>
+    ///     A sync push had more than <see cref="Services.SyncService.MaxChangesPerPush" /> changes (413).
+    /// </summary>
+    public const string TooManyChanges = nameof(TooManyChanges);
+
+    /// <summary>
+    ///     Sync result error: the id belongs to another user's group or note.
+    /// </summary>
+    public const string IdConflict = nameof(IdConflict);
+
+    /// <summary>
+    ///     Sync result error: the change failed validation.
+    /// </summary>
+    public const string Invalid = nameof(Invalid);
 }

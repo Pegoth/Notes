@@ -43,6 +43,14 @@ export interface ChangeUserNameRequest {
     password: string;
 }
 
+export interface ChecklistItemData {
+    id: string;
+    text: string;
+    checked: boolean;
+    collapsed: boolean;
+    children: ChecklistItemData[];
+}
+
 export interface DeviceSessionCreateRequest {
     deviceName: string;
 }
@@ -55,6 +63,30 @@ export interface DeviceSessionCreateResponse {
 
 export interface ErrorResponse {
     code: string;
+    message?: string | null;
+}
+
+export interface GroupChangeData {
+    id: string;
+    baseRevision?: number | null;
+    deleted: boolean;
+    name: string;
+}
+
+export interface GroupData {
+    id: string;
+    name: string;
+    revision: number;
+    createdAt: string;
+    updatedAt: string;
+    deleted: boolean;
+}
+
+export interface GroupSyncResultData {
+    id: string;
+    status: SyncResultStatus;
+    group?: GroupData | null;
+    error?: string | null;
     message?: string | null;
 }
 
@@ -80,6 +112,42 @@ export interface MeResponse {
     freshUntil?: string | null;
 }
 
+export interface NoteChangeData {
+    id: string;
+    baseRevision?: number | null;
+    deleted: boolean;
+    groupId?: string | null;
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: ChecklistItemData[] | null;
+    sortKey: string;
+}
+
+export interface NoteData {
+    id: string;
+    groupId?: string | null;
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: ChecklistItemData[] | null;
+    sortKey: string;
+    revision: number;
+    createdAt: string;
+    updatedAt: string;
+    deleted: boolean;
+}
+
+export interface NoteSyncResultData {
+    id: string;
+    status: SyncResultStatus;
+    note?: NoteData | null;
+    error?: string | null;
+    message?: string | null;
+}
+
+export type NoteType = "Text" | "Checklist";
+
 export interface ReauthenticateRequest {
     password: string;
 }
@@ -102,3 +170,42 @@ export interface SessionData {
 }
 
 export type SessionKind = "Web" | "App" | "Device";
+
+export interface SyncPullResponse {
+    cursor: number;
+    full: boolean;
+    groups: GroupData[];
+    notes: NoteData[];
+}
+
+export interface SyncPushRequest {
+    groups: GroupChangeData[];
+    notes: NoteChangeData[];
+}
+
+export interface SyncPushResponse {
+    groups: GroupSyncResultData[];
+    notes: NoteSyncResultData[];
+}
+
+export type SyncResultStatus = "Applied" | "Conflict" | "Rejected";
+
+export interface WidgetGroupData {
+    id: string;
+    name: string;
+}
+
+export interface WidgetNoteData {
+    id: string;
+    groupId?: string | null;
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: ChecklistItemData[] | null;
+}
+
+export interface WidgetResponse {
+    revision: number;
+    groups: WidgetGroupData[];
+    notes: WidgetNoteData[];
+}

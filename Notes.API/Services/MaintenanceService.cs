@@ -63,6 +63,7 @@ public class MaintenanceService
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
+        await PurgeTombstones(db, cancellationToken);
 
         await db.SetStateValue(StateKeys.LastMaintenance, time.GetUtcNow().UtcDateTime, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -104,6 +105,47 @@ public class MaintenanceService
 
         activity?.SetTag("deleted", deleted);
         logger.LogInformation("Deleted {Count} expired sessions.", deleted);
+    }
+
+    /// <summary>
+    ///     Deletes group and note tombstones older than <c>Maintenance:KeepDeletedForDays</c>. Raises the user's <c>PurgedRevision</c> to the highest
+    ///     purged revision, so clients with an older cursor do a full sync instead of missing the deletes.
+    /// </summary>
+    private async Task PurgeTombstones(NotesDbContext db, CancellationToken cancellationToken)
+    {
+        using var activity = Telemetry.StartActivity("maintenance.purge_tombstones");
+
+        var keepFor = TimeSpan.FromDays(config.CurrentValue.KeepDeletedForDays ?? DefaultKeepDeletedForDays);
+        var cutoff  = time.GetUtcNow().UtcDateTime - keepFor;
+
+        var userIds = await db.Users
+                              .Where(u => u.Groups.Any(g => g.DeletedAt < cutoff) || u.Notes.Any(n => n.DeletedAt < cutoff))
+                              .Select(u => u.Id)
+                              .ToListAsync(cancellationToken);
+
+        var purged = 0;
+        foreach (var userId in userIds)
+        {
+            // Immediate transaction, so a push sees the tombstones and PurgedRevision change together
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            var groups = db.Groups.Where(g => g.UserId == userId && g.DeletedAt < cutoff);
+            var notes  = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff);
+            var highest = Math.Max(await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0,
+                                   await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0);
+
+            await db.Users
+                    .Where(u => u.Id == userId && u.PurgedRevision < highest)
+                    .ExecuteUpdateAsync(s => s.SetProperty(u => u.PurgedRevision, highest), cancellationToken);
+
+            purged += await notes.ExecuteDeleteAsync(cancellationToken);
+            purged += await groups.ExecuteDeleteAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        activity?.SetTag("purged", purged);
+        logger.LogInformation("Purged {Count} tombstones older than {Cutoff}.", purged, cutoff);
     }
     #endregion
 }

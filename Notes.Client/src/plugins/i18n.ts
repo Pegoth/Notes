@@ -57,7 +57,10 @@ const i18n = createI18n({
         NotFound: "It no longer exists. Reload the page.",
         Self: "You can't delete or demote yourself.",
         LastAdmin: "There must be at least one admin.",
-        AppSessionRequired: "This only works in the Android app."
+        AppSessionRequired: "This only works in the Android app.",
+        TooManyChanges: "Too many changes were sent at once.",
+        IdConflict: "This item's id is already in use, so it can't be saved.",
+        Invalid: "This item is invalid, so it can't be saved."
       },
       pages: {
         "/": "Notes",
@@ -96,7 +99,10 @@ const i18n = createI18n({
         NotFound: "Ez már nem létezik. Töltse újra az oldalt.",
         Self: "Saját magát nem törölheti, és az adminisztrátori jogát sem veheti el.",
         LastAdmin: "Legalább egy adminisztrátornak lennie kell.",
-        AppSessionRequired: "Ez csak az Android alkalmazásban működik."
+        AppSessionRequired: "Ez csak az Android alkalmazásban működik.",
+        TooManyChanges: "Egyszerre túl sok módosítás lett elküldve.",
+        IdConflict: "Ennek az elemnek az azonosítója már foglalt, ezért nem menthető.",
+        Invalid: "Ez az elem érvénytelen, ezért nem menthető."
       },
       pages: {
         "/": "Jegyzetek",

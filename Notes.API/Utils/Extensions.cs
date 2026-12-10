@@ -1,5 +1,9 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Security.Claims;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Notes.API.Authentication;
 using Notes.API.Models.Responses;
 using Notes.Persistence.Models.Enums;
@@ -73,6 +77,31 @@ public static class Extensions
             => DateTime.TryParse(principal.FindFirstValue(SessionClaims.ReauthenticatedAt), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var reauthenticatedAt)
                    ? reauthenticatedAt
                    : null;
+    }
+
+    extension(DatabaseFacade database)
+    {
+        /// <summary>
+        ///     Begins a deferred SQLite transaction (<c>BEGIN</c>, not <c>BEGIN IMMEDIATE</c>) and enlists the context in it.
+        ///     Its reads share one WAL snapshot without blocking writers. Dispose it when done reading.
+        /// </summary>
+        public async Task<DbTransaction> BeginDeferredTransactionAsync(CancellationToken cancellationToken)
+        {
+            await database.OpenConnectionAsync(cancellationToken);
+
+            var transaction = ((SqliteConnection) database.GetDbConnection()).BeginTransaction(true);
+            await database.UseTransactionAsync(transaction, cancellationToken);
+            return transaction;
+        }
+    }
+
+    extension<T>(IEnumerable<T?> items) where T : class
+    {
+        /// <summary>
+        ///     True when a JSON body had a null where an object belongs. Model validation doesn't check collection items.
+        /// </summary>
+        public bool ContainsNull()
+            => items.Any(i => i is null);
     }
 
     extension(string? value)

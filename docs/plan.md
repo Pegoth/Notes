@@ -413,7 +413,7 @@ Every error body is `ErrorResponse { code, message? }`.
 | POST `/api/Account/LogoutEverywhere` | Session | revokes every session, including the current one | 204 |
 | POST `/api/Account/DeviceSession` | Session (App kind only) | `DeviceSessionCreateRequest {deviceName}` → `DeviceSessionCreateResponse {sessionId, token, expiresAt}`; replaces this app session's previous device sessions | 200, 403 `AppSessionRequired` |
 | GET `/api/Sync?since={long}` | Session | → `SyncPullResponse {cursor, full, groups: GroupData[], notes: NoteData[]}` | 200, 400 |
-| POST `/api/Sync` | Session | `SyncPushRequest {groups: GroupChangeData[], notes: NoteChangeData[]}` (≤200) → `SyncPushResponse {groups: GroupSyncResultData[], notes: NoteSyncResultData[]}` | 200, 400, 413 |
+| POST `/api/Sync` | Session | `SyncPushRequest {groups: GroupChangeData[], notes: NoteChangeData[]}` (≤200) → `SyncPushResponse {groups: GroupSyncResultData[], notes: NoteSyncResultData[]}` | 200, 400, 413 `TooManyChanges` |
 | GET `/api/Widget` | Device | `If-None-Match` → `WidgetResponse {revision, groups: WidgetGroupData[], notes: WidgetNoteData[]}` + `ETag: "<SyncRevision>"` | 200, 304, 401 |
 | GET `/api/Admin/Users` | Admin | → `AdminUserData[] {id, userName, isAdmin, createdAt, lastSeenAt?, noteCount}` | 200, 403 |
 | POST `/api/Admin/Users` | Admin | `AdminUserCreateRequest {userName, password, isAdmin}` → `AdminUserData` | 200, 409 |
@@ -431,7 +431,7 @@ Every error body is `ErrorResponse { code, message? }`.
 - `NoteChangeData {id, baseRevision?, deleted, groupId?, type, title, text?, items?, sortKey}`. These carry the full state, not a diff.
 
 **Result and widget DTOs**
-- `*SyncResultData {id, status: Applied|Conflict|Rejected, group?|note? (the full server entity), error?}`
+- `*SyncResultData {id, status: Applied|Conflict|Rejected, group?|note? (the full server entity), error?, message?}`
 - `WidgetGroupData {id, name}`
 - `WidgetNoteData {id, groupId?, type, title, text?, items?}`. Only live notes, already sorted. The items include `collapsed`.
 
@@ -462,11 +462,35 @@ The server is a plain optimistic-concurrency store. All merge policy lives in th
 
 **Widget endpoint:** `ETag` is `"<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` returns 304. Otherwise it returns live groups (alphabetical) and live notes sorted by key.
 
+**Details settled in P4**
+- **Validation:**
+  - A malformed body fails the whole push with 400 `InvalidRequest`: bad JSON, a missing required property, a null array or a null change.
+  - Everything else is checked per change and gives `Rejected` with `error: Invalid` and the reason in `message`. The change DTOs carry `[ValidateNever]`, so MVC's implicit `[Required]` (which also rejects empty strings) doesn't apply to them.
+  - Rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, and is stored as sent (not trimmed); a title is at most 500 characters and may be empty; a text note needs `text` (at most 100 000 characters, may be empty) and no `items`; a checklist needs `items` and no `text`; the checklist limits from §2.4 apply, with root entries at depth 1; the sort key matches `^[0-9A-Za-z]{1,256}$`.
+  - Deletes are checked for the id only.
+- **Limits:** more than 200 changes (groups and notes together) gives 413 `TooManyChanges`. The 200-change cap doesn't bound the body size, so Kestrel's 30 MB request limit still applies; P5 may also split batches by size.
+- **Results:**
+  - `message` explains an `Invalid` rejection; it is for diagnostics, not for display.
+  - Rejected results never carry an entity.
+  - An Applied delete of a row the server doesn't have carries no entity either. The client drops the record.
+- **No-op changes:** an update identical to the server row, or a delete of a tombstone, is Applied without a new revision.
+- **Tombstones:** a note tombstone also clears `GroupId`; type and sort key stay. An update based on a tombstone's revision brings it back (edit beats delete).
+- **Group delete:**
+  - The notes moved out of the group keep their `UpdatedAt`; only `GroupId` and `Revision` change.
+  - A note change in the same push whose base is the note's revision from before the move still applies, instead of conflicting with the move.
+  - So live notes only ever reference live groups of the same user.
+- **Times:** `CreatedAt` and `UpdatedAt` are server times.
+- **Pull:**
+  - EF's `BeginTransactionAsync` is `BEGIN IMMEDIATE` on SQLite, so the deferred snapshot uses `DatabaseFacade.BeginDeferredTransactionAsync` (`Utils/Extensions.cs`, `SqliteConnection.BeginTransaction(deferred: true)`). The widget endpoint uses it too.
+  - `since` defaults to 0; a negative value gives 400 `InvalidRequest`. Rows are ordered by revision.
+- **Widget:** groups are sorted with `StringComparer.InvariantCultureIgnoreCase`, then ordinally, then by id. `If-None-Match: *` also gives 304. A 304 repeats the ETag and `Cache-Control`.
+- **Error codes:** `TooManyChanges` (413), and `IdConflict` and `Invalid`, which appear only as sync result errors. All three have `errors.<code>` strings.
+
 ### 2.8 Maintenance service
 - A `BackgroundService` exposed through an interface (singleton and hosted). It reacts to config changes through `IOptionsMonitor`, and stores its last run in `StateStorage` (`StateKeys.LastMaintenance`) so a restart doesn't run it again early.
 - Jobs, each wrapped in a telemetry span:
   1. Delete expired sessions.
-  2. Per user, in one transaction: find tombstones older than `KeepDeletedForDays`, set `PurgedRevision = max(PurgedRevision, highest purged revision)`, then delete them.
+  2. Per user, in one transaction: find tombstones older than `KeepDeletedForDays`, set `PurgedRevision = max(PurgedRevision, highest purged revision)`, then delete them. "Older" compares `DeletedAt` with now minus `KeepDeletedForDays` (P4).
 
 ### 2.9 Aspire AppHost (`Notes.Aspire/AppHost.cs`)
 ```csharp
