@@ -29,3 +29,10 @@ body,
 .cursor-pointer {
     cursor: pointer;
 }
+
+/* While a checklist entry is dragged (useTreeDrag) */
+body.tree-dragging,
+body.tree-dragging * {
+    cursor: grabbing !important;
+    user-select: none;
+}

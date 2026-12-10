@@ -760,6 +760,27 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - Dropping an entry under a collapsed entry expands that target.
 - Checklist → text conversion drops the flag, as it drops item ids.
 
+**Details settled in P7** (§3.4 "Interactive checklist preview" and §3.6)
+- **Components:** `ChecklistEditor` (the rows, "Add entry", focus moves, the entry limit), `ChecklistRow`, and `ChecklistCheckbox` and `ChecklistChevron`, which the editor rows and the card preview share (icon buttons that own their labels; the parent sets their size).
+- **Writes:** the editor hands each change to `NoteEditorDialog` as a new tree, which saves it with `setFields`. The card preview writes with `updateNote(id, note => …)`, computed from the stored record.
+- **Tree operations** (`utils/checklistTree.ts`): each returns a new tree and leaves its input untouched; an unknown id gives an unchanged copy. `moveItem` refuses a move into the entry's own subtree, after a sibling that isn't there, or one that breaks the depth limit.
+- **Rows:**
+  - The text is a plain `<textarea>` sized by a hidden copy of its text (a CSS grid `::after`), not `v-textarea`: up to 2000 rows render, and the keyboard rules need the native element.
+  - Checked entries are struck through and muted, as on the cards.
+  - Rows out of view skip layout (`content-visibility: auto`), so typing stays fast in long lists.
+- **Keyboard:**
+  - Enter adds an empty entry and doesn't split the text at the caret. At 2000 entries it shows a warning instead.
+  - ArrowUp and ArrowDown count wrapped lines (`utils/caret.ts` measures a hidden copy of the textarea). The caret lands at the end of the previous entry or the start of the next.
+  - Backspace in the first entry, which has no previous row, focuses whatever took its place.
+- **Remove button:** it works like Backspace in an empty entry (the children move up), but leaves the focus alone.
+- **Drag:**
+  - It starts after 4 px of movement, so a click on the handle does nothing.
+  - The rows stay in place and the dragged one fades; the indicator starts at the projected depth's indent.
+  - A drop right below a collapsed entry, one level deeper, makes the entry its first child (where the indicator showed it).
+  - Where the dragged subtree can't fit within the depth limit, there is no indicator and the drop does nothing.
+  - Esc is caught before the dialog sees it, so it cancels the drag without closing the dialog.
+- **Card preview:** with a fine pointer the controls are 28 px; with a coarse pointer (touch) they are 40 px, and a card shows 7 entries instead of 10. Only when a shown entry has children do all its rows keep room for a chevron.
+
 ### 3.7 Local store and sync engine
 **Database:** Dexie, one database per user (`notes-<userId>`).
 - `notes: "id, dirty, groupId"`

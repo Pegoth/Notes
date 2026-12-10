@@ -1,0 +1,208 @@
+import type { ChecklistItemData } from "@/models/api.ts"
+import { describe, expect, it } from "vitest"
+import {
+  type DropPosition,
+  findItem,
+  flattenVisible,
+  insertItemAfter,
+  MAX_CHECKLIST_DEPTH,
+  moveItem,
+  newItem,
+  projectDrop,
+  removeItem,
+  setItemText,
+  toggleItemChecked,
+  toggleItemCollapsed
+} from "./checklistTree.ts"
+
+function item(id: string, children: ChecklistItemData[] = [], flags: { checked?: boolean, collapsed?: boolean } = {}): ChecklistItemData {
+  return { id, text: id, checked: flags.checked ?? false, collapsed: flags.collapsed ?? false, children }
+}
+
+// The operations must never change their input: freezing it makes any write throw
+function frozen<T>(value: T): T {
+  if (value && typeof value === "object") {
+    for (const child of Object.values(value)) {
+      frozen(child)
+    }
+
+    Object.freeze(value)
+  }
+
+  return value
+}
+
+// The structure as text: "A[A1,A2],B"
+function shape(items: readonly ChecklistItemData[]): string {
+  return items.map(entry => entry.children.length > 0 ? `${entry.id}[${shape(entry.children)}]` : entry.id).join(",")
+}
+
+// A chain of nested entries, `levels` deep: "D1[D2[…]]"
+function chain(levels: number, level = 1): ChecklistItemData {
+  return item(`D${level}`, level < levels ? [chain(levels, level + 1)] : [])
+}
+
+// A[A1[A1a],A2],B,C[C1]
+function sample() {
+  return frozen([
+    item("A", [item("A1", [item("A1a")]), item("A2")]),
+    item("B"),
+    item("C", [item("C1")])
+  ])
+}
+
+describe("flattenVisible", () => {
+  it("can hide the children of one entry", () => {
+    expect(flattenVisible(sample(), Infinity, "A").map(row => `${row.item.id}:${row.depth}`)).toEqual(["A:0", "B:0", "C:0", "C1:1"])
+  })
+})
+
+describe("setItemText", () => {
+  it("changes one entry and shares the untouched subtrees", () => {
+    const items = sample()
+    const result = setItemText(items, "A1a", "new")
+    expect(findItem(result, "A1a")!.text).toBe("new")
+    expect(findItem(items, "A1a")!.text).toBe("A1a")
+    expect(result[1]).toBe(items[1])
+    expect(result[0]!.children.at(1)).toBe(items[0]!.children.at(1))
+  })
+
+  it("returns an unchanged copy for an unknown id", () => {
+    expect(shape(setItemText(sample(), "X", "new"))).toBe(shape(sample()))
+  })
+})
+
+describe("toggleItemChecked", () => {
+  it("ticks the entry and all its descendants, but not its parent", () => {
+    const result = toggleItemChecked(sample(), "A1")
+    expect(findItem(result, "A1")!.checked).toBe(true)
+    expect(findItem(result, "A1a")!.checked).toBe(true)
+    expect(findItem(result, "A")!.checked).toBe(false)
+    expect(findItem(result, "A2")!.checked).toBe(false)
+  })
+
+  it("unticks the whole subtree, also descendants that differed", () => {
+    const items = frozen([item("A", [item("A1", [], { checked: true }), item("A2")], { checked: true })])
+    const result = toggleItemChecked(items, "A")
+    expect([findItem(result, "A"), findItem(result, "A1"), findItem(result, "A2")].map(entry => entry!.checked)).toEqual([false, false, false])
+  })
+})
+
+describe("toggleItemCollapsed", () => {
+  it("flips only the entry's flag", () => {
+    const result = toggleItemCollapsed(sample(), "A")
+    expect(findItem(result, "A")!.collapsed).toBe(true)
+    expect(findItem(result, "A1")!.collapsed).toBe(false)
+    expect(findItem(toggleItemCollapsed(result, "A"), "A")!.collapsed).toBe(false)
+  })
+})
+
+describe("insertItemAfter", () => {
+  it.each([
+    ["after an entry with children, it comes after the subtree", "A", "A[A1[A1a],A2],N,B,C[C1]"],
+    ["after a nested entry", "A1", "A[A1[A1a],N,A2],B,C[C1]"],
+    ["after the last child", "C1", "A[A1[A1a],A2],B,C[C1,N]"],
+    ["null appends to the root", null, "A[A1[A1a],A2],B,C[C1],N"],
+    ["an unknown id changes nothing", "X", "A[A1[A1a],A2],B,C[C1]"]
+  ])("%s", (_, afterId, expected) => {
+    expect(shape(insertItemAfter(sample(), afterId, newItem("N")))).toBe(expected)
+  })
+
+  it("inserts after a collapsed entry's hidden subtree", () => {
+    const items = frozen([item("A", [item("A1")], { collapsed: true }), item("B")])
+    expect(shape(insertItemAfter(items, "A", newItem("N")))).toBe("A[A1],N,B")
+  })
+})
+
+describe("removeItem", () => {
+  it.each([
+    ["a leaf", "B", "A[A1[A1a],A2],C[C1]"],
+    ["a root entry: its children move up into its place", "A", "A1[A1a],A2,B,C[C1]"],
+    ["a nested entry: its children move up into its place", "A1", "A[A1a,A2],B,C[C1]"],
+    ["an unknown id changes nothing", "X", "A[A1[A1a],A2],B,C[C1]"]
+  ])("%s", (_, id, expected) => {
+    expect(shape(removeItem(sample(), id))).toBe(expected)
+  })
+})
+
+describe("moveItem", () => {
+  it.each<[string, string, DropPosition, string]>([
+    ["to the first child of another entry", "B", { parentId: "C", afterId: null }, "A[A1[A1a],A2],C[B,C1]"],
+    ["after a nested sibling", "B", { parentId: "A", afterId: "A1" }, "A[A1[A1a],B,A2],C[C1]"],
+    ["a subtree out to the root", "A1", { parentId: null, afterId: "B" }, "A[A2],B,A1[A1a],C[C1]"],
+    ["to the start of the root", "C", { parentId: null, afterId: null }, "C[C1],A[A1[A1a],A2],B"],
+    ["under a leaf", "C", { parentId: "B", afterId: null }, "A[A1[A1a],A2],B[C[C1]]"],
+    ["back to its own place", "A2", { parentId: "A", afterId: "A1" }, "A[A1[A1a],A2],B,C[C1]"],
+    ["into its own subtree: nothing changes", "A", { parentId: "A1", afterId: null }, "A[A1[A1a],A2],B,C[C1]"],
+    ["under itself: nothing changes", "A", { parentId: "A", afterId: null }, "A[A1[A1a],A2],B,C[C1]"],
+    ["after a sibling that isn't there: nothing changes", "B", { parentId: "C", afterId: "A2" }, "A[A1[A1a],A2],B,C[C1]"],
+    ["under an unknown entry: nothing changes", "B", { parentId: "X", afterId: null }, "A[A1[A1a],A2],B,C[C1]"]
+  ])("%s", (_, id, position, expected) => {
+    expect(shape(moveItem(sample(), id, position))).toBe(expected)
+  })
+
+  it("expands a collapsed new parent", () => {
+    const items = frozen([item("A", [item("A1")], { collapsed: true }), item("B")])
+    const result = moveItem(items, "B", { parentId: "A", afterId: null })
+    expect(shape(result)).toBe("A[B,A1]")
+    expect(result[0]!.collapsed).toBe(false)
+  })
+
+  it("keeps the moved subtree's flags", () => {
+    const items = frozen([item("A", [item("A1")], { checked: true, collapsed: true }), item("B")])
+    const result = moveItem(items, "A", { parentId: "B", afterId: null })
+    expect(findItem(result, "A")).toMatchObject({ checked: true, collapsed: true })
+  })
+
+  it("refuses a move that makes the tree too deep", () => {
+    const items = frozen([chain(MAX_CHECKLIST_DEPTH - 1), item("B", [item("B1")])])
+    expect(shape(moveItem(items, "B", { parentId: `D${MAX_CHECKLIST_DEPTH - 1}`, afterId: null }))).toBe(shape(items))
+    expect(findItem(moveItem(items, "B1", { parentId: `D${MAX_CHECKLIST_DEPTH - 1}`, afterId: null }), `D${MAX_CHECKLIST_DEPTH - 1}`)!.children.at(0)!.id).toBe("B1")
+  })
+})
+
+describe("projectDrop", () => {
+  // The rows of A[A1[A1a],A2],B,C[C1] while B is dragged
+  const rows = flattenVisible(sample()).filter(row => row.item.id !== "B")
+  // A:0 A1:1 A1a:2 A2:1 C:0 C1:1
+
+  it.each<[string, number, number, { depth: number } & DropPosition]>([
+    ["the top always goes to the root", 0, 3, { depth: 0, parentId: null, afterId: null }],
+    ["right below an entry it can become the first child", 1, 1, { depth: 1, parentId: "A", afterId: null }],
+    ["it can't steal the next row's parent", 1, 0, { depth: 1, parentId: "A", afterId: null }],
+    ["it is at most one level deeper than the previous row", 1, 5, { depth: 1, parentId: "A", afterId: null }],
+    ["below a nested entry it can stay its child", 3, 2, { depth: 2, parentId: "A1", afterId: "A1a" }],
+    ["or become the next sibling", 3, 1, { depth: 1, parentId: "A", afterId: "A1" }],
+    ["between a subtree and the root it can go to any depth up to one deeper", 4, 0, { depth: 0, parentId: null, afterId: "A" }],
+    ["deeper there it is the last child", 4, 1, { depth: 1, parentId: "A", afterId: "A2" }],
+    ["at the end it can go out to the root", 6, -2, { depth: 0, parentId: null, afterId: "C" }],
+    ["at the end it can stay nested", 6, 1, { depth: 1, parentId: "C", afterId: "C1" }]
+  ])("%s", (_, gap, depth, expected) => {
+    expect(projectDrop(rows, gap, depth, 1)).toEqual(expected)
+  })
+
+  it("puts an entry dropped below a collapsed one first among its hidden children", () => {
+    const items = frozen([item("A", [item("A1")], { collapsed: true }), item("B")])
+    const visible = flattenVisible(items).filter(row => row.item.id !== "B")
+    expect(projectDrop(visible, 1, 1, 1)).toEqual({ depth: 1, parentId: "A", afterId: null })
+  })
+
+  it("keeps a deep subtree within the depth limit", () => {
+    const deep = flattenVisible([chain(MAX_CHECKLIST_DEPTH)])
+    // Below the deepest entry, a leaf could be its child, but a subtree of two levels can only be its sibling
+    expect(projectDrop(deep, deep.length, 99, 1)!.depth).toBe(MAX_CHECKLIST_DEPTH - 1)
+    expect(projectDrop(deep, deep.length, 99, 2)!.depth).toBe(MAX_CHECKLIST_DEPTH - 2)
+  })
+
+  it("refuses a gap where the subtree can't fit", () => {
+    // Between D7 and D8 the entry must be at depth 7 (D8's parent can't change), which a two-level subtree can't reach
+    const deep = flattenVisible([chain(MAX_CHECKLIST_DEPTH)])
+    expect(projectDrop(deep, MAX_CHECKLIST_DEPTH - 1, 7, 2)).toBeUndefined()
+  })
+
+  it("applies with moveItem to the position the rows show", () => {
+    const items = sample()
+    const position = projectDrop(rows, 3, 2, 1)!
+    expect(shape(moveItem(items, "B", position))).toBe("A[A1[A1a,B],A2],C[C1]")
+  })
+})

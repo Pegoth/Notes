@@ -87,6 +87,18 @@ describe("mergeChecklist", () => {
       expect(find(result, "A1")!.checked).toBe(true)
     })
 
+    it("takes the server's collapsed flag when local didn't change it", () => {
+      const base = [item("A", [item("A1")])]
+      const result = merge(base, [item("A", [item("A1")], { text: "local" })], [item("A", [item("A1")], { collapsed: true })])
+      expect(find(result, "A")).toMatchObject({ text: "local", collapsed: true })
+    })
+
+    it("keeps a local expand while the server ticked the entry", () => {
+      const base = [item("A", [item("A1")], { collapsed: true })]
+      const result = merge(base, [item("A", [item("A1")])], [item("A", [item("A1")], { collapsed: true, checked: true })])
+      expect(find(result, "A")).toMatchObject({ collapsed: false, checked: true })
+    })
+
     it("lets local win for an entry added on both sides without a base", () => {
       const result = merge([], [item("A", [], { text: "local" })], [item("A", [], { text: "server" })])
       expect(find(result, "A")!.text).toBe("local")

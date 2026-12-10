@@ -105,8 +105,7 @@
           @update:model-value="setText"
         />
 
-        <!-- P7 replaces this with ChecklistEditor -->
-        <ChecklistPreview v-else :items="model.items ?? []" />
+        <ChecklistEditor v-else :items="model.items ?? []" @update:items="setItems" />
       </v-card-text>
     </v-card>
 
@@ -116,7 +115,7 @@
 
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
-  import type { NoteType } from "@/models/api.ts"
+  import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
@@ -190,8 +189,9 @@
     { title: t("newGroup"), value: NEW_GROUP }
   ])
 
+  // The model is reactive: its checklist is unwrapped, so the result can be stored
   function fieldsOf(note: EditorModel): EditorModel {
-    return { type: note.type, title: note.title, text: note.text, items: note.items, groupId: note.groupId }
+    return { type: note.type, title: note.title, text: note.text, items: toRaw(note.items), groupId: note.groupId }
   }
 
   // #region Opening and closing
@@ -399,6 +399,11 @@
 
   function setText(text: string) {
     setFields({ text })
+  }
+
+  // ChecklistEditor hands over a new tree for every change
+  function setItems(items: ChecklistItemData[]) {
+    setFields({ items })
   }
 
   function setGroup(value: string) {

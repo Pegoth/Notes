@@ -29,7 +29,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P4 Server sync | Done 2026-12-10 |
 | P5 Client data layer | Done 2026-12-10 |
 | P6 Notes UI | Done 2026-12-10 |
-| P7 Checklist editor | Not started |
+| P7 Checklist editor | Done 2026-12-10 |
 | P8 PWA and offline | Not started |
 | P9 Android shell | Not started |
 | P10 Widgets and Android CI | Not started |
@@ -38,10 +38,11 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P7 (checklist editor). If a new session's first message asks to continue, that is the go-ahead for P7. The rules are in plan §3.6 (`ChecklistEditor`, `ChecklistRow`, keyboard, `useTreeDrag`, collapse) and §3.4's "Interactive checklist preview"; the checks are in the P7 row of §6. Read the "Details settled in P6" block at the end of plan §3.5 first. Where P7 plugs in:
-- `NoteEditorDialog` shows `ChecklistPreview` where `ChecklistEditor` goes (marked with a comment). Its edits must go through the dialog's `setFields`/`write` (field-level writes, the version bookkeeping), and it must never mutate `model.items` in place: write a new tree.
-- `ChecklistPreview` is static (icons only); P7 adds the tick and collapse controls, writing with `notesStore.updateNote(id, note => …)` so the change is computed from the current record.
-- `utils/checklistTree.ts` already has `flattenVisible`, `countVisible`, `hasItemText` and the type conversions; P7 adds the editor operations and their vitest tables there.
+**Next step:** P8 (PWA and offline). If a new session's first message asks to continue, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
+- `vite-plugin-pwa` isn't installed yet; `bun run publish:local` already exists.
+- `App.vue` gets `ReloadPrompt` next to `AlertHolder` and `ReauthDialog` (plan §3.2).
+- `SettingsSync.vue` gets the `storage.persist` status (plan §3.8 "UI added in P5").
+- The service worker is off in dev, so offline checks run against `publish:local` on http://localhost:9851.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -78,7 +79,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
 - P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
-- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P6 check, `admin` holds a few test notes (one a conflict copy), a 17-entry checklist and the group "Utazás".
+- The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P6 check, `admin` holds a few test notes (one a conflict copy), a 17-entry checklist and the group "Utazás"; P7 added the nested checklist "P7 test".
 - Two-profile Playwright checks: open the second profile with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own module instance, so it can create and edit notes directly.
 - Playwright drags of the notes grid (the plan §9 risk "vue-draggable-plus inside a CSS grid with touch" was checked in P6 and works): `locator.dragTo` works (Sortable uses native HTML5 drag on desktop); raw `page.mouse` moves don't start it. Touch drags work through CDP `Input.dispatchTouchEvent` in a `browser.newContext({ hasTouch: true, isMobile: true })`: hold longer than the 200 ms touch delay, then move. Wait for the 1.5 s sync before closing such a context, or its edits are lost.
 - The "second device" for conflict checks is Windows PowerShell 5.1 (there is no `pwsh`): `Invoke-RestMethod` with `-SessionVariable` against `https://localhost:9852` works because the dev certificate is trusted; send `X-Notes-Client: 1`.
@@ -88,6 +89,11 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - After new dependencies are added, the first `bun dev` page load can log "504 (Outdated Optimize Dep)" while Vite re-optimizes and reloads; it isn't an app error.
 - Vitest runs in the `node` environment, which has no `window`: code that adds global listeners must be safe to construct and stop without them (see `SyncEngine.start`/`stop`). The engine tests drive it through `test/fakeSyncServer.ts`, so they need no `document` either as long as they don't call `start()`.
 - `jb cleanupcode` moves some `[Theory]` test methods above the `[Fact]`s and drops the final newline in C# files; that is expected formatting churn.
+- IndexedDB can't store Vue proxies (`DataCloneError`). The editor's model is deeply reactive, so anything written from it must be plain: `NoteEditorDialog.fieldsOf` unwraps the checklist with `toRaw`, and `ChecklistEditor` runs the tree operations on `toRaw(props.items)`, so the new trees it hands over hold no proxies.
+- In a `v-for` over many components, bind the same handler function to every item (let the child's event carry the id). An inline arrow is a new function on every render, so every row re-renders; with 2000 checklist entries that was most of a keystroke.
+- Checklist rows have `content-visibility: auto`. Without it, the scrollable dialog's flex layout re-measured every row on each keystroke: about 90 ms with 2000 entries, now about 8 ms.
+- Vite's hot reload can leave a component's template compiled against the old script: "Property X was accessed during render but is not defined on instance" for a function that does exist. Restart `bun dev` before debugging it.
+- Playwright drags of checklist entries (`useTreeDrag`, pointer events): `page.mouse` moves work, and so do CDP `Input.dispatchTouchEvent` touches without a hold, because the drag starts after 4 px of movement.
 
 ## Commands
 
@@ -177,5 +183,10 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `NotesView` (toolbar, `NotesGrid`, `NoteEditorDialog`) is shared by `index.vue` and `groups/[id].vue`.
   - The editor follows the `note` query through `composables/useNoteDialog.ts` (`open`, `openNew`, `close`); use it rather than pushing the query by hand, so Back keeps closing the dialog.
   - `NotesGrid` keeps a local copy of the list for the drag library and computes the dropped note's key with `keyForDrop`.
+- Checklists (plan §3.6 and its "Details settled in P7"):
+  - `utils/checklistTree.ts` holds every tree operation. They never change their input: each returns a new tree that shares the untouched subtrees. Its vitest tables freeze their fixtures to check that.
+  - `ChecklistEditor` hands every change to `NoteEditorDialog` as a new tree (`update:items` → `setFields`). `ChecklistPreview` on the cards writes with `notesStore.updateNote(id, note => …)`, computed from the stored record.
+  - `ChecklistCheckbox` and `ChecklistChevron` are shared by the editor rows and the card preview and own their labels; the parent sizes them.
+  - `composables/useTreeDrag.ts` drags entries with pointer events and projects the drop with `projectDrop`; `utils/caret.ts` tells whether the caret is on a textarea's first or last visual line.
 
 **Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

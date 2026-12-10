@@ -13,7 +13,11 @@ declare module 'vue' {
   export interface GlobalComponents {
     AddUserDialog: typeof import('./components/AddUserDialog.vue')['default']
     AlertHolder: typeof import('./components/AlertHolder.vue')['default']
+    ChecklistCheckbox: typeof import('./components/ChecklistCheckbox.vue')['default']
+    ChecklistChevron: typeof import('./components/ChecklistChevron.vue')['default']
+    ChecklistEditor: typeof import('./components/ChecklistEditor.vue')['default']
     ChecklistPreview: typeof import('./components/ChecklistPreview.vue')['default']
+    ChecklistRow: typeof import('./components/ChecklistRow.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
     DarkModeToggle: typeof import('./components/DarkModeToggle.vue')['default']
     GroupNameDialog: typeof import('./components/GroupNameDialog.vue')['default']

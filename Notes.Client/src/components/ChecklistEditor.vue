@@ -1,0 +1,185 @@
+<template>
+  <div ref="root" class="checklist-editor">
+    <!-- The handlers are the same functions for every row (the events carry the id), so a change re-renders only the rows it touches -->
+    <ChecklistRow
+      v-for="{ item, depth } in rows"
+      :key="item.id"
+      :depth="depth"
+      :dragging="item.id === draggedId"
+      :item="item"
+      @drag-start="startDrag"
+      @enter="insert"
+      @move-focus="moveFocus"
+      @remove="remove"
+      @toggle-checked="toggleChecked"
+      @toggle-collapsed="toggleCollapsed"
+      @update:text="setText"
+    />
+
+    <div
+      v-if="indicator"
+      class="checklist-editor__indicator"
+      :style="{ top: `${indicator.top}px`, insetInlineStart: `${HANDLE_WIDTH + indicator.depth * INDENT_WIDTH}px` }"
+    />
+
+    <v-btn
+      class="checklist-editor__add"
+      prepend-icon="mdi-plus"
+      :text="t('add')"
+      variant="text"
+      @click="insert(null)"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+  import type { ChecklistItemData } from "@/models/api.ts"
+  import { v7 as uuidv7 } from "uuid"
+  import { INDENT_WIDTH, useTreeDrag } from "@/composables/useTreeDrag.ts"
+  import { addAlert } from "@/services/alert.ts"
+  import {
+    countItems,
+    findItem,
+    flattenVisible,
+    insertItemAfter,
+    itemsEqual,
+    MAX_CHECKLIST_ITEMS,
+    moveItem,
+    newItem,
+    removeItem,
+    setItemText,
+    toggleItemChecked,
+    toggleItemCollapsed,
+    treeDepth
+  } from "@/utils/checklistTree.ts"
+
+  // The width of ChecklistRow's drag handle, where the indentation starts
+  const HANDLE_WIDTH = 24
+
+  const props = defineProps<{
+    items: ChecklistItemData[]
+  }>()
+
+  const emit = defineEmits<{
+    // Every change is a new tree; the given one is never changed
+    "update:items": [items: ChecklistItemData[]]
+  }>()
+
+  const { t } = useI18n()
+  const root = useTemplateRef("root")
+  // The parent's model is reactive. The operations work on the plain tree, so the trees they build hold no proxies and can be stored as they are.
+  const tree = computed(() => toRaw(props.items))
+
+  const { draggedId, indicator, start: startDrag } = useTreeDrag({
+    container: root,
+    rows: () => rows.value,
+    subtreeDepth: id => {
+      const entry = findItem(tree.value, id)
+      return entry ? treeDepth([entry]) : 1
+    },
+    drop: (id, position) => {
+      const moved = moveItem(tree.value, id, position)
+      if (!itemsEqual(moved, tree.value)) {
+        update(moved)
+      }
+    }
+  })
+
+  // During a drag the dragged entry's descendants are hidden
+  const rows = computed(() => flattenVisible(tree.value, Infinity, draggedId.value))
+
+  function update(items: ChecklistItemData[]) {
+    emit("update:items", items)
+  }
+
+  function setText(id: string, text: string) {
+    update(setItemText(tree.value, id, text))
+  }
+
+  function toggleChecked(id: string) {
+    update(toggleItemChecked(tree.value, id))
+  }
+
+  function toggleCollapsed(id: string) {
+    update(toggleItemCollapsed(tree.value, id))
+  }
+
+  // Focuses an entry's text once it is rendered
+  async function focusEntry(id: string | undefined, at: "start" | "end") {
+    await nextTick()
+    const textarea = id === undefined ? null : root.value?.querySelector<HTMLTextAreaElement>(`[data-entry-id="${CSS.escape(id)}"] textarea`)
+    if (!textarea) {
+      return
+    }
+
+    textarea.focus()
+    const position = at === "start" ? 0 : textarea.value.length
+    textarea.setSelectionRange(position, position)
+  }
+
+  /**
+   * Adds an empty entry and focuses it.
+   * @param afterId The entry it follows as the next sibling; null appends it to the end.
+   */
+  function insert(afterId: string | null) {
+    if (countItems(tree.value) >= MAX_CHECKLIST_ITEMS) {
+      addAlert({ type: "warning", message: t("tooMany", { n: MAX_CHECKLIST_ITEMS }) })
+      return
+    }
+
+    const entry = newItem(uuidv7())
+    update(insertItemAfter(tree.value, afterId, entry))
+    void focusEntry(entry.id, "start")
+  }
+
+  function remove(id: string, refocus: boolean) {
+    const index = rows.value.findIndex(row => row.item.id === id)
+    const previous = rows.value[index - 1]?.item.id
+    update(removeItem(tree.value, id))
+    if (refocus) {
+      // The first row has no previous one: focus whatever took its place
+      void (previous === undefined ? nextTick(() => focusEntry(rows.value[0]?.item.id, "start")) : focusEntry(previous, "end"))
+    }
+  }
+
+  function moveFocus(id: string, direction: "up" | "down") {
+    const index = rows.value.findIndex(row => row.item.id === id)
+    const target = rows.value[direction === "up" ? index - 1 : index + 1]
+    if (target) {
+      void focusEntry(target.item.id, direction === "up" ? "end" : "start")
+    }
+  }
+</script>
+
+<style scoped>
+  .checklist-editor {
+    position: relative;
+  }
+
+  .checklist-editor__indicator {
+    background-color: rgb(var(--v-theme-primary));
+    height: 2px;
+    inset-inline-end: 0;
+    margin-top: -1px;
+    pointer-events: none;
+    position: absolute;
+  }
+
+  .checklist-editor__add {
+    margin-inline-start: 56px;
+  }
+</style>
+
+<i18n lang="json" locale="en">
+{
+  "add": "Add entry",
+  "tooMany": "A checklist can have at most {n} entries."
+}
+</i18n>
+
+<i18n lang="json" locale="hu">
+{
+  "add": "Elem hozzáadása",
+  "tooMany": "Egy teendőlista legfeljebb {n} elemet tartalmazhat."
+}
+</i18n>

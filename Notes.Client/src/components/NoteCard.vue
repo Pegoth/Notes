@@ -5,7 +5,7 @@
     <div ref="content" class="note-card__content px-4" :class="{ 'note-card__content--faded': overflowing, 'pt-4': !note.title.trim() }">
       <div ref="inner">
         <div v-if="note.type === 'Text'" class="note-card__text text-body-2">{{ note.text }}</div>
-        <ChecklistPreview v-else :items="note.items ?? []" :limit="previewLimit" />
+        <ChecklistPreview v-else :items="note.items ?? []" :limit="previewLimit" :note-id="note.id" />
 
         <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
       </div>
@@ -36,13 +36,10 @@
 
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
-  import { useResizeObserver } from "@vueuse/core"
+  import { useMediaQuery, useResizeObserver } from "@vueuse/core"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { countVisible } from "@/utils/checklistTree.ts"
   import { isNoteEmpty } from "@/utils/noteContent.ts"
-
-  // The checklist entries a card shows; about as many as fit in its height
-  const previewLimit = 10
 
   const props = defineProps<{
     note: NoteRecord
@@ -51,6 +48,10 @@
   }>()
 
   const { t } = useI18n()
+  // Touch screens get taller checklist rows (40 px touch targets), so fewer fit
+  const coarsePointer = useMediaQuery("(pointer: coarse)")
+  // The checklist entries a card shows; about as many as fit in its height
+  const previewLimit = computed(() => coarsePointer.value ? 7 : 10)
   const { open } = useNoteDialog()
   const content = useTemplateRef("content")
   const inner = useTemplateRef("inner")
@@ -59,7 +60,7 @@
 
   const empty = computed(() => isNoteEmpty(props.note))
   // Checklist entries left out of the preview (collapsed entries' children don't count)
-  const hiddenCount = computed(() => props.note.type === "Checklist" ? Math.max(0, countVisible(props.note.items ?? []) - previewLimit) : 0)
+  const hiddenCount = computed(() => props.note.type === "Checklist" ? Math.max(0, countVisible(props.note.items ?? []) - previewLimit.value) : 0)
 
   useResizeObserver(inner, () => {
     overflowing.value = !!content.value && !!inner.value && inner.value.offsetHeight > content.value.clientHeight
