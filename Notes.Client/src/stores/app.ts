@@ -7,7 +7,7 @@ export const useAppStore = defineStore("app", {
     isDarkMode: false,
     isDrawerOpen: undefined as boolean | undefined,
     locale: defaultLanguage as SupportedLanguages,
-    groupsOpen: true
+    openedMenuGroups: ["groups"] as string[]
   }),
   getters: {
     theme(): "dark" | "light" {

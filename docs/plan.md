@@ -567,14 +567,14 @@ builder.Build().Run();
 - The default `v-navigation-drawer` behaviour: it becomes an overlay below the Vuetify 4 `lg` breakpoint (1145 px) and closes on navigation.
 - Contents: `v-list nav` with `d-flex flex-column h-100`:
   - **Notes**: `mdi-note-multiple-outline`, links to `/`.
-  - **Groups**: a header-only `v-list-group` with icon `mdi-folder-multiple-outline`; its open state is persisted.
+  - **Groups**: a header-only `v-list-group` with icon `mdi-folder-multiple-outline`; its open state is persisted through `v-model:opened` on the `v-list`, which needs `open-strategy="multiple"` (the default `list` strategy closes groups when a link item becomes active).
     - One child per group, alphabetical, with icon `mdi-folder-outline`, linking to `/groups/<id>`.
     - A disabled "No groups yet" item when there are none.
   - `v-spacer`, `v-divider`.
   - **Settings**: `mdi-cog-outline`, links to `/settings`; it sits at the bottom.
 
 **Stores**
-- `appStore` (persisted): `isDarkMode`, `isDrawerOpen`, `locale`, `groupsOpen`.
+- `appStore` (persisted): `isDarkMode`, `isDrawerOpen`, `locale`, `openedMenuGroups` (the open drawer groups, default `["groups"]`).
 - `sessionStore` (persisted): `{ userId, userName, isAdmin }`. This lets the app open the right local DB while offline.
 
 **Router**

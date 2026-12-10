@@ -20,31 +20,31 @@
   </v-app-bar>
 
   <v-navigation-drawer v-if="hasDrawer" v-model="appStore.isDrawerOpen" elevation="0">
-    <v-list class="d-flex flex-column h-100" nav>
+    <!-- The default "list" open strategy closes every group when a link item becomes active, so "multiple" keeps the persisted state -->
+    <v-list
+      v-model:opened="appStore.openedMenuGroups"
+      class="d-flex flex-column h-100"
+      nav
+      open-strategy="multiple"
+    >
       <v-list-item link prepend-icon="mdi-note-multiple-outline" :title="t('pages./')" to="/" />
 
-      <!-- A hand-made group: v-list-group loses its persisted open state on mount -->
-      <v-list-item
-        :append-icon="appStore.groupsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
-        prepend-icon="mdi-folder-multiple-outline"
-        :title="t('pages./groups')"
-        @click="appStore.groupsOpen = !appStore.groupsOpen"
-      />
+      <v-list-group value="groups">
+        <template #activator="{ props: activatorProps }">
+          <v-list-item v-bind="activatorProps" prepend-icon="mdi-folder-multiple-outline" :title="t('pages./groups')" />
+        </template>
 
-      <v-expand-transition>
-        <div v-show="appStore.groupsOpen" class="groups">
-          <v-list-item
-            v-for="group in groups"
-            :key="group.id"
-            link
-            prepend-icon="mdi-folder-outline"
-            :title="group.name"
-            :to="`/groups/${group.id}`"
-          />
+        <v-list-item
+          v-for="group in groups"
+          :key="group.id"
+          link
+          prepend-icon="mdi-folder-outline"
+          :title="group.name"
+          :to="`/groups/${group.id}`"
+        />
 
-          <v-list-item v-if="groups.length === 0" disabled :title="t('noGroups')" />
-        </div>
-      </v-expand-transition>
+        <v-list-item v-if="groups.length === 0" disabled :title="t('noGroups')" />
+      </v-list-group>
 
       <v-spacer />
       <v-divider />
@@ -82,12 +82,6 @@
     }
   }, { immediate: true })
 </script>
-
-<style scoped>
-  .groups {
-    padding-inline-start: 16px;
-  }
-</style>
 
 <i18n lang="json" locale="en">
 {

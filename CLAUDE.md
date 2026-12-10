@@ -47,7 +47,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - The Aspire CLI is `~/.dotnet/tools/aspire.cmd`. Git Bash can't run it, so run `aspire run` from PowerShell.
 - `dotnet-ef` 11.0.1 named the migration class `_<timestamp>_Initial`. It was renamed to `Initial` in both migration files; EF uses the `[Migration]` attribute id, not the class name. Check this on every new migration.
 - The persistence models live directly in `Models/`. A `Models/Notes` namespace would clash with the root `Notes` namespace.
-- `v-list-group` lost its persisted open state on mount: the list emits an empty `opened` value before the group registers. The drawer's Groups section is therefore a hand-made header item plus `v-expand-transition`.
+- The drawer's `v-list` uses `v-model:opened="appStore.openedMenuGroups"` with `open-strategy="multiple"`. The default `"list"` strategy closes every group when an item is selected, and an active router-link item counts as selected on page load. Check the Vuetify docs (or ask the user) before replacing a Vuetify component with a hand-made one.
 - On a fresh clone, `bun run build` can fail type-check once if the generated `.d.ts` files are missing, because type-check runs in parallel with the build that generates them. The generated files (`auto-imports.d.ts`, `components.d.ts`, `typed-router.d.ts`, `.eslintrc-auto-import.json`) are committed, so CI doesn't hit this.
 - The Playwright MCP server can write only inside the repo. Its output goes to `.playwright-mcp/`, which is git-ignored.
 - The Docker image runs as `$APP_UID` (1654), so the `/data` volume on Unraid must be writable by that user. Either `chown 1654` the appdata folder, or run the container as `--user 99:100` with the folder owned by `nobody:users`.
