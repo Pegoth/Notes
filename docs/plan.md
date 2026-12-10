@@ -1,0 +1,1168 @@
+# Notes: implementation plan
+
+## Context
+
+`e:\Sources\VS\CS\Notes` contains only `pre-plan.md`. The goal is a self-hosted, multi-user notes service with:
+- plain-text and nested-checklist notes, optional groups and manual ordering;
+- a responsive Vue web client;
+- an offline-capable Android app (a WebView shell around the web client);
+- three native, read-only Android home-screen widgets.
+
+It must follow the house conventions for solution layout, code style, look and feel, packages, debugging and CI/CD. These are written out below as specifications. Progress is recorded in the repo so that any later session can resume at any phase.
+
+**Reference project:** `e:\Sources\VS\CS\Watched\` is the existing project these conventions were taken from.
+- When this plan doesn't settle a detail, look there for guidance. Examples: the exact shape of a config file, a component's markup, a workflow step.
+- The specifications in this plan take precedence where they differ.
+- Read it only; never change it.
+- The CLAUDE.md "Reference project" section records the same pointer (§7).
+
+**Machine state (checked):**
+- Installed: .NET SDK 11.0.101 (the only SDK), Aspire CLI 17.0.0, `jb` (ReSharper CLI) 2026.3, bun 1.4.4, and adb in `E:\Programs\platform-tools`.
+- Missing: the `android` workload, the Android SDK and a JDK. They are installed in P9, after asking the user.
+
+## Decisions
+
+**Confirmed by the user**
+1. **Auth uses server-side sessions.** An opaque random token goes in an HttpOnly, SameSite=Strict cookie, and only its SHA-256 hash is stored. The widget uses a read-only *device session* from the same table.
+2. **The Android WebView loads the server URL.** The SPA is a PWA, so the app starts offline after the first online launch, and UI updates arrive with server deploys.
+3. **Widgets refresh through a periodic background check** (a platform `JobScheduler` job; ETag/304, network-constrained, 30 min by default, configurable). They also update immediately when the app itself changes data.
+4. **The note editor autosaves.**
+5. **Ticking works everywhere except the widget.** Checklist entries can be ticked and unticked on the note cards as well as in the editor dialog, with the same cascade to children. Text is edited only in the dialog. The Android widget stays read-only.
+6. **Collapse state is part of the note and is synced**, so every device shows the same state. Entries can be collapsed or expanded on the cards and in the editor. The widget follows the saved state but cannot change it.
+7. **Hosting:** `https://notes.pegoth.link` on an Unraid server, behind a SWAG reverse proxy (`lscr.io/linuxserver/swag`). This is the root of a subdomain, which the service-worker scope and the cookie path need.
+8. **The Android application id is `link.pegoth.notes`.**
+9. **The Android minimum version can be higher than 31**, because the target phone runs Android 17. The plan uses API 35 (§4.1).
+
+**Made during planning** (the user can veto any of these when reviewing the plan)
+- **Local-first sync:**
+  - The SPA keeps data in IndexedDB and syncs by revision.
+  - Conflicts are merged automatically: per field, per checklist item, and by line for plain text.
+  - Text that cannot be merged produces a "conflict copy" note, so no data is lost.
+- **Groups:**
+  - A note has at most one group.
+  - The menu lists groups alphabetically.
+  - Groups are managed in Settings and can also be created inline from the editor.
+  - Deleting a group keeps its notes.
+- **Ordering and ids:** manual order uses fractional-index sort keys, and ids are UUIDv7 generated on the client.
+- **Admin** is a single `IsAdmin` flag (there is only one role).
+- **Android project:**
+  - Two different names are involved. The reverse-domain convention applies to the *application id* (`link.pegoth.notes`), which Android uses to identify the installed app, and which can never change afterwards. The .NET project and C# namespace follow .NET naming like the other projects.
+  - The project is called `Notes.Droid`, because a `Notes.Android` namespace would shadow the `Android.*` namespaces.
+  - Minimum SDK 35 (Android 15), target SDK = the .NET 11 default.
+    - At 33 or higher, the platform back API (`OnBackInvokedDispatcher`) replaces the AndroidX Activity package.
+    - At 35 or higher, the app is always edge-to-edge, so there is only one insets code path.
+    - Together with replacing WorkManager by the platform `JobScheduler` (§4.5), the only AndroidX dependency left is `Xamarin.AndroidX.WebKit`. That removes most of the binding and duplicate-class risk of .NET Android.
+- **Tests:**
+  - `Notes.API.Tests` uses xUnit v3 for the server; vitest covers the client's sync, merge and tree logic. The house template has none.
+  - Why tests here: the sync, merge and auth rules are correctness-critical, and they are hard to exercise by clicking.
+  - Why xUnit v3:
+    - It is the most widely used .NET test framework, and the ASP.NET Core integration-test docs (`WebApplicationFactory`) use it.
+    - v3 is its current major version: tests build as an executable, and `TestContext.Current.CancellationToken` and async fixtures are built in.
+    - MSTest 4 or NUnit 4 would work just as well; there is no hard requirement.
+  - Why vitest: it reuses the Vite config and aliases, so no separate setup is needed.
+- **Enums** are serialized as strings.
+
+---
+
+## 1. Repository, conventions, tooling
+
+### 1.1 Layout
+```
+Notes/
+├─ Notes.slnx              # Notes.API, Notes.Persistence, Notes.Aspire, Notes.API.Tests
+├─ Notes.sln.DotSettings   # ReSharper abbreviations only (API, DB, ID, URL, UI)
+├─ dotnet-tools.json       # nswag.consolecore 14.8.0, rollForward false
+├─ Dockerfile
+├─ .dockerignore
+├─ .gitignore
+├─ .prettierignore         # contains "Notes.Client/"
+├─ CLAUDE.md               # commands, configuration, architecture, reference project, Implementation status
+├─ docs/
+│  └─ plan.md              # copy of this plan; the spec of record, kept up to date
+├─ .github/
+│  └─ workflows/
+│     ├─ build_deploy.yml
+│     └─ android.yml
+├─ .vscode/
+│  ├─ launch.json
+│  ├─ tasks.json
+│  └─ extensions.json
+├─ Notes.API/
+├─ Notes.API.Tests/
+├─ Notes.Persistence/
+├─ Notes.Aspire/
+├─ Notes.Client/           # not in the slnx; bun; formatted by ESLint only
+└─ Notes.Droid/            # not in the slnx (needs the android workload); formatted by jb using its path
+```
+- **`.gitignore`:**
+  - the standard Visual Studio template;
+  - `*.env`, `[Ll]ogs/`, `*.DotSettings.user`, `node_modules/`;
+  - `.vscode/*` except `settings`, `tasks`, `launch`, `extensions` and `*.code-snippets`;
+  - `*.db*` (dev SQLite), `Notes.API/wwwroot/*` except `.gitkeep`, `*.keystore` and `*.jks`.
+- **`.dockerignore`:** the Visual Studio Docker template, plus `Notes.Droid/`.
+- **Client:** `.gitattributes` contains `* text=auto eol=lf`.
+- **No** `Directory.Build.props`, central package management, `global.json`, repo `nuget.config` or `.editorconfig`.
+- **Private package feed:** the private `LogWrapper` feed (`https://nuget.pkg.github.com/Pegoth/index.json`) comes from the user-level NuGet config locally. Docker and CI add it with `dotnet nuget add source`.
+
+### 1.2 C# conventions (enforced by the user's global ReSharper settings through Full Cleanup)
+
+**Project settings**
+- `net11.0`, `Nullable` and `ImplicitUsings` enabled, no `LangVersion`.
+- The API project sets `NoWarn` to `$(NoWarn);CA1860;CA1873;CA2016;IDE0079`.
+
+**Code style**
+- File-scoped namespaces.
+- Primary constructors; when the parameter list is wrapped, put one aligned parameter per line.
+- Target-typed `new()` and collection expressions.
+- Expression-bodied members, with `=>` on its own line.
+- No braces around a single-statement `if`.
+- Aligned `=` in consecutive assignments and initializers.
+- Use `#region` to group code.
+- Short, sentence-case `//` comments.
+- Write helpers as C# 14 `extension(...)` blocks.
+
+**API folders**
+| Folder | Contents |
+|---|---|
+| `Controllers/` | Controllers; `Base/ControllerWithUserBase` exposes `UserId` and `SessionId`. |
+| `Authentication/` | The session handler and auth infrastructure. |
+| `Diagnostics/` | `Telemetry.cs`, a static class with ActivitySource `"Notes.API"` and `StartActivity(name)`. |
+| `Interfaces/` | `I*` interfaces. |
+| `Models/Configs/` | `*Config` options classes: nullable properties, a `Validate()` that throws `InvalidOperationException`, default values as constants in the consumer. Bound with `Configure<T>(section)` and validated after `Build()`. |
+| `Models/Requests/<Area>/` | `*Request` DTOs. |
+| `Models/Responses/<Area>/` | `*Response` DTOs, with nested DTOs in `Sub/*Data`. All DTOs are classes using `required` and `{ get; set; }`, never records. |
+| `Services/`, `Utils/` | Services and helpers. |
+| `wwwroot/` | Receives the client build. |
+
+**Persistence folders**
+- `Models/**/*Dbo.cs`.
+- `Configurations/*Configuration.cs` (`IEntityTypeConfiguration`, applied with `ApplyConfigurationsFromAssembly`).
+- `Converters/`, `Constants/StateKeys.cs` (`const string X = nameof(X)`), and a flat `Migrations/`.
+
+**Controllers**
+- Use `[ApiController]` and `[Route("api/[controller]")]`, and return `Task<IActionResult>`.
+- Declare every response with the generic form: `[ProducesResponseType<T>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]`, using `ErrorResponse` for errors.
+- Mark parameters explicitly with `[FromQuery]` and `[FromBody]`.
+- The last parameter is always `CancellationToken cancellationToken = default`.
+- Reads are projected through `Expression<Func<TDbo,TDto>>` helpers. Never return entities.
+
+**EF Core**
+- The context defaults to `QueryTrackingBehavior.NoTracking`. For writes, use `.AsTracking()` or `ExecuteUpdateAsync`/`ExecuteDeleteAsync`.
+- Split queries are on, and `RelationalEventId.MultipleCollectionIncludeWarning` throws.
+- Singletons use `IDbContextFactory`.
+- The design-time factory uses `Data Source=../dev.db`.
+- **Dates** are stored as UTC ISO strings through `DateTimeStringConverter`: write format `"O"`, read with `InvariantCulture` + `RoundtripKind`.
+- **Migrations:** create them from `Notes.Persistence` with `dotnet ef migrations add <Name>`, or `dotnet tool exec dotnet-ef@11.0.x --yes -- migrations add <Name>`. They are applied at startup with `MigrateAsync`.
+- **App state:** the `StateStorage` key/value table, accessed through `GetStateValue<T>`/`SetStateValue<T>` on the context. `SetStateValue` does not save.
+
+**Logging and tracing**
+- Structured logging with PascalCase placeholders; guard expensive calls with `IsEnabled`.
+- Wrap notable operations (sync push/pull, maintenance jobs) in `Telemetry.StartActivity(...)`.
+
+### 1.3 Client conventions
+
+**SFC structure**
+- Always `<script setup lang="ts">`.
+- Block order (ESLint `vue/block-order`): template → script → script setup → style → scoped style → `<i18n lang="json" locale="en">` → `<i18n lang="json" locale="hu">`.
+
+**i18n**
+- Every string exists in **both en and hu**.
+- `src/plugins/i18n.ts` holds only:
+  - generic words (`cancel`, `save`, `delete`, `close`, `loading`, …);
+  - `errors.<code>`;
+  - page titles keyed by route path. Write a literal pipe as `String.raw` with `\|`; vue-i18n treats `|` as the plural separator.
+- Component strings go in the component's own i18n blocks. When several components need the same text, wrap the shared piece in a component that owns it.
+
+**Code**
+- Pinia stores use the options syntax (`useXStore`, id `"x"`), with `persist: true` where state should survive a reload.
+- Components are PascalCase. Components, Vue, vue-i18n, router and Pinia APIs are all auto-imported.
+- Custom events are kebab-case.
+- Dialog visibility uses `defineModel<boolean>`; props and emits are declared type-only.
+- Pages use top-level `await`; `App.vue` wraps `router-view` in `<Suspense>`.
+- **ESLint:** `eslint-config-vuetify` with `ts: true` plus these overrides:
+  - double quotes, no semicolons, no trailing commas;
+  - no space before function parentheses;
+  - attributes in alphabetical order;
+  - top-level `function` declarations;
+  - operator line breaks after the operator, except `?` and `:`, which go before.
+- **Never** render note content with `v-html`.
+
+**Look and feel**
+- Vuetify 4 default colours and MDI font icons.
+- Everything is square: `$border-radius-root: 0`, with only pill and circle shapes rounded (`src/styles/settings.scss`). Font is Roboto.
+- The app bar is `color="primary" elevation="0"`.
+- Dialog footer: destructive action on the left (`variant="plain"`, error colour), then a spacer, Cancel/Close (`plain`), then the primary action (`color="primary" variant="tonal"`).
+- **Toolbar buttons:** on mobile, icon-only with a `Tooltip` (which becomes a long-press menu on mobile); on desktop, with text.
+- **Destructive actions** go through `ConfirmDialog`, which skips the dialog when Ctrl, Shift, Alt or Meta is held.
+- **Notifications** come from `services/alert.ts` and `AlertHolder`: a stack of `v-alert`s at the bottom centre. Success alerts close after 5 s; errors close on click.
+- **Shell CSS** (`src/styles/site.css`):
+  - `.app-shell { height: 100dvh; overflow: hidden }`;
+  - `.app-main` is a flex column with `height: calc(100dvh - var(--v-layout-top))`;
+  - `.page` is a flex column, and only the inner content scrolls.
+- `public/layers.css` is loaded first and fixes the Vuetify CSS layer order: `@layer vuetify-core, vuetify-components, vuetify-overrides, vuetify-utilities, vuetify-final;`.
+
+### 1.4 Formatting pass
+**When it runs**
+- **While the plan is being implemented (P1–P10):** only once, at the end of each phase. It does not run after individual changes.
+- **After the plan is fully implemented:** once, at the end of every task.
+- CLAUDE.md records which of the two rules currently applies.
+
+**Steps**
+1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`
+2. From P9: `jb cleanupcode Notes.Droid/Notes.Droid.csproj --profile='Built-in: Full Cleanup'`
+3. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
+4. `bun run lint:fix` in `Notes.Client`
+5. Build, type-check and test again.
+
+### 1.5 Ports
+| What | Port |
+|---|---|
+| API http / https | 9851 / 9852 |
+| Vite dev server | 9853 (strictPort, host 0.0.0.0) |
+| Aspire dashboard https / http | 17257 / 15029 |
+| Aspire OTLP / MCP / resource service (https) | 21270 / 23029 / 22102 |
+| Aspire OTLP / MCP / resource service (http) | 19100 / 18030 / 20270 |
+| Firefox debugger (dashboard / client) | 6000 / 6001 |
+
+---
+
+## 2. Server
+
+### 2.1 Projects and packages
+Use these versions, or the latest patch release at implementation time.
+
+**`Notes.API`** (Microsoft.NET.Sdk.Web)
+- Properties: `UserSecretsId`, `DockerDefaultTargetOS` = Linux, and the `NoWarn` above.
+- Packages:
+  - `LogWrapper`, `LogWrapper.Host`, `LogWrapper.Sink.Console` 11.0.0. These come from the private feed, and the console sink has `<TreatAsUsed>true</TreatAsUsed>`.
+  - `Microsoft.AspNetCore.OpenApi` 11.0.1, `Scalar.AspNetCore` 3.4.4, `Microsoft.VisualStudio.Azure.Containers.Tools.Targets` 1.23.0.
+  - `OpenTelemetry.Exporter.OpenTelemetryProtocol`, `.Extensions.Hosting`, `.Instrumentation.AspNetCore`, `.Instrumentation.Http` and `.Instrumentation.Runtime` 1.21.0; `OpenTelemetry.Instrumentation.EntityFrameworkCore` 1.21.0-beta.2.
+- `PasswordHasher<T>` comes from the shared framework.
+- Add `public partial class Program;` so tests can use `WebApplicationFactory`.
+
+**`Notes.Persistence`:** `Microsoft.EntityFrameworkCore.Sqlite` 11.0.1, plus `.Design` and `.Tools` 11.0.1 with `PrivateAssets` = all.
+
+**`Notes.Aspire`** (Microsoft.NET.Sdk, Exe, with a `UserSecretsId`)
+- Packages: `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet` and `Aspire.Hosting.JavaScript` 17.0.1.
+- `aspire.config.json` contains `{ "appHost": { "path": "Notes.Aspire.csproj" } }`.
+- Launch profiles use the dashboard ports from §1.5.
+
+**`Notes.API.Tests`:** `xunit.v3`, `xunit.runner.visualstudio` 3.x (needed by `dotnet test` in VSTest mode and by the VS Code test explorer), `Microsoft.NET.Test.Sdk` and `Microsoft.AspNetCore.Mvc.Testing` 11.x. Each test uses a temporary SQLite file.
+
+### 2.2 `Program.cs` pipeline, in order
+1. Set up logging: `builder.Logging.UseLogWrapper(builder.Configuration)`, then `AddOpenTelemetry` with `IncludeFormattedMessage` and `IncludeScopes`.
+2. `Configure<AuthConfig>("Auth")`, `Configure<MaintenanceConfig>("Maintenance")` and `Configure<ForwardedHeadersConfig>("ForwardedHeaders")`.
+3. **Database:**
+   - `Database` is required and must end in `.db`; create its folder if it doesn't exist.
+   - Register with `AddDbContextFactory<NotesDbContext>(o => o.UseSqlite($"Data Source={path}", s => s.UseQuerySplittingBehavior(SplitQuery)))`.
+4. **OpenTelemetry:**
+   - Resource name: `builder.Environment.ApplicationName`.
+   - Metrics: AspNetCore, Http, Runtime.
+   - Tracing: the `Notes.API` source, AspNetCore filtered to `/api`, Http, and EFCore.
+   - OTLP exporter: if `OpenTelemetry:Endpoint` (and `Protocol`) is set, use it; otherwise use `UseOtlpExporter()` with the standard `OTEL_*` variables.
+5. **Services:**
+   - `PasswordHasher<UserDbo>` and `MemoryCache`.
+   - `ISessionService` and `LoginThrottleService` as singletons; `ISyncService` scoped.
+   - `IMaintenanceService` as a singleton, also registered with `AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())`.
+   - `IAuthorizationMiddlewareResultHandler`, which returns JSON `ErrorResponse` bodies.
+6. **Authentication and authorization:**
+   - One `SessionAuthenticationHandler` class registered under two schemes, `Session` (cookie) and `Device` (`Authorization: Device <token>`).
+   - Policies: `Session` (the default), `Device`, and `Admin` (Session + `IsAdmin` + `FreshSessionRequirement`).
+7. **Rate limiter:**
+   - Global partition: authenticated requests are keyed by user id at 30 requests/s; anonymous requests are keyed by `RemoteIpAddress` at 10/s.
+   - A named `login` policy limits each IP to 10 requests per minute.
+   - `OnRejected` returns 429 with `Retry-After` and code `RateLimited`.
+8. **JSON:** `AddControllers().AddJsonOptions(JsonStringEnumConverter)`, and the same in `ConfigureHttpJsonOptions` (the OpenAPI generator reads that one).
+9. **OpenAPI:** `AddOpenApi` with a schema transformer that:
+   - sets `additionalProperties: false` on objects;
+   - maps integer CLR types to `integer` and floating-point types to `number`, nullable where appropriate;
+   - leaves enums as string enums.
+10. Call `Build()`.
+11. **Middleware (part 1):**
+    - `UseForwardedHeaders`, forwarding For and Proto, with `KnownProxies` and `KnownIPNetworks` from config. Otherwise the per-IP limits would see only the proxy.
+    - Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'`.
+    - In Development only: `MapOpenApi()` and `MapScalarApiReference(o => o.Agent = new() { Disabled = true })`.
+    - Outside Development only: `UseHttpsRedirection()`. Development needs plain http on :9851 for Android testing.
+12. **Static files and SPA:**
+    - `/assets/*` is public, cached for 1 year and immutable. Everything else gets `no-cache`: `index.html`, `sw.js`, `workbox-*.js`, `manifest.webmanifest` and icons.
+    - Map the `.webmanifest` content type.
+    - SPA fallback: any extensionless path outside `/api`, `/scalar` and `/openapi` returns `index.html`.
+13. **Middleware (part 2):** `ClientHeaderMiddleware` (§2.5), then `UseAuthentication()`, `UseRateLimiter()`, `UseAuthorization()` and `MapControllers()`.
+14. **Startup tasks:**
+    - Validate all configs.
+    - Apply migrations with `MigrateAsync`; on failure, log critical and rethrow.
+    - Seed an admin from `DEFAULT_USER`/`DEFAULT_PASS`, only when the `Users` table is empty.
+    - `Run()`.
+
+### 2.3 Configuration
+No secrets are required.
+
+| Key | Default and notes |
+|---|---|
+| `Database` | Required, `*.db`. Dev: `../dev.db`. Docker: `/data/notes.db`. |
+| `DEFAULT_USER` / `DEFAULT_PASS` | Seeds an admin when there are no users. Dev: `admin` / `admin`. |
+| `Auth:CookieName` | `__Host-notes_session`. Dev: `notes_session`, because Chromium rejects `__Host-` on localhost. |
+| `Auth:WebSessionDays` / `AppSessionDays` / `DeviceSessionDays` | 30 / 180 / 365, all sliding. |
+| `Auth:ReauthenticationMinutes` | 10 (the admin "fresh" window). Dev: 1, so the re-prompt can be tested. |
+| `Auth:SessionCacheSeconds` | 60 |
+| `Auth:MaxFailedLogins` / `Auth:LockoutMinutes` | 5 / 15, counted per username. |
+| `ForwardedHeaders:KnownProxies` / `KnownIPNetworks` | For deployments behind a reverse proxy. |
+| `Maintenance:IntervalInMinutes` / `KeepDeletedForDays` / `Disable` | 60 / 90 / false. Dev: `Disable: true`. |
+| `OpenTelemetry:Endpoint` / `Protocol` | Optional. |
+| `LogSettings` | `{ "LogLevel": "Information", "Sinks": "Console" }`. Dev: `Trace`. |
+
+API `launchSettings.json`:
+- `https` profile: `https://localhost:9852;http://localhost:9851`.
+- `http` profile: `http://localhost:9851`.
+- A `Container (Dockerfile)` profile.
+
+### 2.4 Database
+**Conventions**
+- Dates are fixed-width UTC TEXT in `"O"` format.
+- Guids are TEXT. Note and group ids are generated by the client.
+- `uint` identities are used for server-only tables.
+
+| Table | Columns | Keys and indexes |
+|---|---|---|
+| Users | Id (uint identity), UserName ≤64, NormalizedUserName (`Trim().ToUpperInvariant()`), PasswordHash, IsAdmin, SyncRevision (long, 0), PurgedRevision (long, 0), CreatedAt, PasswordChangedAt? | UNIQUE NormalizedUserName |
+| Sessions | Id (uint), UserId, ParentSessionId?, Kind (`Web`\|`App`\|`Device`), TokenHash BLOB(32), DeviceName? ≤100, UserAgent? ≤512, IpAddress? ≤64, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | UNIQUE TokenHash; IX UserId, ParentSessionId, ExpiresAt; FK UserId and ParentSessionId, both CASCADE |
+| Groups | Id (Guid), UserId, Name 1–100, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision); FK UserId CASCADE |
+| Notes | Id (Guid), UserId, GroupId?, Type (`Text`\|`Checklist`), Title ≤500 (default ''), Text? ≤100k (null for checklists), Items? (JSON tree; null for text notes), SortKey ≤256 base62, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision), IX GroupId; FK UserId CASCADE; FK GroupId SET NULL |
+| StateStorage | Key (PK), Value? | |
+
+**Notes and limits**
+- `Items` is stored as `List<ChecklistItem>`, where `ChecklistItem` is `{ Guid Id, string Text, bool Checked, bool Collapsed, List<ChecklistItem> Children }`. `Collapsed` is only meaningful on entries with children. It uses a System.Text.Json value converter and a JSON-based `ValueComparer`.
+- Checklist limits: at most 2000 items, depth at most 8, item text at most 2000 characters, ids unique within the note.
+- **Tombstones:** deleting a note or group sets `DeletedAt` and clears its content (Title becomes '', Text and Items become NULL).
+- Enums are stored as INTEGER.
+
+### 2.5 Sessions, auth, CSRF
+
+**Tokens and cookies**
+- Token: 32 bytes from `RandomNumberGenerator`, encoded base64url. Only its SHA-256 hash is stored, and lookups go through that hash.
+- Cookie flags: `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`.
+- The cookie always has a `Max-Age` (the WebView drops session cookies when its process dies), and it is re-issued whenever the expiry slides.
+
+**Validation**
+- The handler reads the cookie (`Session` scheme) or `Authorization: Device <token>` (`Device` scheme) and resolves it through `ISessionService`. Results are cached in `IMemoryCache` for 60 s, keyed by hash, and the cache entry is evicted on every revoke.
+- Claims: `userId`, `sessionId`, `sessionKind`, `userName`, `isAdmin`, `reauthenticatedAt`.
+- If `LastSeenAt` is more than 1 h old, update `LastSeenAt`, extend `ExpiresAt` by the lifetime for that kind, and re-issue the cookie.
+
+**Login**
+- Verify with `PasswordHasher` and rehash on `SuccessRehashNeeded`.
+- An unknown user is verified against a dummy hash, so timing doesn't reveal which names exist.
+- Throttling: the per-IP `login` limiter, plus `LoginThrottleService`, which allows 5 failures per username in 15 minutes and then returns 429.
+- On success: create a session with `Kind` = Web or App (sent by the client), `DeviceName`, UserAgent, IP and `ReauthenticatedAt = now`; set the cookie.
+
+**Admin freshness:** the `Admin` policy requires `IsAdmin` and a `ReauthenticatedAt` within `Auth:ReauthenticationMinutes`. Otherwise it returns 403 `ReauthenticationRequired`; the SPA shows a password dialog, calls `POST /api/Auth/Reauthenticate`, then retries.
+
+**Revocation**
+| Action | Sessions revoked |
+|---|---|
+| Logout | The current session and its child sessions (the app's widget session) |
+| Password change | All sessions except the current one and its children |
+| Admin password reset | All of the target user's sessions |
+| User deleted | Everything, by cascade |
+
+**Device sessions**
+- Created only from an App session, with `POST /api/Account/DeviceSession` (the parent is the current session).
+- Valid **only** for `GET /api/Widget`, and that endpoint accepts only device sessions.
+
+**CSRF and client version**
+- Every `/api` request except GET and HEAD (including Login, to block login CSRF) must send `X-Notes-Client: <protocolVersion>`, an integer starting at 1.
+- Missing header → 400 `MissingClientHeader`. Version below `MinProtocolVersion` → 426 `ClientOutdated`; the SPA then updates its service worker and reloads.
+- Device-token requests are exempt.
+- No CORS is configured.
+
+**Status codes**
+| Status | Meaning and client reaction |
+|---|---|
+| 401 | Only "session invalid". The SPA goes to `/login` and keeps its local data. |
+| 400 `InvalidPassword` | Wrong current password on an authenticated endpoint. |
+| 403 `ReauthenticationRequired` | Show the password dialog. |
+| Any other 403 | Show an alert. **Never log out on a 403.** |
+| 429 | Rate limited; includes `Retry-After`. |
+
+Every error body is `ErrorResponse { code, message? }`.
+
+**Admin guards:** an admin cannot delete or demote themselves, and the last admin can never be removed (`Self` / `LastAdmin` errors).
+
+### 2.6 API contract
+| Method and route | Auth | Request → response | Status codes |
+|---|---|---|---|
+| GET `/api/Info` | anonymous | → `InfoResponse {version, protocolVersion, minProtocolVersion}` | 200 |
+| POST `/api/Auth/Login` | anonymous, `login` limiter | `LoginRequest {userName, password, kind, deviceName?}` → `MeResponse`, plus the cookie | 200, 400, 401 `InvalidCredentials`, 429 |
+| POST `/api/Auth/Logout` | Session | revokes the current session and its children, clears the cookie | 204 |
+| GET `/api/Auth/Me` | Session | → `MeResponse {userId, userName, isAdmin, sessionId, sessionKind}` | 200, 401 |
+| POST `/api/Auth/Reauthenticate` | Session, limiter | `ReauthenticateRequest {password}` → `ReauthenticateResponse {validUntil}` | 200, 400, 429 |
+| PUT `/api/Account/UserName` | Session | `ChangeUserNameRequest {newUserName, password}` | 204, 400, 409 `UserNameTaken` |
+| PUT `/api/Account/Password` | Session, limiter | `ChangePasswordRequest {currentPassword, newPassword}`; revokes the other sessions | 204, 400 |
+| GET `/api/Account/Sessions` | Session | → `SessionData[] {id, kind, deviceName?, userAgent?, ipAddress?, createdAt, lastSeenAt, expiresAt, isCurrent, parentSessionId?}` | 200 |
+| DELETE `/api/Account/Sessions/{id}` | Session | revoking the current session also clears the cookie | 204, 404 |
+| POST `/api/Account/LogoutEverywhere` | Session | revokes every session, including the current one | 204 |
+| POST `/api/Account/DeviceSession` | Session (App kind only) | `DeviceSessionCreateRequest {deviceName}` → `DeviceSessionCreateResponse {sessionId, token, expiresAt}` | 200, 403 |
+| GET `/api/Sync?since={long}` | Session | → `SyncPullResponse {cursor, full, groups: GroupData[], notes: NoteData[]}` | 200, 400 |
+| POST `/api/Sync` | Session | `SyncPushRequest {groups: GroupChangeData[], notes: NoteChangeData[]}` (≤200) → `SyncPushResponse {groups: GroupSyncResultData[], notes: NoteSyncResultData[]}` | 200, 400, 413 |
+| GET `/api/Widget` | Device | `If-None-Match` → `WidgetResponse {revision, groups: WidgetGroupData[], notes: WidgetNoteData[]}` + `ETag: "<SyncRevision>"` | 200, 304, 401 |
+| GET `/api/Admin/Users` | Admin | → `AdminUserData[] {id, userName, isAdmin, createdAt, lastSeenAt?, noteCount}` | 200, 403 |
+| POST `/api/Admin/Users` | Admin | `AdminUserCreateRequest {userName, password, isAdmin}` → `AdminUserData` | 200, 409 |
+| PATCH `/api/Admin/Users/{id}` | Admin | `AdminUserUpdateRequest {userName?, isAdmin?}` | 204, 400 `Self`/`LastAdmin`, 404, 409 |
+| PUT `/api/Admin/Users/{id}/Password` | Admin | `AdminPasswordResetRequest {newPassword}`; revokes the target's sessions | 204, 404 |
+| DELETE `/api/Admin/Users/{id}` | Admin | deletes the user's data by cascade | 204, 400 `Self`, 404 |
+
+**Entity and change DTOs**
+- `GroupData {id, name, revision, createdAt, updatedAt, deleted}`
+- `NoteData {id, groupId?, type, title, text?, items?: ChecklistItemData[], sortKey, revision, createdAt, updatedAt, deleted}`
+- `ChecklistItemData {id, text, checked, collapsed, children}`
+- `GroupChangeData {id, baseRevision?, deleted, name}`
+- `NoteChangeData {id, baseRevision?, deleted, groupId?, type, title, text?, items?, sortKey}`. These carry the full state, not a diff.
+
+**Result and widget DTOs**
+- `*SyncResultData {id, status: Applied|Conflict|Rejected, group?|note? (the full server entity), error?}`
+- `WidgetGroupData {id, name}`
+- `WidgetNoteData {id, groupId?, type, title, text?, items?}`. Only live notes, already sorted. The items include `collapsed`.
+
+### 2.7 Sync rules (server)
+The server is a plain optimistic-concurrency store. All merge policy lives in the client.
+
+**Pull**
+- Runs in a *deferred* SQLite transaction (a consistent WAL snapshot).
+- First read `SyncRevision` and `PurgedRevision`; that `SyncRevision` becomes the returned `cursor`.
+- `full = since == 0 || since < PurgedRevision || since > SyncRevision`. The last case means the database was restored.
+- A full pull returns all live rows. Otherwise it returns every row with `Revision > since`, including tombstones.
+
+**Push**
+- Runs in one immediate transaction (`BeginTransactionAsync`), groups first and then notes.
+- The user row is loaded tracked. `newRevision = ++SyncRevision` once per push, and only when something is applied.
+- Per entity:
+  | Situation | Result |
+  |---|---|
+  | The id belongs to another user | Rejected, `IdConflict` (never leak that row) |
+  | Validation fails | Rejected, `Invalid` |
+  | Row missing | Create it ("edit beats delete"); a delete of a missing row is a no-op and counts as Applied |
+  | `baseRevision == Revision` | Apply the update or tombstone |
+  | Otherwise | Conflict, returning the server entity |
+- Applied results always return the full server entity.
+- When a group is tombstoned, its live notes get `GroupId = null` and the same revision.
+- A note that references a missing or tombstoned group is applied with `groupId = null`.
+- `sortKey` must match `^[0-9A-Za-z]{1,256}$`. The server never generates sort keys. Wherever the server orders notes, it sorts in memory with `StringComparer.Ordinal`, then by id.
+
+**Widget endpoint:** `ETag` is `"<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` returns 304. Otherwise it returns live groups (alphabetical) and live notes sorted by key.
+
+### 2.8 Maintenance service
+- A `BackgroundService` exposed through an interface (singleton and hosted). It reacts to config changes through `IOptionsMonitor`, and stores its last run in `StateStorage` (`StateKeys.LastMaintenance`) so a restart doesn't run it again early.
+- Jobs, each wrapped in a telemetry span:
+  1. Delete expired sessions.
+  2. Per user, in one transaction: find tombstones older than `KeepDeletedForDays`, set `PurgedRevision = max(PurgedRevision, highest purged revision)`, then delete them.
+
+### 2.9 Aspire AppHost (`Notes.Aspire/AppHost.cs`)
+```csharp
+var server = builder.AddDotnetProject("server", "../Notes.API/Notes.API.csproj")
+                    .WithHttpsEndpoint(9852)
+                    .WithHttpEndpoint(9851)   // verify there is no clash with launch-profile endpoints
+                    .WithExternalHttpEndpoints();
+var web = builder.AddViteApp("webfrontend", "../Notes.Client")
+                 .WithBun(false)
+                 .WithHttpEndpoint(9853)
+                 .WithReference(server)
+                 .WaitFor(server);
+// AddViteApp adds an npm installer even with WithBun(false): remove every JavaScriptPackageInstallerAnnotation
+// resource from builder.Resources and the annotation itself from web.Resource.Annotations
+server.PublishWithContainerFiles(web, "wwwroot");
+builder.Build().Run();
+```
+
+---
+
+## 3. Web client (`Notes.Client`)
+
+### 3.1 Packages and config
+**Dependencies**
+- Existing set: `@fontsource/roboto ^5.3.1`, `@mdi/font 7.4.47`, `@vueuse/core ^15.1.0`, `axios ^1.22.0`, `pinia ^4.1.0`, `pinia-plugin-persistedstate ^4.7.1`, `vue ^3.5.47`, `vue-i18n ^11.4.27`, `vue-router ^5.6.1`, `vuetify ^4.4.0`.
+- New: `dexie ^4.4.7`, `fractional-indexing`, `uuid` (v7), `node-diff3 ^4.0.0`, `vue-draggable-plus ^0.6.1`.
+
+**devDependencies**
+- Existing set: `@intlify/eslint-plugin-vue-i18n ^4.5.1`, `@intlify/unplugin-vue-i18n ^11.2.9`, `@tsconfig/node22 ^22.0.7`, `@types/node ^26.6.11`, `@vitejs/plugin-vue ^6.1.1`, `@vue/tsconfig ^0.9.1`, `eslint ^10.16.0`, `eslint-config-vuetify ^4.7.2`, `npm-run-all2 ^9.1.0`, `sass-embedded ^1.109.0`, `typescript ~6.0.3` (vue-tsc and typescript-eslint don't support TS 7 yet), `unplugin-auto-import ^21.1.0`, `unplugin-fonts ^2.1.0`, `unplugin-vue-components ^32.1.0`, `vite ^8.4.2`, `vite-plugin-vuetify ^2.1.3`, `vue-tsc ^3.4.1`.
+- New: `vite-plugin-pwa ^2.0.0`, `vitest`, `fake-indexeddb`.
+- `overrides`: `{ "glob": "^15.0.0" }`. The lockfile is the text `bun.lock`.
+
+**Scripts**
+- `dev` = `vite`
+- `build` = `run-p type-check "build-only {@}" --`
+- `build-only` = `vite build`
+- `type-check` = `vue-tsc --build --force`
+- `lint` = `eslint`; `lint:fix` = `eslint --fix`
+- `test` = `vitest run`
+- `generate:api` = `dotnet tool run nswag run src/models/api.nswag && eslint --fix src/models/api.ts`
+- `restore:dotnet-tools` = `dotnet tool restore --tool-manifest ../dotnet-tools.json`
+- `publish:local`: build, then copy `dist` into `../Notes.API/wwwroot`.
+
+**`vite.config.mts`**
+- Plugin order:
+  1. `VueRouter({ dts: "src/typed-router.d.ts", caseSensitive: false })` from `vue-router/vite`
+  2. `Vue({ template: { transformAssetUrls } })`
+  3. `Vuetify({ autoImport: true, styles: { configFile: "src/styles/settings.scss" } })`
+  4. `Fonts` (fontsource Roboto 400/500/700)
+  5. `AutoImport` (`vue`, `vue-i18n`, `VueRouterAutoImports`, pinia `defineStore`/`storeToRefs`; `dts: "src/auto-imports.d.ts"`, `eslintrc.enabled`, `vueTemplate`)
+  6. `Components({ dts: "src/components.d.ts" })`
+  7. `VueI18nPlugin()`
+  8. `VitePWA` (§3.10)
+- Other settings:
+  - `define: { "process.env": {} }` and alias `@` → `src`.
+  - `server: { host: "0.0.0.0", port: 9853, strictPort: true, proxy: { "/api": { target: "https://localhost:9852", changeOrigin: true, secure: false, ws: true } } }`.
+  - A vitest block running in the `node` environment.
+
+**Other files**
+- **tsconfig:**
+  - `tsconfig.json` references `tsconfig.node.json` and `tsconfig.app.json`.
+  - The app config extends `@vue/tsconfig/tsconfig.dom.json` with `noUncheckedIndexedAccess`, target and lib `ES2024`, and the `@/*` path. Its `vueCompilerOptions.plugins` lists `vue-router/volar/sfc-typed-router` and `vue-router/volar/sfc-route-blocks`.
+  - The node config extends `@tsconfig/node22` and includes `vite.config.*` and `vitest.config.*`.
+- **`eslint.config.js`:**
+  - `vuetify({ ts: true }, { plugins: { vue, vueI18n }, rules })`, with these rules:
+    - `@stylistic/quotes` double (avoidEscape);
+    - `@stylistic/comma-dangle` never;
+    - `@stylistic/space-before-function-paren` never;
+    - `@stylistic/spaced-comment` always (markers `/`, `#region`, `#endregion`);
+    - `@stylistic/operator-linebreak` after (`?` and `:` before);
+    - `vue/block-order` as in §1.3.
+- **`env.d.ts`:** only `/// <reference types="vite/client" />`.
+- **`index.html`:** loads `/layers.css`, has a `theme-color` meta tag and the title "Notes".
+- **`src/models/api.nswag`:** generates from `https://localhost:9852/openapi/v1.json`, DTO interfaces only (`generateClientClasses: false`, `typeStyle: Interface`, `markOptionalProperties: true`), `enumStyle: StringLiteral`, **`dateTimeType: string`** (no automatic date conversion; format with `d(new Date(iso), ...)` where shown), output `api.ts` with the header `/* eslint-disable */`.
+- **Client `.vscode/`:**
+  - `settings.json`: file nesting, ESLint fix on save, autosave on focus change;
+  - `extensions.json`: `vuetifyjs.vuetify-vscode` and `vue.volar`;
+  - an Edge launch config on 9853 with its own profile;
+  - a `bun: dev` background task.
+
+**`src/` structure**
+- `plugins/` (`index`, `vuetify`, `i18n`, `pinia`), `router/index.ts`
+- `services/` (`api.ts`, `alert.ts`, `native.ts`)
+- `stores/` (`app`, `session`, `notes`, `sync`)
+- `db/` (`database.ts`, `useLiveQuery.ts`)
+- `sync/` (`engine.ts`, `merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`)
+- `utils/checklistTree.ts`, `composables/useTreeDrag.ts`
+- `components/`, `pages/`, `styles/`, `models/`
+
+**Vuetify:** `createVuetify({ locale: { locale: "en", fallback: "en", messages: { en, hu } }, theme: { defaultTheme: "system" } })`. `App.vue` applies the persisted theme (`isDarkMode`, default `false`, so light).
+
+### 3.2 Shell and navigation
+**`App.vue`** contains:
+- `v-app.app-shell`.
+- `Menu`. On `/login` it is rendered with `:has-drawer="false" :has-account="false"`.
+- `v-main.app-main`, holding `router-view` inside `<Suspense>` with `t("loading")` as the fallback.
+- `AlertHolder`, `ReauthDialog` and `ReloadPrompt`.
+
+**App bar** (`Menu.vue`), left to right:
+- **Prepend:** `v-app-bar-nav-icon`, which toggles the persisted `appStore.isDrawerOpen`.
+- **Append:**
+  - `SyncStatus`: an icon with a tooltip saying synced, syncing, offline, N pending or error.
+  - Language `v-select` with `variant="underlined"`, `prepend-inner-icon="mdi-earth"`. Each language name is shown in its own language. A watcher syncs `<html lang>`, the Vuetify locale and the i18n locale.
+  - `DarkModeToggle` (`mdi-theme-light-dark`, with a tooltip).
+  - `UserMenu` (`mdi-account`) containing:
+    - the user name;
+    - **Admin**, shown only to admins and coloured `error` when not fresh;
+    - **Logout**.
+
+**Drawer**
+- The default `v-navigation-drawer` behaviour: it becomes an overlay below the Vuetify 4 `lg` breakpoint (1145 px) and closes on navigation.
+- Contents: `v-list nav` with `d-flex flex-column h-100`:
+  - **Notes**: `mdi-note-multiple-outline`, links to `/`.
+  - **Groups**: a header-only `v-list-group` with icon `mdi-folder-multiple-outline`; its open state is persisted.
+    - One child per group, alphabetical, with icon `mdi-folder-outline`, linking to `/groups/<id>`.
+    - A disabled "No groups yet" item when there are none.
+  - `v-spacer`, `v-divider`.
+  - **Settings**: `mdi-cog-outline`, links to `/settings`; it sits at the bottom.
+
+**Stores**
+- `appStore` (persisted): `isDarkMode`, `isDrawerOpen`, `locale`, `groupsOpen`.
+- `sessionStore` (persisted): `{ userId, userName, isAdmin }`. This lets the app open the right local DB while offline.
+
+**Router**
+- `createWebHistory("/")` with auto routes.
+- Guard:
+  - Any route not marked `definePage({ meta: { public: true } })` requires a cached session user; otherwise redirect to `/login?redirect=…`.
+  - `/admin` also requires `isAdmin`.
+- Workaround: on "Failed to fetch dynamically imported module", reload once, using a localStorage flag.
+
+**Page titles:** `PageTitle` (renderless) sets `document.title` to `"<title> | Notes"`.
+
+### 3.3 Pages
+- **`login.vue`** (public):
+  - A centred card, at most 400 px wide, with username (`mdi-account-key`) and password (`mdi-lock-outline`, with an eye toggle).
+  - Inside the app, it sends `kind: App` and the device name from the bridge.
+  - On success: open the per-user DB, run the first sync, then redirect.
+- **`index.vue`:**
+  - Toolbar at the top: **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile.
+  - Then `NotesGrid` showing all live notes.
+- **`groups/[id].vue`:** the same view, filtered to one group.
+  - The title is the group name.
+  - New notes default to this group.
+  - An unknown or deleted group redirects to `/`.
+- **`settings.vue`** sections:
+  - **Account:** change username and password.
+  - **Sessions:** kind icon, device, last seen, a "current" badge, revoke, and "Log out everywhere".
+  - **Groups** (`#groups`): add, rename, delete (confirm dialog; notes are kept).
+  - **Sync and storage:** unsynced count, last sync, `storage.persist` status, "Sync now".
+  - **Android app** (only when the bridge is present): widget refresh interval (off, 15 min, 30 min, 1 h, 2 h, 6 h) and a server-URL button that opens the native settings.
+  - **About:** server version and protocol, and the client build.
+- **`admin.vue`** (admin only):
+  - `v-data-table-virtual` with columns name, admin, created, last seen, note count and actions (toggle admin, reset-password dialog, delete through `ConfirmDialog`).
+  - An "Add user" dialog with name, password entered twice, and an admin checkbox.
+
+### 3.4 Notes grid and ordering
+**Layout**
+- Row-major CSS grid, so reading order matches the manual order: `repeat(auto-fill, minmax(260px, 1fr))` with a 16 px gap.
+- Cards are capped at about 360 px tall with a fade.
+
+**Card content**
+- The title.
+- The content:
+  - text notes: `pre-wrap` and clamped;
+  - checklists: the first ~12 *visible* entries, indented by depth, with checked entries muted and struck through, plus "+N more". Children of collapsed entries are hidden.
+- A group chip (home page only).
+- A drag handle (`mdi-drag`).
+- Clicking the card outside its controls pushes `?note=<id>`.
+
+**Interactive checklist preview** (`ChecklistPreview`, shared with nothing else; text is never editable here)
+- Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
+- Entries with children have a chevron (`mdi-chevron-right`/`mdi-chevron-down`) that toggles the synced `collapsed` flag.
+- Both controls use `@click.stop`, so they don't open the dialog, and have a touch target of at least 40 px.
+
+**Reordering and keys**
+- Reordering uses `vue-draggable-plus` with a handle, `animation: 150` and `delayOnTouchOnly`. On drop, the new key is `keyBetween(prev, next)` of the neighbours in the **displayed** list, so reordering inside a group view also moves the note in the global order. The record is updated locally and synced.
+- **New notes:**
+  - The editor holds a draft until the first non-empty input.
+  - It is then inserted with `keyBetween(null, firstKey)`, putting it at the top.
+  - Its group is the current group page, if any.
+- **`sync/keys.ts`:**
+  - `keyBetween()` never throws; on equal or bad neighbours it skips to the next distinct key.
+  - `repairTies()` runs after each pull. Within each run of equal keys it keeps the smallest id and re-keys the rest deterministically, so devices converge.
+  - Comparisons are always ordinal string comparisons, with the id as tie-break.
+
+### 3.5 Note editor (`NoteEditorDialog`)
+**Opening and closing**
+- A `v-dialog` (max width 800, fullscreen on mobile) driven by `route.query.note`.
+- Close with `router.back()` when we pushed the query, otherwise replace the query.
+- On a cold start with `?note=`, first `replace("/")` and then push the query, so Back closes the dialog first.
+
+**Layout**
+- Toolbar:
+  - a plain title field;
+  - a type menu (Text or Checklist);
+  - a group select (no group, the existing groups, and "New group…" inline);
+  - **Delete** (`ConfirmDialog`);
+  - **Close**.
+- Body: a `v-textarea auto-grow` for text notes, or `ChecklistEditor` for checklists.
+
+**Autosave**
+- Every input does a field-level read-modify-write in a Dexie transaction: `localVersion++` and `dirty = 1`. Sync is debounced by 1.5 s.
+- Never `put()` an object built from stale component state.
+
+**Empty notes**
+- A note is empty when its title is blank and it has blank text or no checklist entry with text.
+- A new empty note is discarded on close. An existing note that becomes empty is kept.
+
+**Type conversion** (lossless except item ids)
+- Checklist → text: one line per entry, two spaces per depth level, and an `[x] ` prefix for checked entries.
+- Text → checklist: the inverse.
+
+**Remote changes** to the open note are kept in `pendingServer` and merged when the editor closes. If `localVersion` changes from outside (another tab), the editor model reloads.
+
+### 3.6 Checklist editor (`ChecklistEditor`, `ChecklistRow`)
+**Rows**
+- The tree `{id, text, checked, collapsed, children}` is rendered as flattened rows (`utils/checklistTree.ts`), skipping the descendants of collapsed entries.
+- Each row has:
+  - a drag handle (`mdi-drag-vertical`);
+  - a collapse chevron, only when the entry has children;
+  - a checkbox;
+  - a one-row auto-grow textarea;
+  - a remove button shown on hover or focus.
+- An "Add entry" row sits at the end.
+
+**Checking:** toggling an entry sets it and **all its descendants** to the same state. There is no upward propagation.
+
+**Keyboard**
+| Input | Behaviour |
+|---|---|
+| Enter, no Ctrl/Alt/Shift, not composing | Insert a new empty sibling right after the entry's subtree and focus it. |
+| Ctrl/Alt/Shift+Enter | Insert a newline at the caret with `setRangeText("\n")`. |
+| Backspace in an empty entry | Remove it; its children move up to its position. Focus the previous row. |
+| ArrowUp / ArrowDown on the first / last line | Move focus to the previous / next row. |
+
+Android keyboards send keyCode 229, so also handle `beforeinput` events of type `insertParagraph` and `insertLineBreak`.
+
+**Drag and drop** (`composables/useTreeDrag.ts`, pointer events, `touch-action: none` on handles)
+- On drag start, hide the dragged entry's descendants.
+- The target row comes from the pointer's Y position.
+- The depth comes from the horizontal offset (24 px per level), clamped to `[next row depth, previous row depth + 1]` and to at most 8.
+- An indicator line shows the projected position and indent.
+- On drop, move the subtree. It can go under any entry, or out to the root.
+- Esc cancels; the list auto-scrolls near the edges.
+
+**Collapse state**
+- The chevron toggles the entry's `collapsed` flag, which is saved and synced like any other field. Every device, the cards and the widget show the same state.
+- Hiding the dragged entry's descendants during a drag is temporary and doesn't change `collapsed`.
+- Typing Enter on a collapsed entry inserts the new sibling after its hidden subtree.
+- Dropping an entry under a collapsed entry expands that target.
+- Checklist → text conversion drops the flag, as it drops item ids.
+
+### 3.7 Local store and sync engine
+**Database:** Dexie, one database per user (`notes-<userId>`).
+- `notes: "id, dirty, groupId"`
+- `groups: "id, dirty"`
+- `meta: "key"` (cursor, lastSyncAt)
+
+**Record fields:** the entity fields plus `deleted`, `dirty`, `localVersion`, `serverRevision|null`, `base|null`, `sent {localVersion, payload}|null`, `pendingServer|null` and `syncError|null`.
+
+**Engine** (`sync/engine.ts`)
+- Single-flight within a tab, plus `navigator.locks.request("notes-sync-<userId>")` across tabs.
+- **Triggers:**
+  - login or startup;
+  - the `online` event;
+  - the page becoming visible, or focus;
+  - 1.5 s after a local edit;
+  - every 60 s while visible and online;
+  - the bridge's `syncNow`.
+- **Steps:**
+  1. **Push** dirty groups, then dirty notes, in batches of at most 200. Persist `sent` before sending.
+  2. **Apply the results** in one read-write transaction; never await the network inside a Dexie transaction.
+     - Always set `base = server` and `serverRevision`.
+     - If `localVersion === sent.localVersion`, take the server fields and clear `dirty`.
+     - Otherwise, `merge(sent.payload, local, server)` and keep the record dirty.
+     - **Echo detection:** a Conflict whose server fields equal `sent.payload` is treated as Applied. This happens when a response was lost.
+     - Each record gets at most 3 merge attempts per run.
+  3. **Pull** since the cursor.
+     - On a full pull, drop non-dirty records that aren't in the response; dirty records are pushed later.
+     - Notes open in the editor go to `pendingServer`.
+  4. `repairTies()`.
+  5. Save the cursor.
+  6. Publish the widget snapshot (when running in the app).
+- **Local group delete:** clear `groupId` in the local fields **and** in `base` of the affected notes, without marking them dirty.
+- **Errors:**
+  - Network errors, 5xx and 429 back off (2 s up to 5 min) and never log out.
+  - 401 goes to login and keeps the DB.
+  - `Rejected` sets `syncError` and is not retried until the next local edit.
+- **Logout:** try one last sync, warn if changes are still unsynced, then delete the DB and the session store and tell the native side to clear the device token and widgets.
+
+### 3.8 Merge rules (`sync/merge.ts` and friends; pure functions covered by vitest)
+**Shortcuts:** if local equals server, keep it; if local equals base, take server; if server equals base, take local.
+
+**Field rules**
+| Field | Rule |
+|---|---|
+| Title, checklist entry text, `groupId`, `sortKey`, `checked`, `collapsed` | The local value wins if it changed relative to base; otherwise take the server value. |
+| Plain text | `node-diff3` `diff3Merge(localLines, baseLines, serverLines, { excludeFalseConflicts: true })` on arrays split by newline. Any conflict block → conflict copy. |
+| Type | If one side changed the type while the other changed the content → conflict copy. |
+
+**Checklists**
+- Flatten to `id → {parentId, prevSiblingId, text, checked}`.
+- Per-field rules as above. Additions from both sides are kept.
+- Edit beats delete. An orphan reattaches to its nearest surviving ancestor, or to the root.
+- Order: start from the server's sibling order, then re-insert locally moved or added entries after their local previous sibling, in local pre-order.
+- A move that would create a cycle falls back to the server parent.
+- Re-check the depth and size limits at the end.
+
+**Conflict copy**
+- A new UUIDv7 with `baseRevision: null`.
+- Title gets the suffix " (conflict copy)", or " (ütköző másolat)" in Hungarian.
+- Its key is placed right after the original.
+- The original takes the server version, in the same Dexie transaction.
+
+### 3.9 API client (`services/api.ts`)
+- One axios instance with `baseURL: "/api"` and the `X-Notes-Client: <PROTOCOL_VERSION>` header.
+- Wrapped as hand-written `useApi()` groups: `authApi`, `accountApi`, `syncApi`, `adminApi`, `infoApi`.
+- **Error interceptor:**
+  - `ErrorResponse.code` → a localized alert (`errors.<code>`).
+  - 401 → clear the session store and go to `/login?redirect=`. This doesn't apply on `/login` itself, or to `Auth/Me` while offline.
+  - 403 `ReauthenticationRequired` → `ReauthDialog`, then retry once.
+  - 426 → update the service worker and reload.
+  - Network errors don't raise alerts; the sync engine shows offline status.
+- **Startup:** if online, `Auth/Me` refreshes the cached identity; if offline, the persisted identity is used.
+
+### 3.10 PWA
+**`VitePWA` options**
+- `strategies: generateSW`, `registerType: "prompt"`, `devOptions.enabled: false`.
+- Manifest: name and short name "Notes", `theme_color` = primary, `display: standalone`, icons 192, 512 and maskable.
+- Workbox:
+  - `globPatterns` for js, css, html, ico, png, svg and woff2;
+  - `globIgnores` for the Roboto cyrillic, greek and vietnamese subsets (Hungarian needs latin and latin-ext);
+  - `navigateFallback: "index.html"`;
+  - `navigateFallbackDenylist: [/^\/api\//, /^\/scalar/, /^\/openapi/]`;
+  - `cleanupOutdatedCaches: true`;
+  - **no runtime caching of `/api`**.
+
+**Behaviour**
+- `ReloadPrompt` shows a persistent "New version, reload" alert. Reloading is safe because edits are already in IndexedDB.
+- Call `registration.update()` when the page becomes visible and once an hour.
+- Call `navigator.storage.persist()` after login and show the result in Settings.
+- The service worker is off in dev. Test offline behaviour with `bun run publish:local` and the API on http://localhost:9851.
+
+---
+
+## 4. Android app (`Notes.Droid`)
+
+### 4.1 Project
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>35</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Notes.Droid</RootNamespace>
+    <ApplicationId>link.pegoth.notes</ApplicationId>   <!-- permanent: never change after the first install -->
+    <ApplicationTitle>Notes</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <NotesServerUrl Condition="'$(NotesServerUrl)'=='' And '$(Configuration)'=='Debug'">http://localhost:9853</NotesServerUrl>
+    <NotesServerUrl Condition="'$(NotesServerUrl)'==''">https://notes.pegoth.link</NotesServerUrl>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'">
+    <AndroidPackageFormats>apk</AndroidPackageFormats>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="NotesServerUrl" Value="$(NotesServerUrl)" />
+    <PackageReference Include="Xamarin.AndroidX.WebKit" Version="1.18.0" />
+  </ItemGroup>
+</Project>
+```
+**Build and runtime**
+- `Xamarin.AndroidX.WebKit` is the only package; everything else is platform API (`Activity`, `OnBackInvokedDispatcher`, `JobScheduler`, `AppWidgetManager`). If the build still reports duplicate classes or NU1608, add the conflicting transitive AndroidX package explicitly at its highest version.
+- No AppCompat. The theme is a custom `AppTheme` with parent `@android:style/Theme.DeviceDefault.DayNight`, `android:windowActionBar=false` and `android:windowNoTitle=true`.
+- .NET 11 Android runs on CoreCLR and trims Release builds, so the cache and bridge DTOs use a System.Text.Json source-generated `JsonSerializerContext`.
+- Use the default native HTTP handler.
+
+**Manifest**
+- On `<application>`: `allowBackup="false"`, `networkSecurityConfig` (cleartext only for `localhost` and `127.0.0.1`), `enableOnBackInvokedCallback="true"`, and an adaptive icon.
+- Permissions: `INTERNET`, and `RECEIVE_BOOT_COMPLETED`, which persisted jobs need to survive a reboot.
+- Every activity, provider and service gets an explicit Java `Name` under `link.pegoth.notes.*`, because placed widgets and scheduled jobs store class names. Examples: `link.pegoth.notes.widget.AllNotesWidget`, `link.pegoth.notes.work.WidgetRefreshJob`.
+
+**Strings:** `Resources/values/strings.xml` and `values-hu/strings.xml`.
+
+**Folders**
+- `MainActivity.cs`, `SettingsActivity.cs`, `AppSettings.cs`
+- `Bridge/`
+- `Widgets/` (three providers, two configure activities, `WidgetRenderer`, `WidgetCache`, `WidgetModels`)
+- `Work/` (`WidgetRefreshJob`, `WidgetScheduler`)
+- `Resources/`, `Properties/AndroidManifest.xml`
+
+### 4.2 `MainActivity` (WebView host)
+**Activity setup**
+- A plain platform `Activity` (no AndroidX), with `MainLauncher`, `Exported=true` and `LaunchMode=SingleTask`.
+- `ConfigurationChanges` covers orientation, screen size, UI mode, keyboard and density.
+- `WindowSoftInputMode=AdjustResize`.
+
+**Layout and navigation**
+- The WebView fills the root view, which is padded by the system-bar, display-cutout **and IME** insets. The app is edge-to-edge, so without this the keyboard covers the editor.
+- JavaScript and DOM storage are enabled, and service workers are allowed.
+- Same-origin navigation stays inside the WebView; other links open in the browser.
+- A main-frame load error shows a native error view with Retry and Settings.
+
+**Back** (predictive back; the current target no longer delivers `OnBackPressed`)
+- An `IOnBackInvokedCallback` calls `webView.GoBack()`. It is registered on `OnBackInvokedDispatcher` (`PriorityDefault`) only while `webView.CanGoBack()` is true.
+- The registration is updated in `WebViewClient.DoUpdateVisitedHistory`, which also fires for the SPA's `pushState` (closing the dialog is a history step).
+- When nothing is registered, the system handles Back itself and shows the back-to-home animation.
+
+**Cookies:** `CookieManager` accepts cookies, and `Flush()` is called in `OnPause` and after the SPA reports a login.
+
+**Intents and lifecycle**
+- Widget intents carry a `noteId` or `groupId` extra.
+  - If the page is loaded, forward it over the bridge as `openNote`/`openGroup`.
+  - Otherwise load `/?note=<id>` or `/groups/<id>`.
+  - If the note isn't local yet, the SPA syncs first, then opens it or shows an alert.
+- `OnResume` sends `syncNow` over the bridge.
+
+**Debug builds:** `WebView.SetWebContentsDebuggingEnabled(true)` and console messages forwarded to logcat.
+
+**Server URL**
+- Read from `AppSettings` (private SharedPreferences), defaulting to the `NotesServerUrl` assembly metadata.
+- `SettingsActivity` is a native form: URL plus Save, validated with `GET /api/Info`.
+- Changing the URL clears the device token and the widget cache, then reloads.
+
+### 4.3 JS bridge
+**Native side**
+- `WebViewCompat.AddWebMessageListener(webView, "NotesNative", { serverOrigin }, listener)`.
+- It is gated on `WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener)` and registered before `LoadUrl`.
+- Re-register it when the server URL changes.
+- Keep the `JavaScriptReplyProxy` from the latest `hello` (each page load gets a new one).
+- Do file I/O off the UI thread.
+
+**Messages** (JSON)
+- JS → native:
+  - `hello`
+  - `snapshot {data: WidgetResponse shape, pending}`
+  - `setDeviceToken {sessionId, token}` / `clearDeviceToken`
+  - `theme {dark}`
+  - `locale {locale}`
+  - `setWidgetRefresh {minutes}`
+  - `loggedIn`
+  - `openNativeSettings`
+- Native → JS:
+  - `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes}`
+  - `openNote {id}` / `openGroup {id}`
+  - `deviceTokenInvalid`
+  - `syncNow`
+
+**SPA side** (`services/native.ts`)
+- Detects `window.NotesNative`.
+- Sends a snapshot 1 s after each change (debounced), built from local data in the same shape as `WidgetResponse`, plus `pending` = unsynced count > 0.
+- If `hasDeviceToken` is false or the token is invalid, calls `POST /api/Account/DeviceSession` and sends the result.
+- Sends `theme` and `locale` whenever they change.
+
+### 4.4 Widgets
+**Providers**
+- Three providers: `AllNotesWidget`, `GroupWidget` and `SingleNoteWidget`, sharing `NotesWidgetProviderBase`.
+- Each provider declares:
+  - `[BroadcastReceiver(Name = "link.pegoth.notes.widget.X", Exported = true, Label = "@string/…")]`;
+  - an `ActionAppwidgetUpdate` filter;
+  - `MetaData` that points to its `@xml/widget_*_info`.
+
+**Provider XML attributes**
+- `minWidth="180dp"`, `minHeight="110dp"`, `minResizeWidth="110dp"`, `minResizeHeight="80dp"`.
+- `targetCellWidth="3"`, `targetCellHeight="3"`.
+- `resizeMode="horizontal|vertical"`, `updatePeriodMillis="0"`, `widgetCategory="home_screen"`.
+- `initialLayout`, `previewLayout` and `description`.
+- Group and Single also set `configure="link.pegoth.notes.widget.…ConfigureActivity"` and `widgetFeatures="reconfigurable"`.
+
+**Layout**
+- A header with the title and a refresh `ImageButton`; tapping the header opens the list, group or note.
+- A `ListView` filled through `SetRemoteAdapter(id, RemoteCollectionItems)`, so it scrolls.
+  - Use a fixed view type count and `SetHasStableIds(true)`.
+- An empty-state `TextView`.
+
+**Content caps**
+- All and Group show note cards (title plus up to 15 lines or 600 characters), at most 100 notes, then a "more in app" footer.
+- Single shows one row per text line or checklist entry, at most 500.
+
+**Rendering**
+- Checklists: "☐ " or "☑ " per entry, `LeadingMarginSpan.Standard(depth × 16dp)`, and `StrikethroughSpan` plus a muted colour for checked entries.
+- Collapse state follows the note's synced `collapsed` flags.
+  - The descendants of a collapsed entry are not shown.
+  - The collapsed entry gets a "▸ " marker and its hidden-entry count, for example "☐ ▸ Groceries (5)".
+  - The widget cannot change the state; tapping any row opens the note.
+- Colours follow the app theme sent over the bridge. Until the app reports one, use the system day/night colours via `SetColorInt`.
+- Text uses `CreateConfigurationContext(appLocale)`; launchers resolve `@string` in the system locale.
+
+**States:** signed out (token missing or invalid → "Open app to sign in"), loading, empty, target deleted (→ reconfigure), normal.
+
+**Clicks**
+- The list template `PendingIntent` is `Mutable | UpdateCurrent` with an explicit component. Each row sets a fill-in intent with `noteId`.
+- All other `PendingIntent`s are `Immutable`, with request codes unique per widget id.
+
+**Configure activities**
+- Native lists of groups or notes, read from the cache.
+- They save the choice per widget id, render the first update themselves, and return `RESULT_OK` with the widget id.
+
+**Lifecycle:** `OnUpdate` only renders from the cache and makes sure the job is scheduled; it never touches the network.
+
+### 4.5 Background refresh
+**Cache:** `FilesDir/widget-cache.json` holds `{source: App|Server, pending, revision, data}`. Writes go to a temp file followed by `File.Move(overwrite: true)`, under a process-wide `SemaphoreSlim`.
+
+**Job** (platform `JobScheduler`. WorkManager uses `JobScheduler` underneath on these API levels, so battery behaviour is the same, and it avoids the Kotlin and Room binding stack.)
+- `[Service(Name = "link.pegoth.notes.work.WidgetRefreshJob", Permission = "android.permission.BIND_JOB_SERVICE", Exported = false)] sealed class WidgetRefreshJob : JobService`.
+- `OnStartJob` starts the work on a background `Task` with a `CancellationTokenSource`, returns `true`, and calls `JobFinished(params, wantsReschedule)` when done. `wantsReschedule` is true only for network errors and 5xx.
+- `OnStopJob` cancels the token and returns `true`.
+- Logic:
+  - No token → do nothing.
+  - Otherwise `GET /api/Widget` with `Authorization: Device <token>` and `If-None-Match`:
+    | Response | Action |
+    |---|---|
+    | 304 | Nothing |
+    | 200 | Replace the cache and re-render, unless `source == App && pending` |
+    | 401 | Mark the token invalid and render the signed-out state |
+
+**Scheduling**
+- `WidgetScheduler` builds job 1 as `JobInfo.Builder(1, component).SetPeriodic(interval, interval / 3).SetRequiredNetworkType(NetworkType.Any).SetPersisted(true)` and schedules it. Scheduling is skipped when an identical job is already pending, because re-scheduling resets the period.
+- The interval comes from the setting: 15 min to 6 h, or off. The default is 30 min.
+- The job is scheduled only while at least one widget exists, and cancelled when the last one is removed. Count widgets across all three providers.
+- The header refresh button schedules one-shot job 2, with the network constraint and no periodic setting.
+
+**In-app changes:** a `snapshot` from the SPA writes the cache (`source: App`) and immediately re-renders every widget.
+
+### 4.6 Toolchain and debugging (P9; ask before installing)
+```powershell
+dotnet workload install android     # elevated if dotnet lives in Program Files
+dotnet build Notes.Droid/Notes.Droid.csproj -t:InstallAndroidDependencies -f net11.0-android `
+  -p:AndroidSdkDirectory=E:\Programs\Android\sdk -p:JavaSdkDirectory=E:\Programs\Android\jdk -p:AcceptAndroidSDKLicenses=True
+# User environment variables: ANDROID_HOME=E:\Programs\Android\sdk, JAVA_HOME=E:\Programs\Android\jdk
+```
+**Setup notes**
+- Keep only one adb on PATH, because two versions keep restarting each other's server.
+- Use a physical phone with USB or Wi-Fi debugging, or an emulator (`sdkmanager "emulator" "system-images;android-<latest ≥35>;google_apis;x86_64"`; needs the Windows Hypervisor Platform).
+
+**Running and debugging**
+- Dev loop: `adb reverse tcp:9853 tcp:9853` (and `tcp:9851` for the prod-like build), then `dotnet build Notes.Droid/Notes.Droid.csproj -t:Run -f net11.0-android`.
+- In Debug the WebView loads the Vite dev server, so HMR works inside the app.
+- WebView JavaScript: `chrome://inspect` (or `edge://inspect`).
+- Native breakpoints: Rider or Visual Studio. VS Code with the .NET MAUI extension is unverified for non-MAUI projects; try it in P9.
+- Logs: `adb logcat -s Notes:V WebConsole:V`.
+
+---
+
+## 5. Docker, CI/CD, VS Code
+
+**Dockerfile** (multi-stage)
+- **base:** `mcr.microsoft.com/dotnet/aspnet:11.0`, `USER $APP_UID`, `EXPOSE 8080 8081`.
+- **build:** `sdk:11.0` with `ARG NUGET_USER` and `ARG NUGET_PASS`.
+  - Copy the API and Persistence csproj files.
+  - `dotnet nuget add source -u $NUGET_USER -p $NUGET_PASS --store-password-in-clear-text https://nuget.pkg.github.com/Pegoth/index.json`.
+  - Restore, copy everything, then build `Notes.API`.
+- **client-build:** `oven/bun:1`. Copy `package.json` and `bun.lock`, run `bun install --frozen-lockfile`, copy the client, then `bun build-only`.
+- **publish:** `dotnet publish /p:UseAppHost=false`.
+- **final:** copy the publish output, copy the client `dist` into `./wwwroot`, and `ENTRYPOINT ["dotnet", "Notes.API.dll"]`.
+- **At runtime:** `Database=/data/notes.db`, a volume at `/data`, `DEFAULT_USER`/`DEFAULT_PASS`, and `ForwardedHeaders__*` when running behind a proxy.
+
+**Deployment: Unraid + SWAG at `https://notes.pegoth.link`**
+- **Container on Unraid:**
+  - Image `ghcr.io/pegoth/<repo>:latest`, container name `notes`.
+  - Attach it to the same user-defined Docker network as SWAG (the SWAG convention, e.g. `proxynet`). It doesn't need a published host port.
+  - Volume `/mnt/user/appdata/notes` → `/data`.
+  - Environment:
+    - `Database=/data/notes.db`;
+    - `DEFAULT_USER` / `DEFAULT_PASS`, for the first start only;
+    - `ForwardedHeaders__KnownIPNetworks__0=<that network's subnet>`, found with `docker network inspect proxynet`.
+  - The app listens on plain http 8080 inside the network; TLS ends at SWAG.
+- **SWAG** is configured manually on the server by the user; the repo contains no proxy config. What the app expects from it:
+  - It proxies `notes.*` to `http://notes:8080`.
+  - SWAG's standard `proxy.conf` already sends `X-Forwarded-For`, `X-Forwarded-Proto` and `Host`. That is why `UseForwardedHeaders` with `KnownIPNetworks` is needed: without it, the per-IP limits and the session IPs would all see SWAG's address.
+  - Do **not** enable SWAG's Authelia or Authentik includes on this site. The app has its own auth, and an SSO redirect would break the API, the PWA and the widget.
+  - `notes` must be covered by SWAG's certificate (`SUBDOMAINS` or a wildcard), and DNS for `notes.pegoth.link` must point at SWAG.
+  - Check with `curl -I https://notes.pegoth.link/` that no security header is sent twice (SWAG's `ssl.conf` can add some of its own).
+- **Updates:** pull the new image and recreate the container, for example from the Unraid Docker tab. The SQLite file in `/data` survives; migrations run at startup.
+
+**`.github/workflows/build_deploy.yml`** (push to `master`)
+1. **`test` job:**
+   - `actions/setup-dotnet` (`dotnet-version: 11`, private-feed `source-url`, `NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`), then `dotnet test`.
+   - `oven-sh/setup-bun`, then `bun install --frozen-lockfile`, `bun run lint`, `bun run type-check` and `bun run test`.
+2. **`build-and-push-image` job**, after `test`:
+   - `actions/checkout@v7`, `docker/login-action@v4` (ghcr.io), `docker/metadata-action@v6`, `docker/build-push-action@v7`.
+   - Build args `NUGET_USER=${{ github.actor }}` and `NUGET_PASS=${{ secrets.GITHUB_TOKEN }}`.
+   - Permissions: contents read, packages write.
+
+The new repo must be granted access to the private `LogWrapper` package ("Manage Actions access").
+
+**`.github/workflows/android.yml`** (`android-v*` tags or manual dispatch)
+- Runs on `ubuntu-latest`: setup-dotnet 11, `dotnet workload install android`, setup-java (Microsoft 21).
+- Decode the keystore from the secret `ANDROID_KEYSTORE_BASE64`.
+- `dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android` with:
+  - `-p:AndroidKeyStore=true` and the signing properties (`env:` passwords from `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS`);
+  - `-p:ApplicationVersion=${{ github.run_number }}`;
+  - the server URL comes from the csproj default (`https://notes.pegoth.link`); an optional `NOTES_SERVER_URL` repo variable overrides it with `-p:NotesServerUrl=…`.
+- Attach the APK to a GitHub Release.
+- **The keystore must be backed up:** losing it means reinstalling, which removes placed widgets.
+
+**Root `.vscode/`**
+- `launch.json`:
+  - "Aspire AppHost": `type: aspire`, `preLaunchTask: build`, program `Notes.Aspire/Notes.Aspire.csproj`, `launchProfile: https`, `dashboardBrowser: debugFirefox`.
+  - "Client (Firefox)": url `http://localhost:9853`, `webRoot` = `Notes.Client`, `port: 6001`, `preLaunchTask: wait-for-client`.
+  - A compound "Aspire + Firefox" with `stopAll`.
+- `tasks.json`:
+  - `build`: `dotnet build Notes.slnx` with `$msCompile`.
+  - `wait-for-client`: PowerShell polls `http://localhost:9853` for up to 3 minutes.
+  - `android: reverse`, `android: run` and `android: logcat`.
+- `extensions.json`: `microsoft-aspire.aspire-vscode`, `ms-dotnettools.csharp`, `firefox-devtools.vscode-firefox-debug`.
+
+---
+
+## 6. Phases
+**Git workflow during the plan**
+- P1 runs `git init` on `master` and then creates the `dev` branch. All plan work is committed to `dev`.
+- P1 deletes `pre-plan.md` before its commit. `docs/plan.md` replaces it, so `pre-plan.md` never enters the repo.
+- Pushing to `dev` doesn't trigger the deploy workflow, which runs only on `master`. Merging to `master` is up to the user.
+- P1 also needs the GitHub remote. If the repo doesn't exist yet, ask the user to create it (or for permission to create it with `gh`) before the first push.
+
+**Every phase ends with, in this order:**
+1. The formatting pass (§1.4). This is the only one in the phase.
+2. All builds, lint, type-check and tests passing.
+3. An update to CLAUDE.md's **Implementation status**.
+4. An **automatic commit** on `dev`, using the user's git-commit format (the `git-commit` skill), followed by `git push origin dev`. No confirmation is needed for this commit and push.
+5. Ask the user whether to continue with the next phase. Don't start it without a yes.
+
+| # | Phase | Key deliverables | Verify / done |
+|---|---|---|---|
+| P1 | Foundation | `git init` (branch `master`, then `dev`); delete `pre-plan.md`; repo files from §1.1; `docs/plan.md`; CLAUDE.md skeleton; Persistence (all tables from §2.4, converters, design-time factory, `Initial` migration); API `Program.cs` (§2.2, auth still stubbed); `InfoController`; Aspire AppHost; client scaffold with shell (App, Menu, drawer, DarkModeToggle, language select, AlertHolder, PageTitle, Tooltip, ConfirmDialog, i18n en/hu); Dockerfile; workflows; `.vscode` | `dotnet build Notes.slnx`; `aspire run` (or F5); `curl -k https://localhost:9852/api/Info`; `bun run lint`, `bun run build`; Playwright snapshots at 1280 and 390 px in both themes and languages; `dev.db` migrated |
+| P2 | Server auth | `Authentication/` (handler, policies, result handler, `FreshSessionRequirement`), `SessionService`, `LoginThrottleService`, `ClientHeaderMiddleware`, rate limiter, Auth, Account and Admin controllers, seeding, expired-session purge, `Notes.API.Tests` | `dotnet test`: cookie flags, missing header → 400, 6th bad login → 429, immediate revoke, 403 reauth code, device-session cascade, last-admin guard |
+| P3 | Client auth UI | `api.ts` (header, error codes, 401/403/426 rules), NSwag generation, `sessionStore`, login page, UserMenu, ReauthDialog, Settings (Account, Sessions, About), admin page | lint, type-check, build; Playwright: login, wrong password, password change revokes others, session revoke, admin flows with the re-prompt (`ReauthenticationMinutes=1`) |
+| P4 | Server sync | `SyncService`/`SyncController` (§2.7), Items converter, `WidgetController`, tombstone purge, tests | `dotnet test`: create/update, stale push → Conflict, another user's id → Rejected, group cascade, purge → full, `since > SyncRevision` → full, 20 parallel pushes → distinct increasing revisions, widget 200/304/200, cookie session refused on `/api/Widget`; regenerate `api.ts` |
+| P5 | Client data layer | `db/`, `sync/` (engine, merge, textMerge, checklistMerge, keys), `stores/notes`, `stores/sync`, `SyncStatus` | `bun run test`: merge truth tables, tie-repair convergence, lost-response echo, edit during an in-flight push, full resync keeps dirty rows, Rejected not retried; two browser profiles sync through the real API |
+| P6 | Notes UI | `index.vue`, `groups/[id].vue`, `NotesGrid`, `NoteCard`, `NoteEditorDialog` (text notes, autosave, group select, delete, type conversion), groups drawer and Settings groups section | Playwright at desktop and 390×844: new note at the top, drag reorder persists after reload and in a second profile, group filter, deleting a group keeps its notes, Back closes the dialog, empty new note discarded, conflicting edit from a PowerShell session → merge or conflict copy |
+| P7 | Checklist editor | `checklistTree.ts`, `ChecklistEditor`, `ChecklistRow`, `useTreeDrag`, keyboard rules, synced `collapsed` flag, interactive `ChecklistPreview` on cards (tick and collapse) | vitest for tree operations and `collapsed` merging; Playwright key flows (Enter, Shift/Ctrl/Alt+Enter, Backspace), drag to a child and to the root, cascade check in the editor **and on a card** (without opening the dialog), collapse on a card shows up in a second profile, touch emulation |
+| P8 | PWA and offline | VitePWA config, manifest and icons, `ReloadPrompt`, `storage.persist`, 426 handling, `publish:local` | Serve from :9851, go offline in Playwright (`setOffline`) and reload: the shell and data render and edits work; back online they push; a new build shows the reload prompt; Cache Storage holds no `/api` responses |
+| P9 | Android shell | Toolchain (§4.6, confirm first); `Notes.Droid` project, `MainActivity`, `SettingsActivity`, `AppSettings`, bridge, insets, back handling, error view, icons; SPA `native.ts` and the Settings "Android app" section | `-t:Run` on a device or emulator; login survives `adb shell am force-stop`; with the URL on :9851, an airplane-mode cold start works offline and syncs on reconnect; the keyboard doesn't cover the editor; Back closes the dialog and then exits; `chrome://inspect` works |
+| P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |
+
+## 7. Progress tracking (required by the pre-plan)
+**CLAUDE.md** sections:
+- **Commands**, **Configuration** and **Architecture**, grown each phase.
+- **Reference project:**
+  - `e:\Sources\VS\CS\Watched\` is the project the conventions come from. Use it for guidance when a detail isn't settled: config file shapes, component markup, workflow steps, debug setup.
+  - `docs/plan.md` and this file take precedence where they differ.
+  - It is read-only.
+- **Implementation status:**
+  - the phase checklist with completion dates;
+  - "Next step" (the exact next action);
+  - "Decisions and gotchas" (anything learned that the plan didn't say);
+  - "Workflow while implementing the plan":
+    - format only at the end of a phase;
+    - commit and push to `dev` automatically at the end of a phase;
+    - ask before starting the next phase;
+    - once P10 is done, switch to formatting after every task (§1.4);
+  - a pointer to `docs/plan.md`.
+
+**`docs/plan.md`** is updated whenever a decision changes.
+
+**One project memory** (`notes-progress`) points to these two files and to the reference project. Repo facts are not duplicated into memory.
+
+## 8. Verification
+**Automated**
+- `dotnet test`: auth, sync and widget scenarios from P2/P4.
+- `bun run test`: merge, keys, tree and engine, with fake-indexeddb and a fake API.
+- `bun run lint` and `bun run type-check`.
+- CI runs all of the above.
+
+**Web (Playwright MCP)** against `http://localhost:9853` (dev) or `:9851` (prod-like):
+- `browser_snapshot` for structure; `browser_resize` 390×844 for mobile.
+- `browser_drag` for reordering; `browser_press_key` for Enter and its modifiers and Backspace.
+- `browser_evaluate` to inspect Dexie record counts and the cursor.
+- `browser_network_requests` to check the `X-Notes-Client` header and that `/api` responses aren't cached.
+- `browser_console_messages` must show zero errors.
+- `browser_run_code_unsafe` for `context.setOffline(true/false)`.
+- A second "device" is a PowerShell `Invoke-RestMethod` session with its own cookie, pushing conflicting edits.
+
+**Android (manual + adb)**
+- Login persists after a force-stop.
+- An offline cold start allows editing, and the edits sync on reconnect.
+- Add all three widgets; resize and scroll them. Tapping opens the right note. Group and Single can be reconfigured.
+- An edit in the app updates the widgets immediately.
+- An edit on the web appears after the refresh button, or after forcing the job with `adb shell cmd jobscheduler run -f link.pegoth.notes 1`.
+- Entries collapsed on the web are shown collapsed, with the "▸ (N)" marker, on the widget.
+- Revoking the device session in Settings shows the widget sign-in state; reopening the app mints a new token.
+- Logout clears the widgets.
+- Theme and locale changes re-render the widgets.
+- Widgets survive a reboot.
+- `adb shell dumpsys jobscheduler` shows the periodic job only while widgets exist.
+
+**Deployment**
+- Locally: `docker build` with the NuGet build args, then run with a `/data` volume.
+- Then on Unraid behind SWAG, at `https://notes.pegoth.link`, check that:
+  - the SPA, `sw.js` (no-cache) and `/api/Info` are served;
+  - the cookie is `__Host-notes_session` with `Secure`;
+  - the Sessions list in Settings shows the real client IP, not SWAG's;
+  - no header is duplicated;
+  - a login survives a container restart.
+
+## 9. Risks to verify early / open items
+**Risks** (verify each at the start of its phase; record the outcome in CLAUDE.md)
+- Aspire 17 `AddDotnetProject` with both an http and an https endpoint (P1).
+- `vite-plugin-pwa` 2 with Vite 8's Rolldown build (P8).
+- `vue-draggable-plus` inside a CSS grid with touch (P6).
+- `Xamarin.AndroidX.WebKit` 1.18 `AddWebMessageListener`, and `RemoteCollectionItems` from C# (P9/P10).
+- `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9).
+- Periodic job frequency when the app is in a rarely-used standby bucket (P10). Measure it with `dumpsys jobscheduler`; the in-app snapshot still updates the widgets immediately.
+- VS Code debugging of non-MAUI Android projects (P9).
+
+**Open items for the user**
+- Creating and backing up the release keystore (P10).
+- The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy).
+- Creating the GitHub repo and granting it access to the `LogWrapper` package (P1).

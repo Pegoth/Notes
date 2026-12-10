@@ -1,0 +1,69 @@
+name: Create and publish a Docker image
+on:
+  push:
+    branches: ['master']
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 11
+          source-url: https://nuget.pkg.github.com/Pegoth/index.json
+        env:
+          NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test server
+        run: dotnet test Notes.slnx
+      - name: Setup bun
+        uses: oven-sh/setup-bun@v2
+      - name: Install client packages
+        working-directory: Notes.Client
+        run: bun install --frozen-lockfile
+      - name: Lint client
+        working-directory: Notes.Client
+        run: bun run lint
+      - name: Type-check client
+        working-directory: Notes.Client
+        run: bun run type-check
+      - name: Test client
+        working-directory: Notes.Client
+        run: bun run test
+  build-and-push-image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            NUGET_USER=${{ github.actor }}
+            NUGET_PASS=${{ secrets.GITHUB_TOKEN }}

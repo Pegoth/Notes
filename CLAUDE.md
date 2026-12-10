@@ -1,0 +1,118 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Notes is a self-hosted, multi-user notes service:
+- plain-text and nested-checklist notes, optional groups and manual ordering;
+- a .NET 11 ASP.NET Core API (`Notes.API`) backed by SQLite (`Notes.Persistence`, EF Core);
+- a local-first Vue 3 + Vuetify PWA (`Notes.Client`), served by the API in production;
+- an Android app (`Notes.Droid`, from P9): a WebView shell around the PWA, plus native home-screen widgets.
+
+`Notes.Aspire` is a dev-only AppHost; production is built from the `Dockerfile`, not Aspire. `docs/plan.md` is the spec of record.
+
+## Reference project
+
+`e:\Sources\VS\CS\Watched\` is the project these conventions come from.
+- Use it for guidance when a detail isn't settled: config file shapes, component markup, workflow steps, debug setup.
+- `docs/plan.md` and this file take precedence where they differ.
+- It is read-only: never change it.
+
+## Implementation status
+
+The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
+
+| Phase | Status |
+|---|---|
+| P1 Foundation | Done 2026-12-10 |
+| P2 Server auth | Not started |
+| P3 Client auth UI | Not started |
+| P4 Server sync | Not started |
+| P5 Client data layer | Not started |
+| P6 Notes UI | Not started |
+| P7 Checklist editor | Not started |
+| P8 PWA and offline | Not started |
+| P9 Android shell | Not started |
+| P10 Widgets and Android CI | Not started |
+
+**Next step:** P2 (server auth). Start by creating `Notes.API.Tests` (xUnit v3, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, `Microsoft.AspNetCore.Mvc.Testing`) and adding it to `Notes.slnx`, then build `Authentication/` as in plan §2.5.
+
+**Workflow while implementing the plan** (requested by the user):
+- Run the formatting pass only once, at the end of each phase, not after individual changes.
+- At the end of a phase, commit to `dev` automatically (using the `git-commit` skill's format), then `git push origin dev`. Don't merge to `master`; that is up to the user.
+- Then ask the user whether to start the next phase. Don't start it without a yes.
+- Once P10 is done, switch to running the formatting pass at the end of every task (see Commands).
+
+**Decisions and gotchas** (things learned that the plan doesn't say)
+- Aspire 17 accepts both `WithHttpsEndpoint(9852)` and `WithHttpEndpoint(9851)` on the server without clashing with its launch profile (verified in P1).
+- The Aspire CLI is `~/.dotnet/tools/aspire.cmd`. Git Bash can't run it, so run `aspire run` from PowerShell.
+- `dotnet-ef` 11.0.1 named the migration class `_<timestamp>_Initial`. It was renamed to `Initial` in both migration files; EF uses the `[Migration]` attribute id, not the class name. Check this on every new migration.
+- The persistence models live directly in `Models/`. A `Models/Notes` namespace would clash with the root `Notes` namespace.
+- `v-list-group` lost its persisted open state on mount: the list emits an empty `opened` value before the group registers. The drawer's Groups section is therefore a hand-made header item plus `v-expand-transition`.
+- On a fresh clone, `bun run build` can fail type-check once if the generated `.d.ts` files are missing, because type-check runs in parallel with the build that generates them. The generated files (`auto-imports.d.ts`, `components.d.ts`, `typed-router.d.ts`, `.eslintrc-auto-import.json`) are committed, so CI doesn't hit this.
+- The Playwright MCP server can write only inside the repo. Its output goes to `.playwright-mcp/`, which is git-ignored.
+- The Docker image runs as `$APP_UID` (1654), so the `/data` volume on Unraid must be writable by that user. Either `chown 1654` the appdata folder, or run the container as `--user 99:100` with the folder owned by `nobody:users`.
+- `gh` isn't installed on this machine; the remote is `https://github.com/Pegoth/Notes.git`.
+
+## Commands
+
+**.NET (repo root)**
+- Build everything: `dotnet build Notes.slnx`
+- Run the API alone: `dotnet run --project Notes.API --launch-profile https` (https://localhost:9852, http://localhost:9851)
+- Add an EF migration from `Notes.Persistence`, because the design-time factory in `NotesDbContext.cs` uses `../dev.db`: `dotnet ef migrations add <Name>`. Without a global `dotnet-ef`, use `dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add <Name>`, keeping the version in line with the EF Core packages.
+- Migrations are applied automatically on API startup (`MigrateAsync` in `Program.cs`).
+
+**Client (`Notes.Client`, always use bun)**
+- `bun install`, `bun dev` (Vite on port 9853, proxies `/api` to https://localhost:9852)
+- `bun run build` (vue-tsc type-check + Vite build), `bun run type-check`, `bun run lint`, `bun run lint:fix`, `bun run test` (vitest)
+- `bun run publish:local` builds the client into `Notes.API/wwwroot`, for testing the production-like setup on http://localhost:9851.
+- Regenerate API types: `bun run restore:dotnet-tools` once, then `bun run generate:api`. The API must be running on https://localhost:9852, because NSwag reads `/openapi/v1.json`.
+
+**Formatting pass**
+1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`
+2. From P9: `jb cleanupcode Notes.Droid/Notes.Droid.csproj --profile='Built-in: Full Cleanup'`
+3. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
+4. `bun run lint:fix` in `Notes.Client`
+5. Build, type-check and test again.
+
+Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`); re-read it if it changed. `Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out of it, and it isn't in `Notes.slnx`, so `jb` doesn't touch it either.
+
+**Whole stack**
+- VS Code F5 "Aspire + Firefox" (`.vscode/launch.json`) needs the Aspire VS Code extension, the Aspire CLI and the Debugger for Firefox extension. The dashboard's Firefox uses debugger port 6000 and the client's uses 6001.
+- Without VS Code: `aspire run` from the repo root (PowerShell).
+
+## Configuration
+
+- `Database` is the SQLite file path and must end in `.db`. In Development it is `../dev.db`, the repo-root `dev.db`; in Docker it is `/data/notes.db`.
+- `DEFAULT_USER` / `DEFAULT_PASS` seed an admin when the `Users` table is empty (from P2). Development uses `admin` / `admin`.
+- `Auth` holds the cookie name, session lifetimes, the reauthentication window, the session cache and login lockout settings (plan §2.3). Development uses the cookie name `notes_session` and a 1-minute reauthentication window.
+- `ForwardedHeaders:KnownProxies` / `KnownIPNetworks` list the trusted reverse proxies. In production this is the Docker network shared with SWAG.
+- `Maintenance` has `IntervalInMinutes`, `KeepDeletedForDays` and `Disable`. It is disabled in Development.
+- `OpenTelemetry:Endpoint` and `OpenTelemetry:Protocol` set the OTLP target. Without them the exporter uses the standard `OTEL_*` variables, which Aspire injects locally.
+- Logging uses `LogWrapper`, configured by `LogSettings`. It comes from the private GitHub NuGet feed `nuget.pkg.github.com/Pegoth`, which is why the Docker build needs `NUGET_USER` and `NUGET_PASS`. The GitHub repo must be granted access to the package ("Manage Actions access").
+
+## Architecture
+
+**Server**
+- Controllers return `Task<IActionResult>`, declare every response with `[ProducesResponseType<T>]`, and end with `CancellationToken cancellationToken = default`. Every error body is `ErrorResponse { code, message? }`.
+- Enums are serialized as strings: `JsonStringEnumConverter` is registered in both `AddJsonOptions` and `ConfigureHttpJsonOptions`, and the OpenAPI generator reads the latter. The OpenAPI schema transformer sets `additionalProperties: false` and maps integer and floating-point types to `integer` and `number`. It leaves enums alone.
+- `ClientProtocol` (`Utils/`) holds the `X-Notes-Client` protocol versions reported by `GET /api/Info`.
+- Hosting:
+  - The API serves the built SPA from `wwwroot`. `/assets/*` is cached for a year and marked immutable; everything else is `no-cache`.
+  - Any extensionless path outside `/api`, `/scalar` and `/openapi` falls back to `index.html`.
+  - OpenAPI and Scalar are mapped only in Development.
+  - HTTPS redirection is off in Development, so the Android app can use plain http.
+
+**EF Core rules that bite** (`NotesDbContext`, `Program.cs`, `Configurations/`)
+- Queries are **NoTracking by default**. Use `.AsTracking()` for entities you modify, or `ExecuteUpdateAsync`/`ExecuteDeleteAsync`.
+- `MultipleCollectionIncludeWarning` throws, and split queries are on globally.
+- Every `DateTime` is stored as a fixed-width UTC ISO string: a convention in `ConfigureConventions` applies `DateTimeStringConverter`. Always store UTC.
+- `NoteDbo.Items` (the checklist tree) is a JSON column (`ChecklistItemsConverter` with a JSON-based comparer).
+- `StateStorage` is a key/value table; use `GetStateValue`/`SetStateValue`. `SetStateValue` does not save.
+
+**Client**
+- Routing is file-based (`src/pages`), with typed routes in `typed-router.d.ts`. Components and APIs are auto-imported; the `.d.ts` files are generated but committed.
+- The app is always hosted at the root of its domain (`createWebHistory("/")`), because of the service-worker scope and the cookie path.
+- UI text must exist in both **`en` and `hu`**. `src/plugins/i18n.ts` holds only generic words, `errors.<code>` and page titles keyed by route path. Component strings go in the component's own `<i18n>` blocks.
+- Destructive actions go through `ConfirmDialog`, which skips the dialog when Ctrl, Shift, Alt or Meta is held.
+
+**Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

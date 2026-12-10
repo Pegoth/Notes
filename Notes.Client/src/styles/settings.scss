@@ -1,0 +1,10 @@
+@use 'vuetify/settings' with ($border-radius-root: 0,
+    $rounded: (0: 0,
+        'sm': 0,
+        null: 0,
+        'lg': 0,
+        'xl': 0,
+        'pill': 9999px,
+        'circle': 50%,
+        'shaped': 0),
+);

@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Aspire AppHost",
+      "type": "aspire",
+      "request": "launch",
+      "preLaunchTask": "build",
+      "program": "${workspaceFolder}/Notes.Aspire/Notes.Aspire.csproj",
+      "launchProfile": "https",
+      "dashboardBrowser": "debugFirefox"
+    },
+    {
+      "name": "Client (Firefox)",
+      "type": "firefox",
+      "request": "launch",
+      "preLaunchTask": "wait-for-client",
+      "url": "http://localhost:9853",
+      "webRoot": "${workspaceFolder}/Notes.Client",
+      // The dashboard's Firefox uses the default debugger port (6000), so the two launched at once must not share it
+      "port": 6001
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Aspire + Firefox",
+      "configurations": ["Aspire AppHost", "Client (Firefox)"],
+      "stopAll": true
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+/// <reference types="vitest/config" />
+import { fileURLToPath, URL } from "node:url"
+import VueI18nPlugin from "@intlify/unplugin-vue-i18n/vite"
+import Vue from "@vitejs/plugin-vue"
+import AutoImport from "unplugin-auto-import/vite"
+import Fonts from "unplugin-fonts/vite"
+import Components from "unplugin-vue-components/vite"
+import { defineConfig } from "vite"
+import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify"
+import { VueRouterAutoImports } from "vue-router/unplugin"
+import VueRouter from "vue-router/vite"
+
+// https://vitejs.dev/config/
+export default defineConfig({
+  plugins: [
+    VueRouter({ dts: "src/typed-router.d.ts", caseSensitive: false }),
+    Vue({
+      template: { transformAssetUrls }
+    }),
+    // https://github.com/vuetifyjs/vuetify-loader/tree/master/packages/vite-plugin#readme
+    Vuetify({
+      autoImport: true,
+      styles: {
+        configFile: "src/styles/settings.scss"
+      }
+    }),
+    Fonts({
+      fontsource: {
+        families: [
+          {
+            name: "Roboto",
+            weights: [400, 500, 700],
+            styles: ["normal"]
+          }
+        ]
+      }
+    }),
+    AutoImport({
+      imports: [
+        "vue",
+        "vue-i18n",
+        VueRouterAutoImports,
+        {
+          pinia: ["defineStore", "storeToRefs"]
+        }
+      ],
+      dts: "src/auto-imports.d.ts",
+      eslintrc: {
+        enabled: true
+      },
+      vueTemplate: true
+    }),
+    Components({
+      dts: "src/components.d.ts"
+    }),
+    VueI18nPlugin()
+  ],
+  define: { "process.env": {} },
+  resolve: {
+    alias: {
+      "@": fileURLToPath(new URL("src", import.meta.url))
+    },
+    extensions: [
+      ".js",
+      ".json",
+      ".jsx",
+      ".mjs",
+      ".ts",
+      ".tsx",
+      ".vue"
+    ]
+  },
+  server: {
+    host: "0.0.0.0",
+    port: 9853,
+    strictPort: true,
+    proxy: {
+      "/api": {
+        target: "https://localhost:9852",
+        changeOrigin: true,
+        secure: false,
+        ws: true
+      }
+    }
+  },
+  test: {
+    environment: "node",
+    include: ["src/**/*.test.ts"]
+  }
+})

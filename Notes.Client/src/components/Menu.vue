@@ -1,0 +1,104 @@
+<template>
+  <v-app-bar color="primary" elevation="0">
+    <template v-if="hasDrawer" #prepend>
+      <v-app-bar-nav-icon density="default" @click="appStore.isDrawerOpen = !appStore.isDrawerOpen" />
+    </template>
+
+    <template #append>
+      <v-select
+        v-model="appStore.locale"
+        density="default"
+        item-title="text"
+        item-value="value"
+        :items="languages"
+        prepend-inner-icon="mdi-earth"
+        variant="underlined"
+      />
+
+      <DarkModeToggle />
+    </template>
+  </v-app-bar>
+
+  <v-navigation-drawer v-if="hasDrawer" v-model="appStore.isDrawerOpen" elevation="0">
+    <v-list class="d-flex flex-column h-100" nav>
+      <v-list-item link prepend-icon="mdi-note-multiple-outline" :title="t('pages./')" to="/" />
+
+      <!-- A hand-made group: v-list-group loses its persisted open state on mount -->
+      <v-list-item
+        :append-icon="appStore.groupsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+        prepend-icon="mdi-folder-multiple-outline"
+        :title="t('pages./groups')"
+        @click="appStore.groupsOpen = !appStore.groupsOpen"
+      />
+
+      <v-expand-transition>
+        <div v-show="appStore.groupsOpen" class="groups">
+          <v-list-item
+            v-for="group in groups"
+            :key="group.id"
+            link
+            prepend-icon="mdi-folder-outline"
+            :title="group.name"
+            :to="`/groups/${group.id}`"
+          />
+
+          <v-list-item v-if="groups.length === 0" disabled :title="t('noGroups')" />
+        </div>
+      </v-expand-transition>
+
+      <v-spacer />
+      <v-divider />
+      <v-list-item link prepend-icon="mdi-cog-outline" :title="t('pages./settings')" to="/settings" />
+    </v-list>
+  </v-navigation-drawer>
+</template>
+
+<script setup lang="ts">
+  import { useLocale } from "vuetify/framework"
+  import i18n, { supportedLanguages } from "@/plugins/i18n.ts"
+  import { useAppStore } from "@/stores/app.ts"
+
+  withDefaults(defineProps<{
+    hasDrawer?: boolean
+    hasAccount?: boolean
+  }>(), {
+    hasDrawer: true,
+    hasAccount: true
+  })
+
+  const { t } = useI18n()
+  const appStore = useAppStore()
+  const locale = useLocale()
+  const languages = supportedLanguages.map(l => ({ value: l, text: t("language", 1, { locale: l }) }))
+
+  // Filled from the local note store in P6, sorted by name
+  const groups: { id: string, name: string }[] = []
+
+  watch(() => appStore.locale, newLocale => {
+    if (newLocale) {
+      document.documentElement.lang = newLocale
+      locale.current.value = newLocale
+      i18n.global.locale.value = newLocale
+    }
+  }, { immediate: true })
+</script>
+
+<style scoped>
+  .groups {
+    padding-inline-start: 16px;
+  }
+</style>
+
+<i18n lang="json" locale="en">
+{
+  "language": "English",
+  "noGroups": "No groups yet"
+}
+</i18n>
+
+<i18n lang="json" locale="hu">
+{
+  "language": "Magyar",
+  "noGroups": "Még nincsenek csoportok"
+}
+</i18n>

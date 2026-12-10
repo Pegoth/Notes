@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug site in Edge",
+            "type": "msedge",
+            "request": "launch",
+            "url": "http://localhost:9853",
+            "webRoot": "${workspaceFolder}",
+            "userDataDir": "${env:LOCALAPPDATA}\\notes\\edge-debug-profile",
+            // "preLaunchTask": "bun: dev"
+        }
+    ]
+}

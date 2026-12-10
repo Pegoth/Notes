@@ -1,0 +1,2 @@
+# The client is formatted only by ESLint (bun run lint:fix)
+Notes.Client/
