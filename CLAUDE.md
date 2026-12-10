@@ -34,7 +34,11 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P9 Android shell | Not started |
 | P10 Widgets and Android CI | Not started |
 
-**Next step:** P2 (server auth). Start by creating `Notes.API.Tests` (xUnit v3, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, `Microsoft.AspNetCore.Mvc.Testing`) and adding it to `Notes.slnx`, then build `Authentication/` as in plan §2.5.
+**Open questions:**
+- Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
+- The user will change the GitHub default branch (currently `dev`) later.
+
+**Next step:** P2 (server auth). If a new session's first message asks to continue, that is the go-ahead for P2. Start by creating `Notes.API.Tests` (xUnit v3, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, `Microsoft.AspNetCore.Mvc.Testing`) and adding it to `Notes.slnx`, then build `Authentication/` as in plan §2.5.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
