@@ -174,10 +174,15 @@
   // Kept after the dialog closes, so its text doesn't change while it fades out
   const removal = shallowRef({ id: "", count: 0 })
 
-  // The remove button: deletes the entry with its descendants, after a confirmation when it has any (unless a modifier key was held)
+  // The remove button: deletes the entry with its descendants, after a confirmation unless a modifier key was held or there is nothing to lose (no text, no children)
   function remove(id: string, confirmed: boolean) {
-    const count = countItems(findItem(tree.value, id)?.children ?? [])
-    if (count === 0 || confirmed) {
+    const entry = findItem(tree.value, id)
+    if (!entry) {
+      return
+    }
+
+    const count = countItems(entry.children)
+    if (confirmed || (count === 0 && entry.text.trim() === "")) {
       update(removeItem(tree.value, id))
       return
     }
@@ -223,7 +228,7 @@
   "add": "Add entry",
   "tooMany": "A checklist can have at most {n} entries.",
   "deleteTitle": "Delete entry",
-  "deleteMessage": "Delete this entry and its sub-entry? | Delete this entry and its {n} sub-entries?"
+  "deleteMessage": "Delete this entry? | Delete this entry and its sub-entry? | Delete this entry and its {n} sub-entries?"
 }
 </i18n>
 
@@ -232,6 +237,6 @@
   "add": "Elem hozzáadása",
   "tooMany": "Egy teendőlista legfeljebb {n} elemet tartalmazhat.",
   "deleteTitle": "Elem törlése",
-  "deleteMessage": "Törli ezt az elemet és a hozzá tartozó alelemet? | Törli ezt az elemet és a hozzá tartozó {n} alelemet?"
+  "deleteMessage": "Törli ezt az elemet? | Törli ezt az elemet és a hozzá tartozó alelemet? | Törli ezt az elemet és a hozzá tartozó {n} alelemet?"
 }
 </i18n>

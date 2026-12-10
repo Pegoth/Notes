@@ -730,7 +730,7 @@ builder.Build().Run();
   - a collapse chevron, only when the entry has children;
   - a checkbox;
   - a one-row auto-grow textarea;
-  - a remove button shown on hover or focus. It deletes the entry with all its descendants; when there are any, it asks first with `ConfirmDialog` (a modifier key skips the question, as everywhere).
+  - a remove button shown on hover or focus. It deletes the entry with all its descendants, after asking with `ConfirmDialog`. It deletes without asking when the entry has no text (or only whitespace) and no children, or when a modifier key is held, as everywhere.
 - An "Add entry" row sits at the end.
 
 **Checking:** toggling an entry sets it and **all its descendants** to the same state. There is no upward propagation.
@@ -772,7 +772,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - Enter splits the entry (`splitItem`). The first part keeps the children, the checked state and the collapse flag; the new part is unchecked. At 2000 entries it shows a warning and changes nothing.
   - ArrowUp and ArrowDown count wrapped lines (`utils/caret.ts` measures a hidden copy of the textarea). The caret lands at the end of the previous entry or the start of the next.
   - Backspace at the start merges (`mergeItem`). The row it merges into keeps its checked state, collapse flag and children, also when it is a collapsed entry whose children are hidden.
-- **Remove button:** `removeItem` deletes the whole subtree. One `ConfirmDialog` in `ChecklistEditor` serves every row, so the rows don't each carry a dialog; it names the number of descendants that go too. The focus is left alone.
+- **Remove button:** `removeItem` deletes the whole subtree. One `ConfirmDialog` in `ChecklistEditor` serves every row, so the rows don't each carry a dialog; when the entry has descendants, it says how many go too. The focus is left alone.
 - **Drag:**
   - It starts after 4 px of movement, so a click on the handle does nothing.
   - The rows stay in place and the dragged one fades; the indicator starts at the projected depth's indent.
