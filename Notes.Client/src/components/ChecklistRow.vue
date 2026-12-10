@@ -65,8 +65,8 @@
   // Every event names the entry, so the editor can bind the same handler to every row: a handler made per row would re-render all rows on each change
   const emit = defineEmits<{
     "update:text": [id: string, text: string]
-    // A new entry is wanted after this one (Enter)
-    "enter": [id: string]
+    // Enter: split the entry at the selection; text is what the textarea holds
+    "split": [id: string, text: string, start: number, end: number]
     // refocus: removed with Backspace, so the focus moves to the previous row
     "remove": [id: string, refocus: boolean]
     // The caret left the first or last line
@@ -96,7 +96,7 @@
         if (hasModifier(event)) {
           insertNewline(textarea)
         } else {
-          emit("enter", props.item.id)
+          split(textarea)
         }
         break
       }
@@ -124,11 +124,15 @@
     const textarea = event.target as HTMLTextAreaElement
     if (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") {
       event.preventDefault()
-      emit("enter", props.item.id)
+      split(textarea)
     } else if (event.inputType === "deleteContentBackward" && textarea.value === "") {
       event.preventDefault()
       emit("remove", props.item.id, true)
     }
+  }
+
+  function split(textarea: HTMLTextAreaElement) {
+    emit("split", props.item.id, textarea.value, textarea.selectionStart, textarea.selectionEnd)
   }
 
   function insertNewline(textarea: HTMLTextAreaElement) {

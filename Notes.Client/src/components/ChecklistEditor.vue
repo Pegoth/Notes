@@ -8,9 +8,9 @@
       :dragging="item.id === draggedId"
       :item="item"
       @drag-start="startDrag"
-      @enter="insert"
       @move-focus="moveFocus"
       @remove="remove"
+      @split="split"
       @toggle-checked="toggleChecked"
       @toggle-collapsed="toggleCollapsed"
       @update:text="setText"
@@ -27,7 +27,7 @@
       prepend-icon="mdi-plus"
       :text="t('add')"
       variant="text"
-      @click="insert(null)"
+      @click="add"
     />
   </div>
 </template>
@@ -48,6 +48,7 @@
     newItem,
     removeItem,
     setItemText,
+    splitItem,
     toggleItemChecked,
     toggleItemCollapsed,
     treeDepth
@@ -117,19 +118,36 @@
     textarea.setSelectionRange(position, position)
   }
 
-  /**
-   * Adds an empty entry and focuses it.
-   * @param afterId The entry it follows as the next sibling; null appends it to the end.
-   */
-  function insert(afterId: string | null) {
-    if (countItems(tree.value) >= MAX_CHECKLIST_ITEMS) {
-      addAlert({ type: "warning", message: t("tooMany", { n: MAX_CHECKLIST_ITEMS }) })
+  // False, with a warning, when the checklist can't take another entry
+  function hasRoom() {
+    if (countItems(tree.value) < MAX_CHECKLIST_ITEMS) {
+      return true
+    }
+
+    addAlert({ type: "warning", message: t("tooMany", { n: MAX_CHECKLIST_ITEMS }) })
+    return false
+  }
+
+  // "Add entry": appends an empty entry and focuses it
+  function add() {
+    if (!hasRoom()) {
       return
     }
 
     const entry = newItem(uuidv7())
-    update(insertItemAfter(tree.value, afterId, entry))
+    update(insertItemAfter(tree.value, null, entry))
     void focusEntry(entry.id, "start")
+  }
+
+  // Enter: splits the entry at the selection (see splitItem) and puts the caret at the start of the entry that follows
+  function split(id: string, text: string, start: number, end: number) {
+    if (!hasRoom()) {
+      return
+    }
+
+    const result = splitItem(tree.value, id, text, start, end, uuidv7())
+    update(result.items)
+    void focusEntry(result.focusId, "start")
   }
 
   function remove(id: string, refocus: boolean) {

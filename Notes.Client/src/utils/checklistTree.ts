@@ -162,32 +162,48 @@ export function toggleItemCollapsed(items: readonly ChecklistItemData[], id: str
   return mapItem(items, id, item => ({ ...item, collapsed: !item.collapsed })) ?? [...items]
 }
 
+// Inserts an entry as the sibling right before (offset 0) or after (offset 1) another; undefined when the id isn't in the tree
+function insertBeside(items: readonly ChecklistItemData[], id: string, newEntry: ChecklistItemData, offset: 0 | 1): ChecklistItemData[] | undefined {
+  const index = items.findIndex(item => item.id === id)
+  if (index !== -1) {
+    return items.toSpliced(index + offset, 0, newEntry)
+  }
+
+  for (const [i, item] of items.entries()) {
+    const children = insertBeside(item.children, id, newEntry, offset)
+    if (children) {
+      return items.with(i, { ...item, children })
+    }
+  }
+
+  return undefined
+}
+
 /**
  * Inserts an entry as the next sibling of another, so it comes after that entry's whole subtree.
  * @param afterId The entry to insert after; null appends to the root.
  */
 export function insertItemAfter(items: readonly ChecklistItemData[], afterId: string | null, newEntry: ChecklistItemData): ChecklistItemData[] {
-  if (afterId === null) {
-    return [...items, newEntry]
+  return afterId === null ? [...items, newEntry] : insertBeside(items, afterId, newEntry, 1) ?? [...items]
+}
+
+/**
+ * Splits an entry at the caret, as Enter does: the entry keeps the text before the selection, and the text after it moves to a new, unchecked entry.
+ * The new entry is the next sibling, after the entry's whole subtree, so the children stay with the first part.
+ * At the very start of an entry with text, the new empty entry goes before it instead, so the text keeps its place and its children.
+ * @param text The entry's text as the editor holds it.
+ * @param start The selection's start; the selected text is dropped.
+ * @param end The selection's end.
+ * @returns The new tree, and the entry that takes the caret (at its start).
+ */
+export function splitItem(items: readonly ChecklistItemData[], id: string, text: string, start: number, end: number, newId: string): { items: ChecklistItemData[], focusId: string } {
+  const entry = newItem(newId)
+  if (start === 0 && end === 0 && text !== "") {
+    return { items: insertBeside(items, id, entry, 0) ?? [...items], focusId: id }
   }
 
-  function insert(entries: readonly ChecklistItemData[]): ChecklistItemData[] | undefined {
-    const index = entries.findIndex(item => item.id === afterId)
-    if (index !== -1) {
-      return entries.toSpliced(index + 1, 0, newEntry)
-    }
-
-    for (const [i, item] of entries.entries()) {
-      const children = insert(item.children)
-      if (children) {
-        return entries.with(i, { ...item, children })
-      }
-    }
-
-    return undefined
-  }
-
-  return insert(items) ?? [...items]
+  const head = mapItem(items, id, item => ({ ...item, text: text.slice(0, start) }))
+  return head ? { items: insertBeside(head, id, { ...entry, text: text.slice(end) }, 1)!, focusId: newId } : { items: [...items], focusId: id }
 }
 
 // Takes the entry out of the tree; with keepChildren, its children take its place

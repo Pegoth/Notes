@@ -11,6 +11,7 @@ import {
   projectDrop,
   removeItem,
   setItemText,
+  splitItem,
   toggleItemChecked,
   toggleItemCollapsed
 } from "./checklistTree.ts"
@@ -111,6 +112,49 @@ describe("insertItemAfter", () => {
   it("inserts after a collapsed entry's hidden subtree", () => {
     const items = frozen([item("A", [item("A1")], { collapsed: true }), item("B")])
     expect(shape(insertItemAfter(items, "A", newItem("N")))).toBe("A[A1],N,B")
+  })
+})
+
+describe("splitItem", () => {
+  // The structure with each entry's text: "A=Shop[A1=Milk],B=Call"
+  function texts(items: readonly ChecklistItemData[]): string {
+    return items.map(entry => `${entry.id}=${entry.text}${entry.children.length > 0 ? `[${texts(entry.children)}]` : ""}`).join(",")
+  }
+
+  // A=Shopping[A1=Milk],B=Call
+  function shopping() {
+    return frozen([{ ...item("A", [{ ...item("A1"), text: "Milk" }]), text: "Shopping" }, { ...item("B"), text: "Call" }])
+  }
+
+  it.each<[string, string, number, number, string, string]>([
+    ["in the middle: the rest moves to a new entry after the subtree", "A", 4, 4, "A=Shop[A1=Milk],N=ping,B=Call", "N"],
+    ["at the end: the new entry is empty", "A", 8, 8, "A=Shopping[A1=Milk],N=,B=Call", "N"],
+    ["at the start: an empty entry goes before, and the text keeps its children", "A", 0, 0, "N=,A=Shopping[A1=Milk],B=Call", "A"],
+    ["a selection is dropped", "A", 2, 6, "A=Sh[A1=Milk],N=ng,B=Call", "N"],
+    ["a selection from the start splits rather than inserting before", "A", 0, 4, "A=[A1=Milk],N=ping,B=Call", "N"],
+    ["a nested entry gets a nested sibling", "A1", 2, 2, "A=Shopping[A1=Mi,N=lk],B=Call", "N"],
+    ["an unknown id changes nothing", "X", 1, 1, "A=Shopping[A1=Milk],B=Call", "X"]
+  ])("%s", (_, id, start, end, expected, focusId) => {
+    const items = shopping()
+    const result = splitItem(items, id, findItem(items, id)?.text ?? "", start, end, "N")
+    expect(texts(result.items)).toBe(expected)
+    expect(result.focusId).toBe(focusId)
+  })
+
+  it("splits an empty entry into two empty ones", () => {
+    const items = frozen([{ ...item("A"), text: "" }])
+    expect(texts(splitItem(items, "A", "", 0, 0, "N").items)).toBe("A=,N=")
+  })
+
+  it("uses the given text, which can be newer than the tree's", () => {
+    expect(texts(splitItem(shopping(), "B", "Call mum", 4, 4, "N").items)).toBe("A=Shopping[A1=Milk],B=Call,N= mum")
+  })
+
+  it("leaves the new entry unchecked and keeps the entry's flags", () => {
+    const items = frozen([{ ...item("A", [item("A1")], { checked: true, collapsed: true }), text: "Done" }])
+    const result = splitItem(items, "A", "Done", 2, 2, "N").items
+    expect(findItem(result, "A")).toMatchObject({ text: "Do", checked: true, collapsed: true })
+    expect(findItem(result, "N")).toMatchObject({ text: "ne", checked: false, collapsed: false, children: [] })
   })
 })
 
