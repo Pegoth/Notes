@@ -70,7 +70,7 @@ It must follow the house conventions for solution layout, code style, look and f
 ```
 Notes/
 ├─ Notes.slnx              # Notes.API, Notes.Persistence, Notes.Aspire, Notes.API.Tests
-├─ Notes.sln.DotSettings   # ReSharper abbreviations only (API, DB, ID, URL, UI)
+├─ Notes.sln.DotSettings   # ReSharper abbreviations only (API, DB, ID, IP, URL, UI)
 ├─ dotnet-tools.json       # nswag.consolecore 14.8.0, rollForward false
 ├─ Dockerfile
 ├─ .dockerignore
@@ -269,9 +269,10 @@ Use these versions, or the latest patch release at implementation time.
    - `IAuthorizationMiddlewareResultHandler`, which returns JSON `ErrorResponse` bodies.
 6. **Authentication and authorization:**
    - One `SessionAuthenticationHandler` class registered under two schemes, `Session` (cookie) and `Device` (`Authorization: Device <token>`).
+   - The default scheme is the policy scheme `SessionOrDevice`, which forwards to `Device` when the request has `Authorization: Device` and to `Session` otherwise. `UseAuthentication` then knows the user of widget requests too, before the rate limiter runs. It grants nothing by itself, because every policy authenticates again with its own scheme.
    - Policies: `Session` (the default), `Device`, and `Admin` (Session + `IsAdmin` + `FreshSessionRequirement`).
 7. **Rate limiter:**
-   - Global partition: authenticated requests are keyed by user id at 30 requests/s; anonymous requests are keyed by `RemoteIpAddress` at 10/s.
+   - Global partition: authenticated requests (cookie or device token) are keyed by user id at 30 requests/s; anonymous requests are keyed by `RemoteIpAddress` at 10/s.
    - A named `login` policy limits each IP to 10 requests per minute.
    - `OnRejected` returns 429 with `Retry-After` and code `RateLimited`.
 8. **JSON:** `AddControllers().AddJsonOptions(JsonStringEnumConverter)`, and the same in `ConfigureHttpJsonOptions` (the OpenAPI generator reads that one).
@@ -283,6 +284,7 @@ Use these versions, or the latest patch release at implementation time.
 11. **Middleware (part 1):**
     - `UseForwardedHeaders`, forwarding For and Proto, with `KnownProxies` and `KnownIPNetworks` from config. Otherwise the per-IP limits would see only the proxy.
     - Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'`.
+    - `UseStatusCodePages`: an `/api` client error that ASP.NET answers without a body (no endpoint, wrong method or content type) gets an `ErrorResponse`: `NotFound` for 404, `InvalidRequest` otherwise.
     - In Development only: `MapOpenApi()` and `MapScalarApiReference(o => o.Agent = new() { Disabled = true })`.
     - Outside Development only: `UseHttpsRedirection()`. Development needs plain http on :9851 for Android testing.
 12. **Static files and SPA:**
@@ -385,7 +387,7 @@ API `launchSettings.json`:
 | Any other 403 | Show an alert. **Never log out on a 403.** |
 | 429 | Rate limited; includes `Retry-After`. |
 
-Every error body is `ErrorResponse { code, message? }`.
+Every error body is `ErrorResponse { code, message? }`, including the bodiless 404, 405 and 415 that ASP.NET itself answers on `/api` (§2.2).
 
 **Admin guards:** an admin cannot delete or demote themselves, and the last admin can never be removed (`Self` / `LastAdmin` errors). `LastAdmin` is checked first, so the only admin gets `LastAdmin`. The check and the change run in one immediate transaction.
 

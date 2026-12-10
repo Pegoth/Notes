@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
@@ -119,9 +120,14 @@ builder.Services
 
 // Setup authentication, one handler for cookie sessions (SPA and app) and device tokens (widget)
 builder.Services
-       .AddAuthentication(SessionSchemes.Session)
+       .AddAuthentication(SessionSchemes.SessionOrDevice)
        .AddScheme<SessionAuthenticationOptions, SessionAuthenticationHandler>(SessionSchemes.Session, options => options.IsDevice = false)
-       .AddScheme<SessionAuthenticationOptions, SessionAuthenticationHandler>(SessionSchemes.Device, options => options.IsDevice  = true);
+       .AddScheme<SessionAuthenticationOptions, SessionAuthenticationHandler>(SessionSchemes.Device, options => options.IsDevice  = true)
+       .AddPolicyScheme(SessionSchemes.SessionOrDevice,
+                        null,
+                        options => options.ForwardDefaultSelector = context => SessionAuthenticationHandler.GetDeviceToken(context.Request) is null
+                                                                                   ? SessionSchemes.Session
+                                                                                   : SessionSchemes.Device);
 
 var sessionPolicy = new AuthorizationPolicyBuilder(SessionSchemes.Session).RequireAuthenticatedUser().Build();
 builder.Services
@@ -238,6 +244,21 @@ app.Use(async (context, next) =>
     headers["Referrer-Policy"]    = "same-origin";
     headers.ContentSecurityPolicy = "frame-ancestors 'none'";
     await next();
+});
+
+// ASP.NET answers some client errors without a body (no endpoint, wrong method or content type), so the client would get no error code
+app.UseStatusCodePages(context =>
+{
+    var request = context.HttpContext.Request;
+    var status  = context.HttpContext.Response.StatusCode;
+    if (!request.Path.StartsWithSegments("/api") || status >= StatusCodes.Status500InternalServerError)
+        return Task.CompletedTask;
+
+    return context.HttpContext.Response.WriteError(status,
+                                                   status == StatusCodes.Status404NotFound
+                                                       ? ErrorCodes.NotFound
+                                                       : ErrorCodes.InvalidRequest,
+                                                   ReasonPhrases.GetReasonPhrase(status));
 });
 
 if (app.Environment.IsDevelopment())

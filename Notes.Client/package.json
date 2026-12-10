@@ -11,7 +11,7 @@
     "type-check": "vue-tsc --build --force",
     "lint": "eslint",
     "lint:fix": "eslint --fix",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "generate:api": "dotnet tool run nswag run src/models/api.nswag && eslint --fix src/models/api.ts",
     "restore:dotnet-tools": "dotnet tool restore --tool-manifest ../dotnet-tools.json",
     "publish:local": "bun run build && node -e \"const fs=require('node:fs');fs.rmSync('../Notes.API/wwwroot',{recursive:true,force:true});fs.cpSync('dist','../Notes.API/wwwroot',{recursive:true});fs.writeFileSync('../Notes.API/wwwroot/.gitkeep','')\""

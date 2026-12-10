@@ -118,11 +118,12 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 ## Architecture
 
 **Server**
-- Controllers return `Task<IActionResult>`, declare every response with `[ProducesResponseType<T>]`, and end with `CancellationToken cancellationToken = default`. Every error body is `ErrorResponse { code, message? }`.
+- Controllers return `Task<IActionResult>`, declare every response with `[ProducesResponseType<T>]`, and end with `CancellationToken cancellationToken = default`. Every error body is `ErrorResponse { code, message? }`. For the 404, 405 and 415 that ASP.NET answers without a body on `/api`, `UseStatusCodePages` in `Program.cs` writes one (`NotFound` for 404, `InvalidRequest` otherwise).
 - Enums are serialized as strings: `JsonStringEnumConverter` is registered in both `AddJsonOptions` and `ConfigureHttpJsonOptions`, and the OpenAPI generator reads the latter. The OpenAPI schema transformer sets `additionalProperties: false` and maps integer and floating-point types to `integer` and `number`. It leaves enums alone.
 - `ClientProtocol` (`Utils/`) holds the `X-Notes-Client` protocol versions reported by `GET /api/Info`.
 - Auth (plan §2.5):
   - `SessionAuthenticationHandler` is registered as two schemes: `Session` (the cookie, web and app sessions) and `Device` (`Authorization: Device <token>`, widget sessions). Policies: `Session` (the default), `Device`, and `Admin`, which adds `IsAdmin` and `FreshSessionRequirement`.
+  - The default scheme is the policy scheme `SessionOrDevice`, which picks `Device` or `Session` by the Authorization header. `UseAuthentication` runs it before the rate limiter, so widget requests count per user. It grants nothing: each policy authenticates again with its own scheme, so a device token still gets 401 outside `/api/Widget`.
   - `JsonAuthorizationResultHandler` turns failures into 401 `Unauthorized`, 403 `ReauthenticationRequired` (only freshness missing) or 403 `Forbidden`.
   - `ClientHeaderMiddleware` runs before authentication and requires `X-Notes-Client` on every `/api` request except GET, HEAD and device-token requests.
   - `SessionService` (singleton) creates, validates, caches and revokes sessions and writes the cookie. Every password check goes through `PasswordService.Check`, which applies the per-username lockout of `LoginThrottleService`.

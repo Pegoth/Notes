@@ -51,6 +51,20 @@ public class WidgetTests
     }
 
     [Fact]
+    public async Task Widget_IsRateLimitedPerUser()
+    {
+        await using var factory = new NotesApiFactory();
+        var             app     = factory.CreateApiClient();
+        await app.LoginAsAdmin(SessionKind.App);
+        var widget = await CreateWidgetClient(factory, app);
+
+        // More than the per-IP limit of anonymous requests (10/s), but within the per-user one (30/s)
+        var responses = await Task.WhenAll(Enumerable.Range(0, 15).Select(_ => widget.Get("/api/Widget")));
+
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
+    }
+
+    [Fact]
     public async Task Widget_ReturnsLiveDataSorted_And304UntilSomethingChanges()
     {
         await using var factory = new NotesApiFactory();
