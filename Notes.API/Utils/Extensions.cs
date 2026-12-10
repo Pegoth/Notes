@@ -1,0 +1,83 @@
+using System.Globalization;
+using System.Security.Claims;
+using Notes.API.Authentication;
+using Notes.API.Models.Responses;
+using Notes.Persistence.Models.Enums;
+
+namespace Notes.API.Utils;
+
+public static class Extensions
+{
+    extension(HttpContext context)
+    {
+        /// <summary>
+        ///     The client's IP address (after the forwarded headers are applied), with IPv4-mapped addresses shown as IPv4.
+        /// </summary>
+        public string? GetClientIpAddress()
+        {
+            var address = context.Connection.RemoteIpAddress;
+            if (address is null)
+                return null;
+
+            if (address.IsIPv4MappedToIPv6)
+                address = address.MapToIPv4();
+
+            return address.ToString();
+        }
+    }
+
+    extension(HttpResponse response)
+    {
+        /// <summary>
+        ///     Writes an <see cref="ErrorResponse" /> body with the given status code.
+        /// </summary>
+        public Task WriteError(int statusCode, string code, string? message = null)
+        {
+            response.StatusCode = statusCode;
+            return response.WriteAsJsonAsync(new ErrorResponse
+                                             {
+                                                 Code    = code,
+                                                 Message = message
+                                             },
+                                             response.HttpContext.RequestAborted);
+        }
+
+        /// <summary>
+        ///     Sets the Retry-After header in whole seconds, rounded up.
+        /// </summary>
+        public void SetRetryAfter(TimeSpan retryAfter)
+            => response.Headers.RetryAfter = Math.Max(1, (int) Math.Ceiling(retryAfter.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+    }
+
+    extension(ClaimsPrincipal principal)
+    {
+        public uint? GetUserId()
+            => uint.TryParse(principal.FindFirstValue(SessionClaims.UserId), CultureInfo.InvariantCulture, out var id)
+                   ? id
+                   : null;
+
+        public uint? GetSessionId()
+            => uint.TryParse(principal.FindFirstValue(SessionClaims.SessionId), CultureInfo.InvariantCulture, out var id)
+                   ? id
+                   : null;
+
+        public SessionKind? GetSessionKind()
+            => Enum.TryParse<SessionKind>(principal.FindFirstValue(SessionClaims.SessionKind), out var kind)
+                   ? kind
+                   : null;
+
+        public bool IsAdmin()
+            => principal.FindFirstValue(SessionClaims.IsAdmin) == SessionClaims.True;
+    }
+
+    extension(string? value)
+    {
+        /// <summary>
+        ///     Cuts the string to at most <paramref name="maxLength" /> characters.
+        /// </summary>
+        public string? Truncate(int maxLength)
+            => value is null || value.Length <= maxLength
+                   ? value
+                   : value[..maxLength];
+    }
+}

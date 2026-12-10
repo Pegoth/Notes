@@ -1,0 +1,203 @@
+using System.Net;
+using Notes.API.Models.Responses.Admin.Sub;
+using Notes.API.Models.Responses.Auth;
+using Notes.API.Tests.Infrastructure;
+using Notes.API.Utils;
+
+namespace Notes.API.Tests;
+
+public class AdminTests
+{
+    /// <summary>
+    ///     Creates a user through the admin API. The client must be a fresh admin session.
+    /// </summary>
+    public static async Task<AdminUserData> CreateUser(HttpClient admin, string userName, string password, bool isAdmin = false)
+    {
+        var response = await admin.PostJson("/api/Admin/Users",
+                                            new
+                                            {
+                                                userName,
+                                                password,
+                                                isAdmin
+                                            });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.ReadJson<AdminUserData>();
+    }
+
+    [Fact]
+    public async Task CreateUser_InvalidName_Returns400()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        var response = await client.PostJson("/api/Admin/Users",
+                                             new
+                                             {
+                                                 userName = "   ",
+                                                 password = "a-password",
+                                                 isAdmin  = false
+                                             });
+
+        await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+    }
+
+    [Fact]
+    public async Task CreateUser_TakenName_Returns409()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        var response = await client.PostJson("/api/Admin/Users",
+                                             new
+                                             {
+                                                 userName = " Admin ",
+                                                 password = "another-password",
+                                                 isAdmin  = false
+                                             });
+
+        await response.AssertError(HttpStatusCode.Conflict, ErrorCodes.UserNameTaken);
+    }
+
+    [Fact]
+    public async Task DeleteUser_RemovesTheUserAndTheirSessions()
+    {
+        await using var factory = new NotesApiFactory();
+        var             admin   = factory.CreateApiClient();
+        await admin.LoginAsAdmin();
+        var bob = await CreateUser(admin, "bob", "bob-password");
+
+        var bobClient = factory.CreateApiClient();
+        await bobClient.Login("bob", "bob-password");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.Delete($"/api/Admin/Users/{bob.Id}")).StatusCode);
+        await (await admin.Delete($"/api/Admin/Users/{bob.Id}")).AssertError(HttpStatusCode.NotFound, ErrorCodes.NotFound);
+
+        await (await bobClient.Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.Unauthorized);
+        await using var db = factory.CreateDbContext();
+        Assert.False(db.Sessions.Any(s => s.UserId == bob.Id));
+    }
+
+    [Fact]
+    public async Task Demotion_AppliesImmediately()
+    {
+        await using var factory = new NotesApiFactory();
+        var             admin   = factory.CreateApiClient();
+        await admin.LoginAsAdmin();
+        var carol = await CreateUser(admin, "carol", "carol-password", true);
+
+        var carolClient = factory.CreateApiClient();
+        await carolClient.Login("carol", "carol-password");
+        Assert.Equal(HttpStatusCode.OK, (await carolClient.Get("/api/Admin/Users")).StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PatchJson($"/api/Admin/Users/{carol.Id}", new { isAdmin = false })).StatusCode);
+
+        await (await carolClient.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        Assert.False((await carolClient.GetJson<MeResponse>("/api/Auth/Me")).IsAdmin);
+    }
+
+    [Fact]
+    public async Task LastAdminAndSelfGuards()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var (me, _) = await client.LoginAsAdmin();
+
+        // The only admin
+        await (await client.PatchJson($"/api/Admin/Users/{me.UserId}", new { isAdmin = false })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.LastAdmin);
+        await (await client.Delete($"/api/Admin/Users/{me.UserId}")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.LastAdmin);
+
+        // With another admin, still not yourself
+        var other = await CreateUser(client, "carol", "carol-password", true);
+        await (await client.PatchJson($"/api/Admin/Users/{me.UserId}", new { isAdmin = false })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+        await (await client.Delete($"/api/Admin/Users/{me.UserId}")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+
+        // Others can be demoted and deleted
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PatchJson($"/api/Admin/Users/{other.Id}", new { isAdmin = false })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await client.Delete($"/api/Admin/Users/{other.Id}")).StatusCode);
+
+        var users = await client.GetJson<AdminUserData[]>("/api/Admin/Users");
+        var admin = Assert.Single(users);
+        Assert.True(admin.IsAdmin);
+    }
+
+    [Fact]
+    public async Task NonAdmin_Returns403Forbidden()
+    {
+        await using var factory = new NotesApiFactory();
+        var             admin   = factory.CreateApiClient();
+        await admin.LoginAsAdmin();
+        await CreateUser(admin, "bob", "bob-password");
+
+        var bob = factory.CreateApiClient();
+        await bob.Login("bob", "bob-password");
+
+        // Never asked to reauthenticate, fresh or not
+        await (await bob.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        await (await bob.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+    }
+
+    [Fact]
+    public async Task ResetPassword_RevokesTheTargetsSessions()
+    {
+        await using var factory = new NotesApiFactory();
+        var             admin   = factory.CreateApiClient();
+        await admin.LoginAsAdmin();
+        var bob = await CreateUser(admin, "bob", "bob-password");
+
+        var bobClient = factory.CreateApiClient();
+        await bobClient.Login("bob", "bob-password");
+
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PutJson($"/api/Admin/Users/{bob.Id}/Password", new { newPassword = "reset-password" })).StatusCode);
+
+        await (await bobClient.Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.Unauthorized);
+        await bobClient.Login("bob", "reset-password");
+        Assert.Equal(HttpStatusCode.OK, (await admin.Get("/api/Auth/Me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task StaleSession_Returns403ReauthenticationRequiredUntilReauthenticated()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        // Fresh right after login
+        Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Admin/Users")).StatusCode);
+
+        // Development uses a 1 minute window
+        factory.Clock.Advance(TimeSpan.FromMinutes(2));
+        await (await client.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.ReauthenticationRequired);
+
+        await (await client.PostJson("/api/Auth/Reauthenticate", new { password = "wrong" })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidPassword);
+
+        var reauthenticated = await client.PostJson("/api/Auth/Reauthenticate", new { password = NotesApiFactory.AdminPassword });
+        Assert.Equal(HttpStatusCode.OK, reauthenticated.StatusCode);
+        var validUntil = (await reauthenticated.ReadJson<ReauthenticateResponse>()).ValidUntil;
+        Assert.Equal(factory.Clock.GetUtcNow().UtcDateTime.AddMinutes(1), validUntil, TimeSpan.FromSeconds(1));
+
+        Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Admin/Users")).StatusCode);
+
+        // The session itself never needed the fresh window
+        Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Auth/Me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Users_ListsLastSeenAndNoteCount()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        await CreateUser(client, "bob", "bob-password");
+
+        var users = await client.GetJson<AdminUserData[]>("/api/Admin/Users");
+
+        Assert.Equal(["admin", "bob"], users.Select(u => u.UserName));
+        Assert.NotNull(users[0].LastSeenAt);
+        Assert.Null(users[1].LastSeenAt);
+        Assert.All(users, u => Assert.Equal(0, u.NoteCount));
+    }
+}

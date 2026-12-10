@@ -247,7 +247,9 @@ Use these versions, or the latest patch release at implementation time.
 - `aspire.config.json` contains `{ "appHost": { "path": "Notes.Aspire.csproj" } }`.
 - Launch profiles use the dashboard ports from §1.5.
 
-**`Notes.API.Tests`:** `xunit.v3`, `xunit.runner.visualstudio` 3.x (needed by `dotnet test` in VSTest mode and by the VS Code test explorer), `Microsoft.NET.Test.Sdk` and `Microsoft.AspNetCore.Mvc.Testing` 11.x. Each test uses a temporary SQLite file.
+**`Notes.API.Tests`:** `xunit.v3.mtp-off` 4.x, `xunit.runner.visualstudio` 4.x (needed by `dotnet test` in VSTest mode and by the VS Code test explorer), `Microsoft.NET.Test.Sdk` and `Microsoft.AspNetCore.Mvc.Testing` 11.x. Each test uses a temporary SQLite file.
+- `xunit.v3` 4.x pulls in Microsoft Testing Platform v2, which makes `dotnet test` fail in VSTest mode unless `global.json` opts into the new test runner. `xunit.v3.mtp-off` is the same framework without the Testing Platform, so the VSTest adapter runs it and no `global.json` is needed.
+- Each test creates its own `NotesApiFactory`: a temporary SQLite file, the Development settings (so `admin`/`admin` is seeded) and a `TestClock` that replaces `TimeProvider`, so expiry, freshness and lockout windows can be tested without waiting.
 
 ### 2.2 `Program.cs` pipeline, in order
 1. Set up logging: `builder.Logging.UseLogWrapper(builder.Configuration)`, then `AddOpenTelemetry` with `IncludeFormattedMessage` and `IncludeScopes`.
@@ -385,22 +387,31 @@ API `launchSettings.json`:
 
 Every error body is `ErrorResponse { code, message? }`.
 
-**Admin guards:** an admin cannot delete or demote themselves, and the last admin can never be removed (`Self` / `LastAdmin` errors).
+**Admin guards:** an admin cannot delete or demote themselves, and the last admin can never be removed (`Self` / `LastAdmin` errors). `LastAdmin` is checked first, so the only admin gets `LastAdmin`. The check and the change run in one immediate transaction.
+
+**Details settled in P2**
+- **Error codes** (`Utils/ErrorCodes.cs`), in addition to those above: `InvalidRequest` (model validation, with the validation messages as `message`), `Unauthorized` (every 401 except login), `Forbidden` (any 403 other than `ReauthenticationRequired`), `TooManyFailedLogins` (the per-username lockout), `RateLimited` (the rate limiter), `NotFound`, `AppSessionRequired` (device session requested from a non-App session).
+- **Input rules:** user names are 1–64 characters after trimming, without control characters, and are stored trimmed. New passwords are 8–256 characters. Login only bounds the input lengths (256), so the seeded `admin`/`admin` still works.
+- **Lockout:** every password check counts toward the per-username lockout: login, reauthenticate, and the username and password changes. The lockout is keyed by the normalized name that was entered, known or not, and a successful check resets it. The `login` limiter also applies to `PUT /api/Account/UserName`.
+- **Device sessions:** creating one revokes the previous device sessions of the same app session, so each app install has one widget token.
+- **Session cache:** entries carry a generation number. Every revoke, reauthentication or user change (name, `IsAdmin`, deletion) bumps the generation, so every cached entry is read again on its next use. This also closes the race where a validation reads a session just before it is revoked.
+- **Sliding:** the cookie's `Max-Age` is the remaining lifetime in whole seconds, rounded up.
+- **Maintenance:** P2 adds the service with the expired-session job; P4 adds the tombstone purge.
 
 ### 2.6 API contract
 | Method and route | Auth | Request → response | Status codes |
 |---|---|---|---|
 | GET `/api/Info` | anonymous | → `InfoResponse {version, protocolVersion, minProtocolVersion}` | 200 |
-| POST `/api/Auth/Login` | anonymous, `login` limiter | `LoginRequest {userName, password, kind, deviceName?}` → `MeResponse`, plus the cookie | 200, 400, 401 `InvalidCredentials`, 429 |
+| POST `/api/Auth/Login` | anonymous, `login` limiter | `LoginRequest {userName, password, kind, deviceName?}` → `MeResponse`, plus the cookie | 200, 400, 401 `InvalidCredentials`, 429 `RateLimited`/`TooManyFailedLogins` |
 | POST `/api/Auth/Logout` | Session | revokes the current session and its children, clears the cookie | 204 |
 | GET `/api/Auth/Me` | Session | → `MeResponse {userId, userName, isAdmin, sessionId, sessionKind}` | 200, 401 |
 | POST `/api/Auth/Reauthenticate` | Session, limiter | `ReauthenticateRequest {password}` → `ReauthenticateResponse {validUntil}` | 200, 400, 429 |
-| PUT `/api/Account/UserName` | Session | `ChangeUserNameRequest {newUserName, password}` | 204, 400, 409 `UserNameTaken` |
+| PUT `/api/Account/UserName` | Session, limiter | `ChangeUserNameRequest {newUserName, password}` | 204, 400, 409 `UserNameTaken`, 429 |
 | PUT `/api/Account/Password` | Session, limiter | `ChangePasswordRequest {currentPassword, newPassword}`; revokes the other sessions | 204, 400 |
 | GET `/api/Account/Sessions` | Session | → `SessionData[] {id, kind, deviceName?, userAgent?, ipAddress?, createdAt, lastSeenAt, expiresAt, isCurrent, parentSessionId?}` | 200 |
 | DELETE `/api/Account/Sessions/{id}` | Session | revoking the current session also clears the cookie | 204, 404 |
 | POST `/api/Account/LogoutEverywhere` | Session | revokes every session, including the current one | 204 |
-| POST `/api/Account/DeviceSession` | Session (App kind only) | `DeviceSessionCreateRequest {deviceName}` → `DeviceSessionCreateResponse {sessionId, token, expiresAt}` | 200, 403 |
+| POST `/api/Account/DeviceSession` | Session (App kind only) | `DeviceSessionCreateRequest {deviceName}` → `DeviceSessionCreateResponse {sessionId, token, expiresAt}`; replaces this app session's previous device sessions | 200, 403 `AppSessionRequired` |
 | GET `/api/Sync?since={long}` | Session | → `SyncPullResponse {cursor, full, groups: GroupData[], notes: NoteData[]}` | 200, 400 |
 | POST `/api/Sync` | Session | `SyncPushRequest {groups: GroupChangeData[], notes: NoteChangeData[]}` (≤200) → `SyncPushResponse {groups: GroupSyncResultData[], notes: NoteSyncResultData[]}` | 200, 400, 413 |
 | GET `/api/Widget` | Device | `If-None-Match` → `WidgetResponse {revision, groups: WidgetGroupData[], notes: WidgetNoteData[]}` + `ETag: "<SyncRevision>"` | 200, 304, 401 |

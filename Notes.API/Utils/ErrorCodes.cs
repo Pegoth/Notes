@@ -1,0 +1,76 @@
+namespace Notes.API.Utils;
+
+/// <summary>
+///     The <see cref="Models.Responses.ErrorResponse.Code" /> values. The client localizes them as <c>errors.&lt;code&gt;</c>.
+/// </summary>
+public static class ErrorCodes
+{
+    /// <summary>
+    ///     The request body or parameters failed validation.
+    /// </summary>
+    public const string InvalidRequest = nameof(InvalidRequest);
+
+    /// <summary>
+    ///     The session is missing, expired or revoked. The only meaning of a 401.
+    /// </summary>
+    public const string Unauthorized = nameof(Unauthorized);
+
+    /// <summary>
+    ///     The session is valid but not allowed to do this.
+    /// </summary>
+    public const string Forbidden = nameof(Forbidden);
+
+    /// <summary>
+    ///     An admin action needs a recent password confirmation (<c>POST /api/Auth/Reauthenticate</c>).
+    /// </summary>
+    public const string ReauthenticationRequired = nameof(ReauthenticationRequired);
+
+    /// <summary>
+    ///     Wrong user name or password at login.
+    /// </summary>
+    public const string InvalidCredentials = nameof(InvalidCredentials);
+
+    /// <summary>
+    ///     Wrong current password on an authenticated endpoint.
+    /// </summary>
+    public const string InvalidPassword = nameof(InvalidPassword);
+
+    /// <summary>
+    ///     Too many failed password attempts for this user name.
+    /// </summary>
+    public const string TooManyFailedLogins = nameof(TooManyFailedLogins);
+
+    /// <summary>
+    ///     A rate limit was hit.
+    /// </summary>
+    public const string RateLimited = nameof(RateLimited);
+
+    /// <summary>
+    ///     The X-Notes-Client header is missing or not a number.
+    /// </summary>
+    public const string MissingClientHeader = nameof(MissingClientHeader);
+
+    /// <summary>
+    ///     The client protocol version is below the supported minimum.
+    /// </summary>
+    public const string ClientOutdated = nameof(ClientOutdated);
+
+    public const string UserNameTaken = nameof(UserNameTaken);
+
+    public const string NotFound = nameof(NotFound);
+
+    /// <summary>
+    ///     An admin tried to delete or demote themselves.
+    /// </summary>
+    public const string Self = nameof(Self);
+
+    /// <summary>
+    ///     The action would leave no admin.
+    /// </summary>
+    public const string LastAdmin = nameof(LastAdmin);
+
+    /// <summary>
+    ///     Device sessions can only be created from an app session.
+    /// </summary>
+    public const string AppSessionRequired = nameof(AppSessionRequired);
+}

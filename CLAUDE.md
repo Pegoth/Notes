@@ -24,7 +24,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | Phase | Status |
 |---|---|
 | P1 Foundation | Done 2026-12-10 |
-| P2 Server auth | Not started |
+| P2 Server auth | Done 2026-12-10 |
 | P3 Client auth UI | Not started |
 | P4 Server sync | Not started |
 | P5 Client data layer | Not started |
@@ -38,7 +38,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P2 (server auth). If a new session's first message asks to continue, that is the go-ahead for P2. Start by creating `Notes.API.Tests` (xUnit v3, `xunit.runner.visualstudio`, `Microsoft.NET.Test.Sdk`, `Microsoft.AspNetCore.Mvc.Testing`) and adding it to `Notes.slnx`, then build `Authentication/` as in plan §2.5.
+**Next step:** P3 (client auth UI). If a new session's first message asks to continue, that is the go-ahead for P3. Start by adding `Notes.Client/src/models/api.nswag` (plan §3.1), then run the API (`dotnet run --project Notes.API --launch-profile https`), `bun run restore:dotnet-tools` and `bun run generate:api`. Then build `services/api.ts` and the `sessionStore` (plan §3.9, §3.2). The server's error codes are listed in plan §2.5 "Details settled in P2" and `Notes.API/Utils/ErrorCodes.cs`; each needs an `errors.<code>` string in en and hu.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -56,11 +56,17 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - The Playwright MCP server can write only inside the repo. Its output goes to `.playwright-mcp/`, which is git-ignored.
 - The Docker image runs as `$APP_UID` (1654), so the `/data` volume on Unraid must be writable by that user. Either `chown 1654` the appdata folder, or run the container as `--user 99:100` with the folder owned by `nobody:users`.
 - `gh` isn't installed on this machine; the remote is `https://github.com/Pegoth/Notes.git`.
+- `xunit.v3` 4.x brings Microsoft Testing Platform v2, and then `dotnet test` fails with "Testing with VSTest target is no longer supported". The tests use `xunit.v3.mtp-off` instead, which needs no `global.json`.
+- Anything cached in a session (user name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `ISessionService.InvalidateCache()`. Otherwise the change shows up only after the 60 s cache expires.
+- EF Core opens SQLite connections with foreign keys on, so `ExecuteDeleteAsync` on sessions or users cascades in the database (child device sessions, a user's data). A test covers the device-session case.
+- P4: `WidgetController` must not derive from `ControllerWithUserBase`. That base's `[Authorize]` (the `Session` default policy) would be combined with the `Device` policy.
+- TestServer requests have no remote IP, so all anonymous requests in one test share a single per-IP rate-limit partition (10/s, and the `login` policy's 10/min). Keep a test under 10 logins.
 
 ## Commands
 
 **.NET (repo root)**
 - Build everything: `dotnet build Notes.slnx`
+- Run the server tests: `dotnet test Notes.slnx` (each test starts the API on its own temporary SQLite file)
 - Run the API alone: `dotnet run --project Notes.API --launch-profile https` (https://localhost:9852, http://localhost:9851)
 - Add an EF migration from `Notes.Persistence`, because the design-time factory in `NotesDbContext.cs` uses `../dev.db`: `dotnet ef migrations add <Name>`. Without a global `dotnet-ef`, use `dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add <Name>`, keeping the version in line with the EF Core packages.
 - Migrations are applied automatically on API startup (`MigrateAsync` in `Program.cs`).
@@ -87,7 +93,7 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 ## Configuration
 
 - `Database` is the SQLite file path and must end in `.db`. In Development it is `../dev.db`, the repo-root `dev.db`; in Docker it is `/data/notes.db`.
-- `DEFAULT_USER` / `DEFAULT_PASS` seed an admin when the `Users` table is empty (from P2). Development uses `admin` / `admin`.
+- `DEFAULT_USER` / `DEFAULT_PASS` seed an admin when the `Users` table is empty. Development uses `admin` / `admin`.
 - `Auth` holds the cookie name, session lifetimes, the reauthentication window, the session cache and login lockout settings (plan §2.3). Development uses the cookie name `notes_session` and a 1-minute reauthentication window.
 - `ForwardedHeaders:KnownProxies` / `KnownIPNetworks` list the trusted reverse proxies. In production this is the Docker network shared with SWAG.
 - `Maintenance` has `IntervalInMinutes`, `KeepDeletedForDays` and `Disable`. It is disabled in Development.
@@ -100,6 +106,13 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - Controllers return `Task<IActionResult>`, declare every response with `[ProducesResponseType<T>]`, and end with `CancellationToken cancellationToken = default`. Every error body is `ErrorResponse { code, message? }`.
 - Enums are serialized as strings: `JsonStringEnumConverter` is registered in both `AddJsonOptions` and `ConfigureHttpJsonOptions`, and the OpenAPI generator reads the latter. The OpenAPI schema transformer sets `additionalProperties: false` and maps integer and floating-point types to `integer` and `number`. It leaves enums alone.
 - `ClientProtocol` (`Utils/`) holds the `X-Notes-Client` protocol versions reported by `GET /api/Info`.
+- Auth (plan §2.5):
+  - `SessionAuthenticationHandler` is registered as two schemes: `Session` (the cookie, web and app sessions) and `Device` (`Authorization: Device <token>`, widget sessions). Policies: `Session` (the default), `Device`, and `Admin`, which adds `IsAdmin` and `FreshSessionRequirement`.
+  - `JsonAuthorizationResultHandler` turns failures into 401 `Unauthorized`, 403 `ReauthenticationRequired` (only freshness missing) or 403 `Forbidden`.
+  - `ClientHeaderMiddleware` runs before authentication and requires `X-Notes-Client` on every `/api` request except GET, HEAD and device-token requests.
+  - `SessionService` (singleton) creates, validates, caches and revokes sessions and writes the cookie. Every password check goes through `PasswordService.Check`, which applies the per-username lockout of `LoginThrottleService`.
+  - Controllers that need a user derive from `Controllers/Base/ControllerWithUserBase`, which carries `[Authorize]` and provides `UserId`, `SessionId`, `SessionKind` and `Error(status, code, message)`. Error codes are constants in `Utils/ErrorCodes.cs`.
+- Get the current time from the injected `TimeProvider`, never `DateTime.UtcNow`, so tests can move the clock.
 - Hosting:
   - The API serves the built SPA from `wwwroot`. `/assets/*` is cached for a year and marked immutable; everything else is `no-cache`.
   - Any extensionless path outside `/api`, `/scalar` and `/openapi` falls back to `index.html`.

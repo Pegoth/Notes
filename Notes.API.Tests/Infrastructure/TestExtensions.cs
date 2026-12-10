@@ -1,0 +1,100 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Notes.API.Models.Responses;
+using Notes.API.Models.Responses.Auth;
+using Notes.Persistence.Models.Enums;
+
+namespace Notes.API.Tests.Infrastructure;
+
+public static class TestExtensions
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    extension(HttpClient client)
+    {
+        public Task<HttpResponseMessage> PostJson(string url, object? body = null)
+            => client.PostAsJsonAsync(url, body ?? new {}, Json, Ct);
+
+        public Task<HttpResponseMessage> PutJson(string url, object body)
+            => client.PutAsJsonAsync(url, body, Json, Ct);
+
+        public Task<HttpResponseMessage> PatchJson(string url, object body)
+            => client.PatchAsJsonAsync(url, body, Json, Ct);
+
+        public Task<HttpResponseMessage> Get(string url)
+            => client.GetAsync(url, Ct);
+
+        public Task<HttpResponseMessage> Delete(string url)
+            => client.DeleteAsync(url, Ct);
+
+        public Task<T> GetJson<T>(string url)
+            => client.GetFromJsonAsync<T>(url, Json, Ct)!;
+
+        public Task<HttpResponseMessage> LoginRaw(string userName, string password, SessionKind kind = SessionKind.Web, string? deviceName = null)
+            => client.PostJson("/api/Auth/Login",
+                               new
+                               {
+                                   userName,
+                                   password,
+                                   kind,
+                                   deviceName
+                               });
+
+        /// <summary>
+        ///     Logs in and returns the session token from the cookie.
+        /// </summary>
+        public async Task<(MeResponse Me, string Token)> Login(string userName, string password, SessionKind kind = SessionKind.Web, string? deviceName = null)
+        {
+            var response = await client.LoginRaw(userName, password, kind, deviceName);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+            var me    = await response.ReadJson<MeResponse>();
+            var token = response.GetSessionCookie() ?? throw new InvalidOperationException("The login set no session cookie.");
+            return (me, token);
+        }
+
+        public Task<(MeResponse Me, string Token)> LoginAsAdmin(SessionKind kind = SessionKind.Web)
+            => client.Login(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword, kind);
+    }
+
+    extension(HttpResponseMessage response)
+    {
+        public async Task<T> ReadJson<T>()
+            => (await response.Content.ReadFromJsonAsync<T>(Json, Ct))!;
+
+        public async Task<string?> ReadErrorCode()
+            => (await response.Content.ReadFromJsonAsync<ErrorResponse>(Json, Ct))?.Code;
+
+        /// <summary>
+        ///     The raw Set-Cookie header for the session cookie, or null.
+        /// </summary>
+        public string? GetSessionSetCookie()
+            => response.Headers.TryGetValues("Set-Cookie", out var values)
+                   ? values.FirstOrDefault(v => v.StartsWith($"{NotesApiFactory.CookieName}=", StringComparison.Ordinal))
+                   : null;
+
+        /// <summary>
+        ///     The value of the session cookie set by the response, or null.
+        /// </summary>
+        public string? GetSessionCookie()
+        {
+            var header = response.GetSessionSetCookie();
+            if (header is null)
+                return null;
+
+            var value = header[(NotesApiFactory.CookieName.Length + 1)..].Split(';')[0];
+            return value.Length == 0
+                       ? null
+                       : value;
+        }
+
+        public async Task AssertError(HttpStatusCode statusCode, string code)
+        {
+            Assert.Equal(statusCode, response.StatusCode);
+            Assert.Equal(code, await response.ReadErrorCode());
+        }
+    }
+}
