@@ -18,13 +18,14 @@ public static class Changes
 
     public static object Note
     (
-        Guid    id,
-        long?   baseRevision = null,
-        string  title        = "Title",
-        string? text         = "Text",
-        Guid?   groupId      = null,
-        string  sortKey      = "a",
-        bool    deleted      = false
+        Guid     id,
+        long?    baseRevision = null,
+        string   title        = "Title",
+        string?  text         = "Text",
+        Guid?    groupId      = null,
+        string   sortKey      = "a",
+        bool     deleted      = false,
+        NoteType type         = NoteType.Text
     )
         => new
         {
@@ -32,7 +33,7 @@ public static class Changes
             baseRevision,
             deleted,
             groupId,
-            type = NoteType.Text,
+            type,
             title,
             text,
             items = (object[]?) null,

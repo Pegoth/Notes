@@ -61,6 +61,8 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - EF Core opens SQLite connections with foreign keys on, so `ExecuteDeleteAsync` on sessions or users cascades in the database (child device sessions, a user's data). A test covers the device-session case.
 - `WidgetController` must not derive from `ControllerWithUserBase`. That base's `[Authorize]` (the `Session` default policy) would be combined with the `Device` policy.
 - MVC adds an implicit `[Required]` to non-nullable reference properties, and it also rejects empty strings. The sync change DTOs opt out with `[ValidateNever]` (allowed on classes), and `SyncService` validates them itself. JSON can still put a null into a non-nullable property, so its checks take nullable parameters (`IsLength(string?)`, `ContainsNull()`), which ReSharper's cleanup leaves alone.
+- Sync validation is a little stricter than plan §2.7 first said, and the user accepted it: a checklist entry id can't be `Guid.Empty`. A null checklist entry or a null `children` list rejects only that change (`Rejected`, `Invalid`). Only a null array or a null change fails the whole push with 400.
+- The server applies a no-op change (an update identical to the server row, or a delete of a tombstone) only when its base revision matches. With an outdated base it returns `Conflict`. The client's echo check (plan §3.7) catches the identical update. For deletes, the user decided that P5's merge treats "deleted on both sides" as done: when the local record and the server entity are both deleted, take the server tombstone and clear `dirty`, without another push.
 - EF's `Database.BeginTransactionAsync()` is `BEGIN IMMEDIATE` on SQLite (a write lock). For a read snapshot use `BeginDeferredTransactionAsync` (`Utils/Extensions.cs`). EF creates the database in WAL mode.
 - `Guid.CreateVersion7()` ids made in the same millisecond aren't ordered. Sort both sides before comparing id lists in tests.
 - TestServer requests have no remote IP, so all anonymous requests in one test share a single per-IP rate-limit partition (10/s, and the `login` policy's 10/min). Keep a test under 10 logins.
@@ -127,7 +129,7 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - Controllers that need a user derive from `Controllers/Base/ControllerWithUserBase`, which carries `[Authorize]` and provides `UserId`, `SessionId`, `SessionKind` and `Error(status, code, message)`. Error codes are constants in `Utils/ErrorCodes.cs`.
 - Sync (plan §2.7):
   - `ISyncService` (scoped) runs pulls in a deferred transaction and pushes in an immediate one; `SyncController` only checks the batch size and null changes. The limits are constants on `SyncService`.
-  - `Utils/SyncMaps.cs` holds the group and note projections and the checklist tree conversions, shared by sync and the widget.
+  - `Utils/SyncMaps.cs` holds the sync projections of groups and notes and the checklist tree conversions. `WidgetController` has its own projections, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
   - `WidgetController` (Device policy) serves `GET /api/Widget` with the sync revision as its ETag.
   - `MaintenanceService` also purges old tombstones and raises `PurgedRevision`.
   - Tests build change bodies with `Infrastructure/Changes.cs` and call `Push`/`Pull`/`CreateUser` from `TestExtensions`.

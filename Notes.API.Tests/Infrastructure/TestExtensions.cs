@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Mime;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Notes.API.Models.Responses;
@@ -83,6 +85,12 @@ public static class TestExtensions
                                    groups = groups ?? [],
                                    notes  = notes ?? []
                                });
+
+        /// <summary>
+        ///     Pushes a hand-written JSON body, for malformed requests.
+        /// </summary>
+        public Task<HttpResponseMessage> PushJson(string json)
+            => client.PostAsync("/api/Sync", new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json), Ct);
 
         public async Task<SyncPushResponse> Push(object[]? groups = null, object[]? notes = null)
         {

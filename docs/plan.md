@@ -466,14 +466,15 @@ The server is a plain optimistic-concurrency store. All merge policy lives in th
 - **Validation:**
   - A malformed body fails the whole push with 400 `InvalidRequest`: bad JSON, a missing required property, a null array or a null change.
   - Everything else is checked per change and gives `Rejected` with `error: Invalid` and the reason in `message`. The change DTOs carry `[ValidateNever]`, so MVC's implicit `[Required]` (which also rejects empty strings) doesn't apply to them.
-  - Rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, and is stored as sent (not trimmed); a title is at most 500 characters and may be empty; a text note needs `text` (at most 100 000 characters, may be empty) and no `items`; a checklist needs `items` and no `text`; the checklist limits from §2.4 apply, with root entries at depth 1; the sort key matches `^[0-9A-Za-z]{1,256}$`.
+  - Rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, and is stored as sent (not trimmed); a title is at most 500 characters and may be empty; a text note needs `text` (at most 100 000 characters, may be empty) and no `items`; a checklist needs `items` and no `text`; the checklist limits from §2.4 apply, with root entries at depth 1, and an entry id isn't `Guid.Empty`; the sort key matches `^[0-9A-Za-z]{1,256}$`.
+  - A null checklist entry or a null `children` list rejects only that change (`Invalid`); it isn't a malformed body.
   - Deletes are checked for the id only.
 - **Limits:** more than 200 changes (groups and notes together) gives 413 `TooManyChanges`. The 200-change cap doesn't bound the body size, so Kestrel's 30 MB request limit still applies; P5 may also split batches by size.
 - **Results:**
   - `message` explains an `Invalid` rejection; it is for diagnostics, not for display.
   - Rejected results never carry an entity.
   - An Applied delete of a row the server doesn't have carries no entity either. The client drops the record.
-- **No-op changes:** an update identical to the server row, or a delete of a tombstone, is Applied without a new revision.
+- **No-op changes:** an update identical to the server row, or a delete of a tombstone, is Applied without a new revision when its base revision matches. With an outdated base it is a Conflict like any other change; the client resolves it (§3.7 echo detection, §3.8 "deleted on both sides").
 - **Tombstones:** a note tombstone also clears `GroupId`; type and sort key stay. An update based on a tombstone's revision brings it back (edit beats delete).
 - **Group delete:**
   - The notes moved out of the group keep their `UpdatedAt`; only `GroupId` and `Revision` change.
@@ -785,6 +786,8 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 ### 3.8 Merge rules (`sync/merge.ts` and friends; pure functions covered by vitest)
 **Shortcuts:** if local equals server, keep it; if local equals base, take server; if server equals base, take local.
+
+**Deleted on both sides:** when the local record and the server entity are both deleted, the delete is done: take the server tombstone and clear `dirty`, without another push. This also covers a Conflict, which the server returns for a delete of a tombstone with an outdated base revision.
 
 **Field rules**
 | Field | Rule |

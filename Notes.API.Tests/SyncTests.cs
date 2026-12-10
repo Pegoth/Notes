@@ -284,14 +284,19 @@ public class SyncTests
                                            Changes.Note(Guid.CreateVersion7(), title: new('x', 501)),
                                            Changes.Note(Guid.CreateVersion7(), text: new('x', 100_001)),
                                            Changes.Note(Guid.CreateVersion7(), text: null),
+                                           Changes.Note(Guid.CreateVersion7(), type: (NoteType) 5),
                                            Changes.Checklist(Guid.CreateVersion7(), [Changes.Item(duplicate, "1"), Changes.Item(duplicate, "2")]),
+                                           Changes.Checklist(Guid.CreateVersion7(), [Changes.Item(Guid.Empty, "Empty id")]),
+                                           Changes.Checklist(Guid.CreateVersion7(), [null!]),
+                                           Changes.Checklist(Guid.CreateVersion7(), [Changes.Item(Guid.CreateVersion7(), "No children list", children: null!)]),
                                            Changes.Checklist(Guid.CreateVersion7(), [Chain(9)]),
                                            Changes.Checklist(Guid.CreateVersion7(), [Changes.Item(Guid.CreateVersion7(), new('x', 2001))]),
                                            Changes.Checklist(Guid.CreateVersion7(), [.. Enumerable.Range(0, 2001).Select(i => Changes.Item(Guid.CreateVersion7(), i.ToString()))])
                                        ]);
 
+        // A null entry or children list inside a checklist rejects only that change, unlike a null change
         Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 4)], result.Groups.Select(r => r.Status));
-        Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 10)], result.Notes.Select(r => r.Status));
+        Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 14)], result.Notes.Select(r => r.Status));
         Assert.All(result.Groups.Skip(1), r => Assert.Equal(ErrorCodes.Invalid, r.Error));
         Assert.All(result.Notes.Skip(1), r => Assert.Equal(ErrorCodes.Invalid, r.Error));
 
@@ -344,14 +349,18 @@ public class SyncTests
                    });
     }
 
-    [Fact]
-    public async Task Push_NullChange_Returns400()
+    [Theory]
+    [InlineData("""{"groups": [], "notes": [null]}""")]
+    [InlineData("""{"groups": null, "notes": []}""")]
+    [InlineData("""{"groups": []}""")]
+    [InlineData("""{"groups": [""")]
+    public async Task Push_MalformedBody_Returns400(string json)
     {
         await using var factory = new NotesApiFactory();
         var             client  = factory.CreateApiClient();
         await client.LoginAsAdmin();
 
-        var response = await client.PushRaw(notes: [null!]);
+        var response = await client.PushJson(json);
 
         await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
     }
