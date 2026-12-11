@@ -35,6 +35,7 @@ declare module 'vue' {
     RouterView: typeof import('vue-router')['RouterView']
     SettingsAbout: typeof import('./components/SettingsAbout.vue')['default']
     SettingsAccount: typeof import('./components/SettingsAccount.vue')['default']
+    SettingsAndroid: typeof import('./components/SettingsAndroid.vue')['default']
     SettingsGroups: typeof import('./components/SettingsGroups.vue')['default']
     SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']
     SettingsSync: typeof import('./components/SettingsSync.vue')['default']

@@ -32,6 +32,7 @@
   import type { SubmitEventPromise } from "vuetify"
   import { getLoginRedirect } from "@/router"
   import { useApi } from "@/services/api.ts"
+  import { getNativeInfo, isNativeApp, notifyLoggedIn } from "@/services/native.ts"
   import { requestPersistentStorage } from "@/services/storage.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
@@ -55,8 +56,16 @@
 
     loggingIn.value = true
     try {
-      const me = await authApi.login({ userName: username.value, password: password.value, kind: "Web" })
+      // Inside the Android app the session is an App session, named after the device
+      const native = await getNativeInfo()
+      const me = await authApi.login({
+        userName: username.value,
+        password: password.value,
+        kind: isNativeApp ? "App" : "Web",
+        deviceName: native?.deviceName
+      })
       sessionStore.set(me)
+      notifyLoggedIn()
       // Not awaited: Firefox asks the user, which mustn't hold up the login
       void requestPersistentStorage()
       // The first sync fills the local data before the notes are shown; a failure is retried in the background

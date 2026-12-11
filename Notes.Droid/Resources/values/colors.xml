@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<resources>
+    <!-- Vuetify's light primary, as in the SPA's manifest -->
+    <color name="primary">#1867C0</color>
+    <color name="ic_launcher_background">#1867C0</color>
+</resources>

@@ -9,6 +9,7 @@
         <!-- A password change logs out other sessions, so the list is loaded again -->
         <SettingsSessions :key="sessionsKey" />
         <SettingsSync />
+        <SettingsAndroid v-if="isNativeApp" />
         <SettingsAbout />
       </div>
     </div>
@@ -16,6 +17,8 @@
 </template>
 
 <script setup lang="ts">
+  import { isNativeApp } from "@/services/native.ts"
+
   const { t } = useI18n()
   const sessionsKey = ref(0)
 </script>

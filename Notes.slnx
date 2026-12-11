@@ -2,5 +2,6 @@
   <Project Path="Notes.API.Tests/Notes.API.Tests.csproj" />
   <Project Path="Notes.API/Notes.API.csproj" />
   <Project Path="Notes.Aspire/Notes.Aspire.csproj" Id="fde48acc-01b3-44b3-8323-0b532a84f130" />
+  <Project Path="Notes.Droid/Notes.Droid.csproj" />
   <Project Path="Notes.Persistence/Notes.Persistence.csproj" Id="027cf3a0-994c-4c5b-af02-fbb5a86a8f85" />
 </Solution>

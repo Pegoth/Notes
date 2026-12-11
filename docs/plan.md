@@ -17,8 +17,8 @@ It must follow the house conventions for solution layout, code style, look and f
 - The CLAUDE.md "Reference project" section records the same pointer (§7).
 
 **Machine state (checked):**
-- Installed: .NET SDK 11.0.101 (the only SDK), Aspire CLI 17.0.0, `jb` (ReSharper CLI) 2026.3, bun 1.4.4, and adb in `E:\Programs\platform-tools`.
-- Missing: the `android` workload, the Android SDK and a JDK. They are installed in P9, after asking the user.
+- Installed: .NET SDK 11.0.101 (the only SDK), Aspire CLI 17.0.0, `jb` (ReSharper CLI) 2026.3 and bun 1.4.4.
+- The Android toolchain (the `android` workload, the Android SDK and a JDK) was installed in P9 through the Visual Studio Installer (§4.6). adb and `sqlite3` now come from the SDK's `platform-tools`.
 
 ## Decisions
 
@@ -69,7 +69,7 @@ It must follow the house conventions for solution layout, code style, look and f
 ### 1.1 Layout
 ```
 Notes/
-├─ Notes.slnx              # Notes.API, Notes.Persistence, Notes.Aspire, Notes.API.Tests
+├─ Notes.slnx              # Notes.API, Notes.Persistence, Notes.Aspire, Notes.API.Tests, Notes.Droid (from P9)
 ├─ Notes.sln.DotSettings   # ReSharper abbreviations only (API, DB, ID, IP, URL, UI)
 ├─ dotnet-tools.json       # nswag.consolecore 14.8.0, rollForward false
 ├─ Dockerfile
@@ -92,7 +92,7 @@ Notes/
 ├─ Notes.Persistence/
 ├─ Notes.Aspire/
 ├─ Notes.Client/           # not in the slnx; bun; formatted by ESLint only
-└─ Notes.Droid/            # not in the slnx (needs the android workload); formatted by jb using its path
+└─ Notes.Droid/            # in the slnx since P9: the .NET MAUI extension debugs only projects of the loaded solution. It needs the android workload, so CI tests Notes.API.Tests alone
 ```
 - **`.gitignore`:**
   - the standard Visual Studio template;
@@ -208,11 +208,10 @@ Notes/
 - CLAUDE.md records which of the two rules currently applies.
 
 **Steps**
-1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`
-2. From P9: `jb cleanupcode Notes.Droid/Notes.Droid.csproj --profile='Built-in: Full Cleanup'`
-3. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
-4. `bun run lint:fix` in `Notes.Client`
-5. Build, type-check and test again.
+1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'` (covers `Notes.Droid` since P9). Stop the API first: a running `Notes.API` locks its DLLs and the cleanup's build fails.
+2. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
+3. `bun run lint:fix` in `Notes.Client`
+4. Build, type-check and test again.
 
 ### 1.5 Ports
 | What | Port |
@@ -942,7 +941,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - 401 `InvalidCredentials` is a wrong login, not an ended session, so it only shows the alert. Any other 401 clears the session store once, shows `errors.Unauthorized` as a warning and replaces the route with `/login?redirect=<current path>`.
 - `services/reauth.ts` holds the pending password prompt; concurrent 403 `ReauthenticationRequired` responses share one `ReauthDialog`. Cancel rejects the original request without an alert or logout.
 - 426 in P3: at most one reload a minute (a `sessionStorage` timestamp), after `registration.update()` when a service worker exists; within the minute it shows `errors.ClientOutdated`. P8 completes this with the service worker flow (§3.10 "Details settled in P8").
-- The login page sends `kind: "Web"`. P9 makes it send `kind: "App"` and the device name when the bridge is present.
+- The login page sent `kind: "Web"` until P9, which made it send `kind: "App"` and the device name when the bridge is present (§4.6 "Details settled in P9").
 - `PasswordField` (eye toggle, optional 8–256 rule and "must match") and `UserNameField` (`autocomplete="username"`, optional 1–64 rule) are shared by the login page, Settings, `ReauthDialog` and the admin dialogs. Forms that hold a password include a hidden username input for password managers.
 - Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and clearing the fields re-shows the "required" errors.
 - The Sessions list names a session by its device name, else by its user agent ("Firefox · Windows", `utils/userAgent.ts`), else by its kind. Child device sessions are listed under their app session. Changing the password reloads the list.
@@ -992,7 +991,6 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Notes.Droid</RootNamespace>
     <ApplicationId>link.pegoth.notes</ApplicationId>   <!-- permanent: never change after the first install -->
-    <ApplicationTitle>Notes</ApplicationTitle>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
     <NotesServerUrl Condition="'$(NotesServerUrl)'=='' And '$(Configuration)'=='Debug'">http://localhost:9853</NotesServerUrl>
@@ -1015,10 +1013,10 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 **Manifest**
 - On `<application>`: `allowBackup="false"`, `networkSecurityConfig` (cleartext only for `localhost` and `127.0.0.1`), `enableOnBackInvokedCallback="true"`, and an adaptive icon.
-- Permissions: `INTERNET`, and `RECEIVE_BOOT_COMPLETED`, which persisted jobs need to survive a reboot.
+- Permissions: `INTERNET`. P10 adds `RECEIVE_BOOT_COMPLETED`, which persisted jobs need to survive a reboot.
 - Every activity, provider and service gets an explicit Java `Name` under `link.pegoth.notes.*`, because placed widgets and scheduled jobs store class names. Examples: `link.pegoth.notes.widget.AllNotesWidget`, `link.pegoth.notes.work.WidgetRefreshJob`.
 
-**Strings:** `Resources/values/strings.xml` and `values-hu/strings.xml`.
+**Strings:** `Resources/values/strings.xml` and `values-hu/strings.xml`. The app label is `@string/app_name` ("Notes" / "Jegyzetek"), so there is no `ApplicationTitle`.
 
 **Folders**
 - `MainActivity.cs`, `SettingsActivity.cs`, `AppSettings.cs`
@@ -1030,7 +1028,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 ### 4.2 `MainActivity` (WebView host)
 **Activity setup**
 - A plain platform `Activity` (no AndroidX), with `MainLauncher`, `Exported=true` and `LaunchMode=SingleTask`.
-- `ConfigurationChanges` covers orientation, screen size, UI mode, keyboard and density.
+- `ConfigurationChanges` covers orientation, screen size, UI mode, keyboard, density, locale and layout direction, so neither a theme nor a language change recreates the WebView.
 - `WindowSoftInputMode=AdjustResize`.
 
 **Layout and navigation**
@@ -1058,7 +1056,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 **Server URL**
 - Read from `AppSettings` (private SharedPreferences), defaulting to the `NotesServerUrl` assembly metadata.
 - `SettingsActivity` is a native form: URL plus Save, validated with `GET /api/Info`.
-- Changing the URL clears the device token and the widget cache, then reloads.
+- Changing the URL clears the device token (P10 also clears the widget cache), then reloads.
 
 ### 4.3 JS bridge
 **Native side**
@@ -1083,6 +1081,8 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - `openNote {id}` / `openGroup {id}`
   - `deviceTokenInvalid`
   - `syncNow`
+
+**In P9:** `hello`, `theme`, `locale`, `setWidgetRefresh`, `loggedIn`, `clearDeviceToken` and `openNativeSettings` one way, and `hello` and `syncNow` the other. P10 adds `snapshot`, `setDeviceToken`, `openNote`/`openGroup` (with the widget intents) and `deviceTokenInvalid`.
 
 **SPA side** (`services/native.ts`)
 - Detects `window.NotesNative`.
@@ -1160,23 +1160,43 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 **In-app changes:** a `snapshot` from the SPA writes the cache (`source: App`) and immediately re-renders every widget.
 
-### 4.6 Toolchain and debugging (P9; ask before installing)
-```powershell
-dotnet workload install android     # elevated if dotnet lives in Program Files
-dotnet build Notes.Droid/Notes.Droid.csproj -t:InstallAndroidDependencies -f net11.0-android `
-  -p:AndroidSdkDirectory=E:\Programs\Android\sdk -p:JavaSdkDirectory=E:\Programs\Android\jdk -p:AcceptAndroidSDKLicenses=True
-# User environment variables: ANDROID_HOME=E:\Programs\Android\sdk, JAVA_HOME=E:\Programs\Android\jdk
-```
+### 4.6 Toolchain and debugging (P9)
+**Install** through the Visual Studio Installer (Visual Studio Community 2026, Modify → ".NET Multi-platform App UI development"), not with `dotnet workload install` or `-t:InstallAndroidDependencies`:
+| Component | Id | Brings |
+|---|---|---|
+| .NET MAUI for Android | `Microsoft.VisualStudio.ComponentGroup.Maui.Android` | ".NET SDK for Android" (`android`), the .NET Android workload 37.2.31 for SDK band 11.0.100; Visual Studio's Android SDK Manager, Device Manager and debugger |
+| Android SDK setup | `Component.Android.SDK.MAUI` | platforms android-37.0 and android-36, build-tools 37.0.0, platform-tools 37.0.1 and cmdline-tools in `C:\Program Files (x86)\Android\android-sdk` |
+| OpenJDK | `Component.OpenJDK` | Microsoft OpenJDK 21 in `C:\Program Files\Android\openjdk\jdk-21.0.13.1` |
+
 **Setup notes**
-- Keep only one adb on PATH, because two versions keep restarting each other's server.
-- Use a physical phone with USB or Wi-Fi debugging, or an emulator (`sdkmanager "emulator" "system-images;android-<latest ≥35>;google_apis;x86_64"`; needs the Windows Hypervisor Platform).
+- Visual Studio records both folders in `HKCU\Software\Xamarin\VisualStudio\18.0_<instance>\Android` (`AndroidSdkDirectory`, `JavaSdkDirectory`). Neither `ANDROID_HOME` nor `JAVA_HOME` is set, and `dotnet build` finds both by itself (verified in P9). The SDK's own `sdkmanager` and `avdmanager` do need `JAVA_HOME`, and `sdkmanager` needs an elevated shell, because the SDK is under Program Files (x86).
+- `net11.0-android` targets API 37 with this workload.
+- Keep only one adb on PATH, because two versions keep restarting each other's server. PATH has `C:\Program Files (x86)\Android\android-sdk\platform-tools` (adb 37.0.1, and `sqlite3` 3.50); the older `E:\Programs\platform-tools` (adb 36.0.0) is no longer on it.
+- Use a physical phone with USB or Wi-Fi debugging, or an emulator added with Visual Studio's Android Device Manager (an API 35+ x86_64 image; needs the Windows Hypervisor Platform).
 
 **Running and debugging**
 - Dev loop: `adb reverse tcp:9853 tcp:9853` (and `tcp:9851` for the prod-like build), then `dotnet build Notes.Droid/Notes.Droid.csproj -t:Run -f net11.0-android`.
 - In Debug the WebView loads the Vite dev server, so HMR works inside the app.
-- WebView JavaScript: `chrome://inspect` (or `edge://inspect`).
-- Native breakpoints: Rider or Visual Studio. VS Code with the .NET MAUI extension is unverified for non-MAUI projects; try it in P9.
+- VS Code tasks: `android: reverse`, `android: run` (reverse, then `-t:Run`) and `android: logcat`.
+- WebView JavaScript: `chrome://inspect` (or `edge://inspect`). Debug builds expose the DevTools socket `webview_devtools_remote_<pid>`; `adb forward tcp:9229 localabstract:webview_devtools_remote_<pid>` makes it reachable over CDP (`http://localhost:9229/json`) for scripted checks.
+- Native breakpoints work in VS Code with the .NET MAUI extension (verified in P9 with 11.0.179): the launch configuration "Android app" (`type: maui`, `project` set to `Notes.Droid.csproj`) runs the task `android: debug build` (`android: reverse`, then the extension's `maui: Build`), deploys and attaches the CoreCLR debugger. Pick the device first with ".NET MAUI: Select Android Device" or the `{ }` item next to "C#" in the status bar. Visual Studio and Rider also work.
+- The extension warns that `platforms;android-37.0` is missing: the Visual Studio Installer put that platform in without its `package.xml`, so `sdkmanager --list_installed` doesn't list it. The build uses it anyway; ignore the warning.
 - Logs: `adb logcat -s Notes:V WebConsole:V`.
+
+**Emulator notes (P9)**
+- The AVD `pixel_7_pro` (Pixel 7 Pro, `system-images;android-36.1;google_apis_playstore;x86_64`, Android 16, WebView 134) runs on emulator 35.5.10 from Visual Studio. Its default GPU mode failed with "Could not start emulator using HOST GPU Mode"; `emulator -avd pixel_7_pro -gpu swiftshader_indirect` works. Device Manager's Start worked on a later try.
+- Airplane mode doesn't cut the app off from the PC: `adb reverse` runs over the adb connection. To make the server unreachable, remove the reverse (`adb reverse --remove tcp:9851`).
+- `adb shell input` taps can be taken as stylus input, which opens Gboard's handwriting tutorial over the page. Use `input touchscreen tap`, and turn handwriting off with `adb shell settings put secure stylus_handwriting_enabled 0`.
+
+**Details settled in P9** (§4.1–§4.3)
+- **Look:** a status-bar strip (a `View` sized from the top inset) takes the app bar colour, `#1867C0` light and `#2196F3` dark, so the page doesn't sit under the status bar. The left, right and bottom insets (system bars, cutout, IME) pad the root. The page background is `#FFFFFF` or `#121212`, the navigation bar is transparent with dark icons on light pages. The launcher icon is an adaptive icon: the `favicon.svg` glyph in white on `#1867C0`, also used as the monochrome layer.
+- **Theme and language:** the SPA sends `theme` and `locale` on start and on every change. The app stores them and applies them with `UiModeManager.SetApplicationNightMode` and `LocaleManager.ApplicationLocales`, so `SettingsActivity` and the error view follow the app rather than the system. Before the first `theme`, the system night mode applies.
+- **Navigation:** `ShouldOverrideUrlLoading` keeps main-frame URLs of the loaded origin in the WebView and opens everything else with an `ActionView` intent. Switching servers clears the WebView history once the new page has loaded, so Back never returns to the old server.
+- **Error view:** shown on a main-frame `OnReceivedError` or an HTTP status ≥ 500, and hidden by the next successful load. It is opaque (the theme background) and clickable, so the WebView's own error page stays hidden. Its texts are set when it is shown, so they follow the current language. Retry reloads the current URL of the loaded origin; Settings opens `SettingsActivity`. With the service worker installed, an unreachable server never shows it: the cached app loads.
+- **`SettingsActivity`:** `AppSettings.NormalizeServerUrl` accepts http or https with a host, no user info, no path beyond `/`, no query or fragment, and keeps scheme, host and port. Plain http is allowed only for `localhost` and `127.0.0.1` (matching the network security config). Save checks `GET /api/Info` (10 s timeout): an answer with an error status or without a positive `protocolVersion` is "not a Notes server", a failed connection is "the server didn't answer: <reason>". Saving the default URL removes the stored value. `MainActivity.OnResume` reloads when the URL changed, else it sends `syncNow`.
+- **Bridge:** messages from other frames are ignored. `setWidgetRefresh` accepts only `AppSettings.WidgetRefreshChoices` (0, 15, 30, 60, 120, 360). The bridge DTOs are in `Bridge/BridgeMessages.cs` with a source-generated `NotesJsonContext`.
+- **SPA:** `main.ts` calls `startNative()` after mounting. The login page waits up to 1 s for the hello (`getNativeInfo()`), sends `kind: "App"` and its `deviceName`, and posts `loggedIn` after the session is stored. Logout posts `clearDeviceToken` after deleting the local data. Settings shows the "Android app" card (`SettingsAndroid.vue`, `#android`): the server, the app version and device name, the widget refresh choice (it takes effect with P10's job) and "Change server".
+- **Cookies on one host:** cookies don't depend on the port, so a session cookie from :9853 also works on :9851. A server switch between two local ports still shows the login page, because each origin has its own cached session (`stores/session.ts`).
 
 ---
 
@@ -1214,7 +1234,7 @@ dotnet build Notes.Droid/Notes.Droid.csproj -t:InstallAndroidDependencies -f net
 
 **`.github/workflows/build_deploy.yml`** (push to `master`)
 1. **`test` job:**
-   - `actions/setup-dotnet` (`dotnet-version: 11`, private-feed `source-url`, `NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`), then `dotnet test`.
+   - `actions/setup-dotnet` (`dotnet-version: 11`, private-feed `source-url`, `NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`), then `dotnet test Notes.API.Tests/Notes.API.Tests.csproj` (not the solution, which holds the Android app since P9).
    - `oven-sh/setup-bun`, then `bun install --frozen-lockfile`, `bun run lint`, `bun run type-check` and `bun run test`.
 2. **`build-and-push-image` job**, after `test`:
    - `actions/checkout@v7`, `docker/login-action@v4` (ghcr.io), `docker/metadata-action@v6`, `docker/build-push-action@v7`.
@@ -1239,7 +1259,7 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
   - "Client (Firefox)": url `http://localhost:9853`, `webRoot` = `Notes.Client`, `port: 6001`, `preLaunchTask: wait-for-client`.
   - A compound "Aspire + Firefox" with `stopAll`.
 - `tasks.json`:
-  - `build`: `dotnet build Notes.slnx` with `$msCompile`.
+  - `build`: `dotnet build Notes.Aspire/Notes.Aspire.csproj` with `$msCompile` (since P9; the solution would also build the Android app).
   - `wait-for-client`: PowerShell polls `http://localhost:9853` for up to 3 minutes.
   - `android: reverse`, `android: run` and `android: logcat`.
 - `extensions.json`: `microsoft-aspire.aspire-vscode`, `ms-dotnettools.csharp`, `firefox-devtools.vscode-firefox-debug`.
@@ -1341,10 +1361,10 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 - Aspire 17 `AddDotnetProject` with both an http and an https endpoint (P1).
 - `vite-plugin-pwa` 2 with Vite 8's Rolldown build (P8). Verified in P8: 2.0.0 builds and precaches correctly.
 - `vue-draggable-plus` inside a CSS grid with touch (P6).
-- `Xamarin.AndroidX.WebKit` 1.18 `AddWebMessageListener`, and `RemoteCollectionItems` from C# (P9/P10).
-- `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9).
+- `Xamarin.AndroidX.WebKit` 1.18 `AddWebMessageListener`, and `RemoteCollectionItems` from C# (P9/P10). Verified in P9: `AddWebMessageListener` works (`window.NotesNative` is injected and the hello round trip works). `RemoteCollectionItems` is still to check in P10.
+- `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9). Verified in P9: it fires for both. Chromium only counts a history entry for Back when a user gesture created it, so `CanGoBack()` stays false after a scripted `pushState` (for example one sent over CDP); test Back with real taps.
 - Periodic job frequency when the app is in a rarely-used standby bucket (P10). Measure it with `dumpsys jobscheduler`; the in-app snapshot still updates the widgets immediately.
-- VS Code debugging of non-MAUI Android projects (P9).
+- VS Code debugging of non-MAUI Android projects (P9). Verified in P9: the .NET MAUI extension debugs `Notes.Droid` (§4.6).
 - SQLite3MC's linux-x64 library (`libsqlite3mc.so`) on the `aspnet` image (P7.2). The publish output contains it, but a container run with `DATABASE_KEY` was not tested yet.
 
 **Open items for the user**

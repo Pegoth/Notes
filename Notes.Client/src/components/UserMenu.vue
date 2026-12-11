@@ -52,6 +52,7 @@
 <script setup lang="ts">
   import { useIntervalFn, useNow } from "@vueuse/core"
   import { endSession, useApi } from "@/services/api.ts"
+  import { clearNativeDeviceToken } from "@/services/native.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
 
@@ -88,6 +89,8 @@
     try {
       await authApi.logout()
       await syncStore.deleteLocalData()
+      // The widgets' device session ended with this session (P10 also clears the widgets)
+      clearNativeDeviceToken()
       await endSession()
     } finally {
       loggingOut.value = false

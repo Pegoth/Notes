@@ -1,0 +1,118 @@
+using System.Text.Json;
+using Android.Content.PM;
+using Android.Views;
+using Android.Views.InputMethods;
+using _Microsoft.Android.Resource.Designer;
+using IOException = Java.IO.IOException;
+using Object = Java.Lang.Object;
+using String = Java.Lang.String;
+
+namespace Notes.Droid;
+
+/// <summary>
+///     The native settings: the server address, checked with GET /api/Info before it is saved (plan §4.2).
+/// </summary>
+[Activity(Name = "link.pegoth.notes.SettingsActivity",
+          Label = "@string/settings_title",
+          Exported = false,
+          WindowSoftInputMode = SoftInput.AdjustResize,
+          ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout)]
+public sealed class SettingsActivity : Activity
+{
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    private AppSettings settings   = null!;
+    private EditText    urlField   = null!;
+    private TextView    status     = null!;
+    private Button      saveButton = null!;
+
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        SetContentView(ResourceConstant.Layout.activity_settings);
+
+        settings   = new(this);
+        urlField   = FindViewById<EditText>(ResourceConstant.Id.server_url)!;
+        status     = FindViewById<TextView>(ResourceConstant.Id.server_status)!;
+        saveButton = FindViewById<Button>(ResourceConstant.Id.server_save)!;
+
+        FindViewById(ResourceConstant.Id.settings_root)!.SetOnApplyWindowInsetsListener(new InsetsListener());
+        FindViewById<TextView>(ResourceConstant.Id.server_url_default)!.Text = GetString(ResourceConstant.String.server_url_default, new String(AppSettings.DefaultServerUrl));
+
+        urlField.Text    =  settings.ServerUrl;
+        saveButton.Click += (_, _) => _ = SaveAsync();
+        urlField.EditorAction += (_, e) =>
+        {
+            e.Handled = e.ActionId == ImeAction.Done;
+            if (e.Handled)
+                _ = SaveAsync();
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!saveButton.Enabled)
+            return;
+
+        if (AppSettings.NormalizeServerUrl(urlField.Text) is not {} url)
+        {
+            ShowStatus(GetString(ResourceConstant.String.invalid_url));
+            return;
+        }
+
+        if (!AppSettings.IsCleartextAllowed(url))
+        {
+            ShowStatus(GetString(ResourceConstant.String.cleartext_url));
+            return;
+        }
+
+        saveButton.Enabled = false;
+        ShowStatus(GetString(ResourceConstant.String.checking));
+        try
+        {
+            if (await Http.GetFromJsonAsync($"{url}/api/Info", NotesJsonContext.Default.InfoResponse) is not { ProtocolVersion: > 0 })
+            {
+                ShowStatus(GetString(ResourceConstant.String.not_notes));
+                return;
+            }
+        }
+
+        // It answered, but with an error status or something other than the Info JSON
+        catch (Exception e) when (e is JsonException or HttpRequestException { StatusCode: not null })
+        {
+            ShowStatus(GetString(ResourceConstant.String.not_notes));
+            return;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        {
+            ShowStatus(GetString(ResourceConstant.String.unreachable, new String(e.Message)));
+            return;
+        }
+        finally
+        {
+            saveButton.Enabled = true;
+        }
+
+        // MainActivity loads the new server when it resumes
+        if (url != settings.ServerUrl)
+            settings.ChangeServerUrl(url);
+
+        Finish();
+    }
+
+    private void ShowStatus(string text)
+    {
+        status.Text       = text;
+        status.Visibility = ViewStates.Visible;
+    }
+
+    private sealed class InsetsListener : Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View view, WindowInsets insets)
+        {
+            var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime());
+            view.SetPadding(bars.Left, bars.Top, bars.Right, bars.Bottom);
+            return WindowInsets.Consumed!;
+        }
+    }
+}

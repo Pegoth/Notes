@@ -22,7 +22,7 @@ jobs:
         env:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Test server
-        run: dotnet test Notes.slnx
+        run: dotnet test Notes.API.Tests/Notes.API.Tests.csproj
       - name: Setup bun
         uses: oven-sh/setup-bun@v2
       - name: Install client packages

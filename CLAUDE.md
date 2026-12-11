@@ -33,7 +33,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P7.1 Notes UI changes | Done 2026-12-11 |
 | P7.2 Checklist entries table and encryption at rest | Done 2026-12-11 |
 | P8 PWA and offline | Done 2026-12-11 |
-| P9 Android shell | Not started |
+| P9 Android shell | Done 2026-12-11 |
 | P10 Widgets and Android CI | Not started |
 
 **Open questions:**
@@ -43,18 +43,20 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 
 P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
 
-**Verified risks:** `vite-plugin-pwa` 2.0.0 works with Vite 8's Rolldown build (P8).
+**Verified risks:**
+- `vite-plugin-pwa` 2.0.0 works with Vite 8's Rolldown build (P8).
+- `AddWebMessageListener` from `Xamarin.AndroidX.WebKit` 1.18 works: `window.NotesNative` is injected into the server's pages and the hello round trip works (P9).
+- `DoUpdateVisitedHistory` fires for both `pushState` and `replaceState` (P9). See the gotcha on scripted history entries below.
+- VS Code debugs `Notes.Droid` with the .NET MAUI extension 11.0.179 through the launch configuration "Android app" (P9, plan §4.6). It needs the project in `Notes.slnx`.
 
-**Next step:** P9 (Android shell). If a new session's first message asks to continue, that is the go-ahead for P9. The rules are in plan §4.1–§4.3 and §4.6, and the checks in the P9 row of §6. Before anything else:
-- Ask the user before installing the toolchain (plan §4.6: the `android` workload, the Android SDK and a JDK). None of it is installed yet.
-- Then verify the plan §9 risks marked P9 (`AddWebMessageListener` in `Xamarin.AndroidX.WebKit` 1.18, `DoUpdateVisitedHistory` for `pushState`/`replaceState`, VS Code debugging of non-MAUI Android projects) and record the outcomes here.
+**Next step:** P10 (widgets and Android CI). If a new session's first message asks to continue, that is the go-ahead for P10. The rules are in plan §4.3–§4.5 and §5, the checks in the P10 row of §6 and the §8 Android checklist. Before anything else, verify the plan §9 risks marked P10 (`RemoteCollectionItems` from C#, the periodic job frequency in a rarely-used standby bucket) and record the outcomes here.
 
-Where P9 plugs in:
-- `services/native.ts` doesn't exist yet (plan §3.1).
-- The login page still sends `kind: "Web"` (see the P9 gotcha below), and logout has no native calls yet (plan §3.8 "Not in P5").
-- Settings gets the "Android app" section.
-- The formatting pass gains its step 2 (`Notes.Droid`).
-- The offline cold-start check runs against `publish:local` on :9851, which now has the service worker.
+Where P10 plugs in:
+- The bridge has the P9 messages only (plan §4.3 "In P9"). P10 adds `snapshot`, `setDeviceToken`, `openNote`/`openGroup` with the widget intents, and `deviceTokenInvalid`; `native.ts` gets the snapshot publisher and the device-token flow (plan §3.8 step 6).
+- The manifest gains `RECEIVE_BOOT_COMPLETED` with the persisted job, and `AppSettings.ChangeServerUrl` must also clear the widget cache.
+- The Settings "Android app" card already stores the widget refresh choice (`AppSettings.WidgetRefreshMinutes`); the job must read it.
+- `android.yml` must build `Notes.Droid/Notes.Droid.csproj` itself; `build_deploy.yml` tests `Notes.API.Tests` alone, because the solution now holds the Android app.
+- The release keystore is the user's to create and back up (plan §9 "Open items").
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -90,7 +92,6 @@ Where P9 plugs in:
 - `PasswordField` puts its eye toggle in the `append-inner` slot rather than using `append-inner-icon`, because Vuetify names a clickable input icon `"<label> appended action"` and has no prop to change that. Do the same for any other clickable field icon.
 - In `bun dev`, Vite sometimes reloads the page after optimizing a new dependency, which loses a click in flight; re-check before calling it a bug.
 - Chromium logs every 4xx/5xx response as a console "Failed to load resource" error. During Playwright checks those are expected; look for other errors.
-- P9: the login page sends `kind: "Web"` (`pages/login.vue`); it must send `kind: "App"` and the device name when the Android bridge is present.
 - The dev database is the repo-root `dev.db`; Playwright checks change it. The seeded `admin`/`admin` was left as is after P3. After the P6 check, `admin` holds a few test notes (one a conflict copy), a 17-entry checklist and the group "Utazás"; P7 added the nested checklist "P7 test".
 - Two-profile Playwright checks: open the second profile with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own module instance, so it can create and edit notes directly.
 - Playwright drags of the notes grid (the plan §9 risk "vue-draggable-plus inside a CSS grid with touch" was checked in P6 and works): `locator.dragTo` works (Sortable uses native HTML5 drag on desktop); raw `page.mouse` moves don't start it. Touch drags work through CDP `Input.dispatchTouchEvent` in a `browser.newContext({ hasTouch: true, isMobile: true })`: hold longer than the 200 ms touch delay, then move. Wait for the 1.5 s sync before closing such a context, or its edits are lost.
@@ -110,7 +111,7 @@ Where P9 plugs in:
 - `textToChecklist` treats a line as a continuation of the previous entry when it is indented at least 4 spaces past that entry's own line (its actual leading spaces, not 2·depth). This keeps over-indented hand-written lines converting as before.
 - `ChecklistPreview` renders 100 rows at a time and adds more when an IntersectionObserver sentinel comes into view. A 2000-entry card otherwise added about 380 ms to the notes page on `publish:local`; now about 40 ms.
 - When Vite re-optimizes dependencies in `bun dev`, the reloaded page can log "onScopeDispose() is called when there is no active effect scope" and "Missing ref owner context". A clean reload doesn't; they aren't app errors.
-- A SQLite command line is at `E:\Programs\platform-tools\sqlite3` (3.44, on the Git Bash path). Copy `dev.db` with `sqlite3 dev.db ".backup '<file>'"`: a plain file copy misses what is still in `dev.db-wal`. A `-readonly` open is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes.
+- A SQLite command line comes with the Android SDK: `C:\Program Files (x86)\Android\android-sdk\platform-tools\sqlite3` (3.50, on PATH since P9). Copy `dev.db` with `sqlite3 dev.db ".backup '<file>'"`: a plain file copy misses what is still in `dev.db-wal`. A `-readonly` open is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes.
 - Checking a fresh full pull in the browser: the Playwright profile's IndexedDB keeps its old copy and only pulls changes, so use `browser.newContext()` in `browser_run_code_unsafe` and log in there. Close that context afterwards.
 - Windows PowerShell 5.1 wraps arrays parsed by `ConvertFrom-Json` as `{"value": [...], "Count": n}` when they are serialized again. Run `Remove-TypeData System.Array` first when comparing JSON in PowerShell.
 - Git Bash turns MSBuild's `/p:Name=value` into a path; write `-p:Name=value`.
@@ -119,10 +120,20 @@ Where P9 plugs in:
 - Chromium (Playwright included) answers `navigator.storage.persist()` with false for a site that isn't installed or used often; Firefox shows a prompt. To see the persistent state in Settings, patch `StorageManager.prototype.persisted` in the page and open the page again through the app's router.
 - `virtual:pwa-register` is a no-op stub in `bun dev` and vitest, so nothing is registered there.
 - Wrong or missing database keys only show when a table is read (`SQLITE_NOTADB`, 26); `PRAGMA key` itself always succeeds. `DatabaseEncryption` uses unpooled connections, because an idle pooled connection blocks the `journal_mode` switch the rekey needs.
+- Android toolchain (plan §4.6): `adb` is `C:\Program Files (x86)\Android\android-sdk\platform-tools\adb.exe` (37.0.1). `dotnet build` finds the SDK and the JDK through the registry; `sdkmanager` and `avdmanager` need `JAVA_HOME=C:\Program Files\Android\openjdk\jdk-21.0.13.1`, and `sdkmanager` needs elevation. Install SDK parts through the Visual Studio Installer, and ask the user first.
+- The .NET MAUI extension warns that `platforms;android-37.0` is missing. The VS Installer put that platform in without its `package.xml`, so `sdkmanager` doesn't list it, but the build uses it. Ignore the warning.
+- The emulator (AVD `pixel_7_pro`, Android 16) once failed in its default GPU mode; `emulator -avd pixel_7_pro -gpu swiftshader_indirect -no-metrics` (run in the background) works. Don't start or stop it while the user is using Device Manager.
+- Checking the app from a script: `adb forward tcp:9229 localabstract:webview_devtools_remote_<pid>` (`adb shell pidof link.pegoth.notes`; the pid changes on every start), then CDP `Runtime.evaluate` on the page listed at `http://localhost:9229/json`. In `bun dev`, `await import("/src/stores/notes.ts")` gives the app's own store; a `publish:local` build has no such paths, so read IndexedDB (`notes-<userId>`) directly. The bun proxy on this machine rejects multi-line arguments; put a long expression in a file.
+- `adb shell input tap` can count as a stylus and open Gboard's handwriting tutorial over the page. Use `input touchscreen tap`; stylus handwriting is off on the emulator now (`settings put secure stylus_handwriting_enabled 0`). Screenshots are 1440×3120. Git Bash rewrites `/sdcard/...` arguments: set `MSYS_NO_PATHCONV=1`.
+- Airplane mode doesn't cut the emulator off from the PC's servers, because `adb reverse` runs over the adb connection. Simulate an unreachable server with `adb reverse --remove tcp:9851`, and restore it afterwards.
+- Chromium counts a history entry for Back only when a user gesture created it: after a `pushState` from a script (CDP, or code that runs without a tap) `webView.CanGoBack()` stays false and Back leaves the app. Test Back with real taps.
+- Cookies don't depend on the port, so the emulator's session cookie from :9853 also works on :9851. The other origin still shows the login page, because each origin caches its own session.
+- `PackageManager.PackageInfoFlags.Of(0)` is ambiguous in the .NET bindings; write `Of((PackageInfoFlagsLong)0)`. `GetString(id, args)` wants `Java.Lang.Object` arguments: wrap strings in `new Java.Lang.String(...)`.
+- A running `Notes.API` locks its DLLs, so `jb cleanupcode Notes.slnx` (which builds) fails with MSB3027 and exit code 4. Stop the API before the formatting pass.
 ## Commands
 
 **.NET (repo root)**
-- Build everything: `dotnet build Notes.slnx`
+- Build everything: `dotnet build Notes.slnx` (includes `Notes.Droid`, which needs the `android` workload)
 - Run the server tests: `dotnet test Notes.slnx` (each test starts the API on its own temporary SQLite file)
 - Run the API alone: `dotnet run --project Notes.API --launch-profile https` (https://localhost:9852, http://localhost:9851)
 - Add an EF migration from `Notes.Persistence`, because the design-time factory in `NotesDbContext.cs` uses `../dev.db`: `dotnet ef migrations add <Name>`. Without a global `dotnet-ef`, use `dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add <Name>`, keeping the version in line with the EF Core packages.
@@ -135,17 +146,24 @@ Where P9 plugs in:
 - Regenerate API types: `bun run restore:dotnet-tools` once, then `bun run generate:api`. The API must be running on https://localhost:9852, because NSwag reads `/openapi/v1.json`.
 
 **Formatting pass**
-1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`
-2. From P9: `jb cleanupcode Notes.Droid/Notes.Droid.csproj --profile='Built-in: Full Cleanup'`
-3. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
-4. `bun run lint:fix` in `Notes.Client`
-5. Build, type-check and test again.
+1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'` (covers `Notes.Droid` since P9). Stop the API first.
+2. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root)
+3. `bun run lint:fix` in `Notes.Client`
+4. Build, type-check and test again.
 
-Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`); re-read it if it changed. `Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out of it, and it isn't in `Notes.slnx`, so `jb` doesn't touch it either.
+Steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`); re-read it if it changed. `Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out of it, and it isn't in `Notes.slnx`, so `jb` doesn't touch it either.
 
 **Whole stack**
 - VS Code F5 "Aspire + Firefox" (`.vscode/launch.json`) needs the Aspire VS Code extension, the Aspire CLI and the Debugger for Firefox extension. The dashboard's Firefox uses debugger port 6000 and the client's uses 6001.
 - Without VS Code: `aspire run` from the repo root (PowerShell).
+
+**Android (`Notes.Droid`, plan §4.6)**
+- Needs the API running and a device or emulator. Debug loads the Vite dev server (`http://localhost:9853`), so run `bun dev` too; `-p:NotesServerUrl=http://localhost:9851` (or the app's Settings) uses the `publish:local` build instead.
+- `adb reverse tcp:9853 tcp:9853` and `adb reverse tcp:9851 tcp:9851` (VS Code task `android: reverse`; redo it after the emulator restarts).
+- Build, install and start: `dotnet build Notes.Droid/Notes.Droid.csproj -t:Run -f net11.0-android` (task `android: run`).
+- Debug: launch configuration "Android app" (.NET MAUI extension; pick the device first with ".NET MAUI: Select Android Device").
+- Logs: `adb logcat -s Notes:V WebConsole:V AndroidRuntime:E` (task `android: logcat`). WebView JavaScript: `chrome://inspect`.
+- `Notes.Droid` is in `Notes.slnx`, because the .NET MAUI extension debugs only projects of the loaded solution. CI tests `Notes.API.Tests` alone, and the VS Code `build` task (the Aspire preLaunchTask) builds `Notes.Aspire`, so neither builds the Android app.
 
 ## Configuration
 
@@ -226,4 +244,12 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - The icons in `public/` were rendered once from `favicon.svg`; nothing generates them during the build.
   - `/api` is never cached by the worker; the local database holds the data.
 
-**Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).
+**Android app** (`Notes.Droid`, plan §4 and its "Details settled in P9")
+- A plain platform `Activity` (no AndroidX besides `Xamarin.AndroidX.WebKit`). `MainActivity` hosts the WebView: insets (system bars, cutout, IME) and a status-bar strip in the app bar colour, predictive Back through `OnBackInvokedDispatcher` (registered only while the WebView can go back, updated from `DoUpdateVisitedHistory`), the native error view, and the theme and language the SPA reports.
+- `AppSettings` (private SharedPreferences) holds the server URL (default from the `NotesServerUrl` assembly metadata), the theme, the language, the widget refresh interval and, from P10, the device token. `SettingsActivity` changes the server URL after checking `/api/Info`.
+- `Bridge/NativeBridge` is the `WebMessageListener` behind `window.NotesNative`. Messages are JSON with a `type` (`Bridge/BridgeMessages.cs`, serialized with the source-generated `NotesJsonContext`, because Release is trimmed). Keep it in step with `Notes.Client/src/services/native.ts`.
+- Every activity (and, from P10, every widget provider and job) has an explicit Java `Name` under `link.pegoth.notes.*`; never rename one. `ApplicationId` `link.pegoth.notes` is permanent.
+- Native strings are in `Resources/values/strings.xml` and `values-hu/strings.xml`; every string needs both.
+- SPA side: `services/native.ts` (`isNativeApp`, `nativeInfo`, `startNative()` from `main.ts`, `getNativeInfo()` for the login page, `notifyLoggedIn`, `clearNativeDeviceToken` on logout, `setWidgetRefresh`, `openNativeSettings`) and the Settings card `SettingsAndroid.vue`, shown only inside the app.
+
+**Deployment:** the GitHub workflow runs the server tests (`Notes.API.Tests`), then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

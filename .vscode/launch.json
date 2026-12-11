@@ -19,6 +19,14 @@
       "webRoot": "${workspaceFolder}/Notes.Client",
       // The dashboard's Firefox uses the default debugger port (6000), so the two launched at once must not share it
       "port": 6001
+    },
+    {
+      // Needs the .NET MAUI extension; pick the emulator or phone in its status bar item first
+      "name": "Android app",
+      "type": "maui",
+      "request": "launch",
+      "project": "${workspaceFolder}/Notes.Droid/Notes.Droid.csproj",
+      "preLaunchTask": "android: debug build"
     }
   ],
   "compounds": [

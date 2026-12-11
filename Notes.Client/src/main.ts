@@ -1,6 +1,7 @@
 import { createApp } from "vue"
 import { registerPlugins } from "@/plugins"
 import { ApiError } from "@/services/api.ts"
+import { startNative } from "@/services/native.ts"
 import { startServiceWorker } from "@/services/pwa.ts"
 import App from "./App.vue"
 import "unfonts.css"
@@ -23,6 +24,9 @@ window.addEventListener("unhandledrejection", event => {
 })
 
 app.mount("#app")
+
+// Inside the Android app: connects to its bridge (needs Pinia for the theme and the language)
+startNative()
 
 // Caches the app for offline use and looks for new versions (ReloadPrompt)
 startServiceWorker()

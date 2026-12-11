@@ -1,0 +1,373 @@
+using Android.Content;
+using Android.Content.PM;
+using Android.Graphics;
+using Android.OS;
+using Android.Util;
+using Android.Views;
+using Android.Webkit;
+using Android.Window;
+using Java.Util;
+using Notes.Droid.Bridge;
+using _Microsoft.Android.Resource.Designer;
+using AndroidSettings = Android.Provider.Settings;
+using Object = Java.Lang.Object;
+
+namespace Notes.Droid;
+
+/// <summary>
+///     Hosts the SPA in a WebView (plan §4.2).
+/// </summary>
+[Activity(Name = "link.pegoth.notes.MainActivity",
+          Label = "@string/app_name",
+          MainLauncher = true,
+          Exported = true,
+          LaunchMode = LaunchMode.SingleTask,
+          WindowSoftInputMode = SoftInput.AdjustResize,
+          ConfigurationChanges = ConfigChanges.Orientation
+                               | ConfigChanges.ScreenSize
+                               | ConfigChanges.SmallestScreenSize
+                               | ConfigChanges.ScreenLayout
+                               | ConfigChanges.UiMode
+                               | ConfigChanges.Keyboard
+                               | ConfigChanges.KeyboardHidden
+                               | ConfigChanges.Navigation
+                               | ConfigChanges.Density
+                               | ConfigChanges.Locale
+                               | ConfigChanges.LayoutDirection)]
+public sealed class MainActivity : Activity
+{
+    public const string LogTag = "Notes";
+
+    private AppSettings  settings     = null!;
+    private NativeBridge bridge       = null!;
+    private WebView      webView      = null!;
+    private View         root         = null!;
+    private View         statusBar    = null!;
+    private View         errorView    = null!;
+    private BackCallback backCallback = null!;
+    private bool         isBackRegistered;
+    private bool         hasLoadFailed;
+    private bool         clearHistoryOnLoad;
+
+    // The origin the WebView was loaded from; OnResume reloads when the settings changed it
+    private string? loadedOrigin;
+
+    #region Back
+    /// <summary>
+    ///     Back goes back in the WebView while it can (closing the note dialog is a history step); otherwise the system handles it and leaves the app.
+    /// </summary>
+    private void UpdateBackCallback()
+    {
+        var canGoBack = webView.CanGoBack();
+        if (canGoBack == isBackRegistered)
+            return;
+
+        if (canGoBack)
+            OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(IOnBackInvokedDispatcher.PriorityDefault, backCallback);
+        else
+            OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(backCallback);
+
+        isBackRegistered = canGoBack;
+    }
+    #endregion
+
+    #region Theme colours
+    // Vuetify's default themes: the app bar is the primary colour, the page the background colour
+    private static readonly Color LightBar        = Color.ParseColor("#1867C0");
+    private static readonly Color LightBackground = Color.ParseColor("#FFFFFF");
+    private static readonly Color DarkBar         = Color.ParseColor("#2196F3");
+    private static readonly Color DarkBackground  = Color.ParseColor("#121212");
+    #endregion
+
+    #region Bridge data
+    public string AppVersion => PackageManager!.GetPackageInfo(PackageName!, PackageManager.PackageInfoFlags.Of((PackageInfoFlagsLong) 0))!.VersionName ?? "";
+
+    // Names the app session and its device sessions in the SPA's Sessions list (at most 100 characters)
+    public string DeviceName
+    {
+        get
+        {
+            var name = AndroidSettings.Global.GetString(ContentResolver, AndroidSettings.Global.DeviceName);
+            if (string.IsNullOrWhiteSpace(name))
+                name = $"{Build.Manufacturer} {Build.Model}";
+
+            return name.Length > 100
+                       ? name[..100]
+                       : name;
+        }
+    }
+    #endregion
+
+    #region Lifecycle
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        SetContentView(ResourceConstant.Layout.activity_main);
+
+        settings     = new(this);
+        bridge       = new(this, settings);
+        root         = FindViewById(ResourceConstant.Id.root)!;
+        statusBar    = FindViewById(ResourceConstant.Id.status_bar_background)!;
+        errorView    = FindViewById(ResourceConstant.Id.error_view)!;
+        webView      = FindViewById<WebView>(ResourceConstant.Id.web_view)!;
+        backCallback = new(webView);
+
+        // Edge to edge: the system bars, the cutout and the keyboard would cover the page
+        root.SetOnApplyWindowInsetsListener(new InsetsListener(statusBar));
+
+        FindViewById<Button>(ResourceConstant.Id.error_retry)!.Click    += (_, _) => Retry();
+        FindViewById<Button>(ResourceConstant.Id.error_settings)!.Click += (_, _) => OpenSettings();
+
+        ConfigureWebView();
+        ApplyTheme();
+        ApplyLocale();
+        LoadServer();
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+
+        if (loadedOrigin != settings.ServerUrl)
+            LoadServer();
+        else
+            bridge.PostSyncNow();
+    }
+
+    protected override void OnPause()
+    {
+        base.OnPause();
+        CookieManager.Instance!.Flush();
+    }
+
+    protected override void OnDestroy()
+    {
+        webView.Destroy();
+        base.OnDestroy();
+    }
+    #endregion
+
+    #region WebView
+    private void ConfigureWebView()
+    {
+        #if DEBUG
+        WebView.SetWebContentsDebuggingEnabled(true);
+        #endif
+
+        var webSettings = webView.Settings;
+        webSettings.JavaScriptEnabled = true;
+        webSettings.DomStorageEnabled = true;
+
+        CookieManager.Instance!.SetAcceptCookie(true);
+
+        webView.SetWebViewClient(new Client(this));
+        #if DEBUG
+        webView.SetWebChromeClient(new ConsoleClient());
+        #endif
+    }
+
+    private void LoadServer()
+    {
+        var origin = settings.ServerUrl;
+
+        // The bridge is injected only into pages of this origin, so it is registered before loading
+        bridge.Register(webView, origin);
+        clearHistoryOnLoad = loadedOrigin is not null;
+        loadedOrigin       = origin;
+        Load(origin + "/");
+    }
+
+    private void Load(string url)
+    {
+        hasLoadFailed        = false;
+        errorView.Visibility = ViewStates.Gone;
+        webView.LoadUrl(url);
+    }
+
+    private void Retry()
+    {
+        if (loadedOrigin != settings.ServerUrl)
+            LoadServer();
+        else
+            Load(webView.Url is {} url && IsAppUrl(url)
+                     ? url
+                     : loadedOrigin + "/");
+    }
+
+    private bool IsAppUrl(string url)
+        => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.GetLeftPart(UriPartial.Authority) == loadedOrigin;
+
+    private void OnLoadFailed(string? description)
+    {
+        Log.Warn(LogTag, $"Main frame failed to load: {description}");
+        hasLoadFailed = true;
+        ShowError();
+    }
+
+    private void OnLoadFinished()
+    {
+        if (!hasLoadFailed)
+            errorView.Visibility = ViewStates.Gone;
+
+        // Back must not return to the previous server's pages
+        if (clearHistoryOnLoad)
+        {
+            clearHistoryOnLoad = false;
+            webView.ClearHistory();
+            UpdateBackCallback();
+        }
+    }
+
+    private void ShowError()
+    {
+        // Set here, so they follow the app's language even after it changed
+        FindViewById<TextView>(ResourceConstant.Id.error_title)!.SetText(ResourceConstant.String.error_title);
+        FindViewById<TextView>(ResourceConstant.Id.error_text)!.SetText(ResourceConstant.String.error_text);
+        FindViewById<Button>(ResourceConstant.Id.error_retry)!.SetText(ResourceConstant.String.retry);
+        FindViewById<Button>(ResourceConstant.Id.error_settings)!.SetText(ResourceConstant.String.settings);
+        errorView.Visibility = ViewStates.Visible;
+    }
+    #endregion
+
+    #region Called by the bridge
+    /// <summary>
+    ///     Follows the SPA's theme: the night mode of the native views, and the colours behind the system bars.
+    /// </summary>
+    public void ApplyTheme()
+    {
+        var isDark = settings.IsDark(this);
+        if (settings.IsDarkTheme is {} dark)
+            ((UiModeManager) GetSystemService(UiModeService)!).SetApplicationNightMode(dark
+                                                                                           ? (int) UiNightMode.Yes
+                                                                                           : (int) UiNightMode.No);
+
+        var background = isDark
+                             ? DarkBackground
+                             : LightBackground;
+
+        statusBar.SetBackgroundColor(isDark
+                                         ? DarkBar
+                                         : LightBar);
+
+        root.SetBackgroundColor(background);
+        webView.SetBackgroundColor(background);
+        errorView.SetBackgroundColor(background); // Covers the WebView's own error page
+
+        var errorTextColor = isDark
+                                 ? Color.White
+                                 : Color.Black;
+
+        FindViewById<TextView>(ResourceConstant.Id.error_title)!.SetTextColor(errorTextColor);
+        FindViewById<TextView>(ResourceConstant.Id.error_text)!.SetTextColor(errorTextColor);
+
+        // Light icons on the app bar colour; dark navigation bar icons on a light page
+        Window!.InsetsController!.SetSystemBarsAppearance(isDark
+                                                              ? 0
+                                                              : (int) WindowInsetsControllerAppearance.LightNavigationBars,
+                                                          (int) (WindowInsetsControllerAppearance.LightStatusBars | WindowInsetsControllerAppearance.LightNavigationBars));
+    }
+
+    /// <summary>
+    ///     Follows the SPA's language: the native views use it as the app language.
+    /// </summary>
+    public void ApplyLocale()
+    {
+        if (settings.Locale is not {} locale)
+            return;
+
+        var localeManager = (LocaleManager) GetSystemService(LocaleService)!;
+        if (localeManager.ApplicationLocales.ToLanguageTags() != locale)
+            localeManager.ApplicationLocales = new(Locale.ForLanguageTag(locale));
+    }
+
+    public void OpenSettings()
+        => StartActivity(new Intent(this, typeof(SettingsActivity)));
+    #endregion
+
+    #region Nested classes
+    private sealed class Client(MainActivity activity) : WebViewClient
+    {
+        // Pages of the server stay in the WebView; every other link opens in the browser
+        public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
+        {
+            var url = request?.Url?.ToString();
+            if (url is null || !request!.IsForMainFrame || activity.IsAppUrl(url))
+                return false;
+
+            try
+            {
+                activity.StartActivity(new Intent(Intent.ActionView, request!.Url));
+            }
+            catch (ActivityNotFoundException)
+            {
+                Log.Warn(LogTag, $"Nothing can open {url}");
+            }
+
+            return true;
+        }
+
+        public override void OnPageFinished(WebView? view, string? url)
+            => activity.OnLoadFinished();
+
+        public override void OnReceivedError(WebView? view, IWebResourceRequest? request, WebResourceError? error)
+        {
+            if (request?.IsForMainFrame == true)
+                activity.OnLoadFailed(error?.Description);
+        }
+
+        // Without the service worker, a proxy's error page would be shown instead of the app
+        public override void OnReceivedHttpError(WebView? view, IWebResourceRequest? request, WebResourceResponse? errorResponse)
+        {
+            if (request?.IsForMainFrame == true && errorResponse?.StatusCode >= 500)
+                activity.OnLoadFailed($"HTTP {errorResponse.StatusCode}");
+        }
+
+        // Also called for the SPA's pushState and replaceState
+        public override void DoUpdateVisitedHistory(WebView? view, string? url, bool isReload)
+            => activity.UpdateBackCallback();
+    }
+
+    private sealed class BackCallback(WebView webView) : Object, IOnBackInvokedCallback
+    {
+        public void OnBackInvoked()
+            => webView.GoBack();
+    }
+
+    private sealed class InsetsListener(View statusBar) : Object, View.IOnApplyWindowInsetsListener
+    {
+        public WindowInsets OnApplyWindowInsets(View view, WindowInsets insets)
+        {
+            var bars = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.DisplayCutout() | WindowInsets.Type.Ime());
+            view.SetPadding(bars.Left, 0, bars.Right, bars.Bottom);
+
+            // The status bar area shows the app bar colour
+            statusBar.LayoutParameters!.Height = bars.Top;
+            statusBar.RequestLayout();
+            return WindowInsets.Consumed!;
+        }
+    }
+
+    #if DEBUG
+
+    // Forwards the page's console to logcat (adb logcat -s Notes:V WebConsole:V)
+    private sealed class ConsoleClient : WebChromeClient
+    {
+        public override bool OnConsoleMessage(ConsoleMessage? consoleMessage)
+        {
+            if (consoleMessage is null)
+                return false;
+
+            var text = $"{consoleMessage.Message()} ({consoleMessage.SourceId()}:{consoleMessage.LineNumber()})";
+            if (consoleMessage.InvokeMessageLevel() == ConsoleMessage.MessageLevel.Error)
+                Log.Error("WebConsole", text);
+            else if (consoleMessage.InvokeMessageLevel() == ConsoleMessage.MessageLevel.Warning)
+                Log.Warn("WebConsole", text);
+            else
+                Log.Info("WebConsole", text);
+
+            return true;
+        }
+    }
+    #endif
+    #endregion
+}

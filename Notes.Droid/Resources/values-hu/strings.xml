@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<resources>
+    <string name="app_name">Jegyzetek</string>
+    <string name="error_title">A Jegyzetek nem nyitható meg</string>
+    <string name="error_text">A szerver nem válaszolt. Ellenőrizd a kapcsolatot vagy a szerver címét a beállításokban.</string>
+    <string name="retry">Újra</string>
+    <string name="settings">Beállítások</string>
+    <string name="settings_title">Szerver</string>
+    <string name="server_url">Szerver címe</string>
+    <string name="server_url_default">Alapértelmezett: %1$s</string>
+    <string name="save">Mentés</string>
+    <string name="checking">A szerver ellenőrzése…</string>
+    <string name="invalid_url">Adj meg egy http vagy https címet útvonal nélkül, például https://notes.example.com.</string>
+    <string name="cleartext_url">Titkosítatlan http csak localhost esetén használható. Használj https-t.</string>
+    <string name="unreachable">A szerver nem válaszolt: %1$s</string>
+    <string name="not_notes">Ez a szerver nem Jegyzetek szerver.</string>
+</resources>
