@@ -205,7 +205,10 @@ public static class WidgetRenderer
                 {
                     case WidgetKind.All:
                         views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenApp(context, widgetId));
-                        AddCards(items, data.Notes, null);
+
+                        // Notes of groups hidden from the home page stay off the All widget too
+                        var hidden = data.Groups.Where(g => g.HiddenFromHome).Select(g => g.Id).ToHashSet();
+                        AddCards(items, data.Notes.Where(n => n.GroupId is not {} id || !hidden.Contains(id)), null);
                         views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(ResourceConstant.String.widget_empty_all));
                         break;
                     case WidgetKind.Group when data.Groups.Find(g => g.Id == target) is {} group:
@@ -272,10 +275,24 @@ public static class WidgetRenderer
                 colors.Set(card, ResourceConstant.Id.card_divider, "setBackgroundColor", p => p.Divider);
                 colors.Set(card, ResourceConstant.Id.card_title, "setTextColor", p => p.Text);
                 colors.Set(card, ResourceConstant.Id.card_text, "setTextColor", p => p.Text);
+                colors.Set(card, ResourceConstant.Id.card_pin, "setColorFilter", p => p.Muted);
+                var hasTitle = !string.IsNullOrWhiteSpace(note.Title);
+                card.SetViewVisibility(ResourceConstant.Id.card_header,
+                                       hasTitle || note.Pinned
+                                           ? ViewStates.Visible
+                                           : ViewStates.Gone);
+
                 card.SetViewVisibility(ResourceConstant.Id.card_title,
-                                       string.IsNullOrWhiteSpace(note.Title)
-                                           ? ViewStates.Gone
-                                           : ViewStates.Visible);
+                                       hasTitle
+                                           ? ViewStates.Visible
+                                           : ViewStates.Gone);
+
+                card.SetViewVisibility(ResourceConstant.Id.card_pin,
+                                       note.Pinned
+                                           ? ViewStates.Visible
+                                           : ViewStates.Gone);
+
+                card.SetContentDescription(ResourceConstant.Id.card_pin, localized.GetString(ResourceConstant.String.widget_pinned));
 
                 card.SetTextViewText(ResourceConstant.Id.card_title, note.Title);
                 card.SetTextViewText(ResourceConstant.Id.card_text, body);

@@ -4,18 +4,21 @@ import {
   type DropPosition,
   findItem,
   flattenVisible,
+  indentItem,
   insertItemAfter,
   MAX_CHECKLIST_DEPTH,
   MAX_ITEM_TEXT_LENGTH,
   mergeItem,
   moveItem,
   newItem,
+  outdentItem,
   projectDrop,
   removeItem,
   setItemText,
   splitItem,
   toggleItemChecked,
-  toggleItemCollapsed
+  toggleItemCollapsed,
+  treeDepth
 } from "./checklistTree.ts"
 
 function item(id: string, children: ChecklistItemData[] = [], flags: { checked?: boolean, collapsed?: boolean } = {}): ChecklistItemData {
@@ -43,6 +46,16 @@ function shape(items: readonly ChecklistItemData[]): string {
 // A chain of nested entries, `levels` deep: "D1[D2[…]]"
 function chain(levels: number, level = 1): ChecklistItemData {
   return item(`D${level}`, level < levels ? [chain(levels, level + 1)] : [])
+}
+
+// Two siblings X and Y at the given depth, under a chain of single entries: "D1[D2[…[X,Y]]]"
+function siblingsAt(depth: number): ChecklistItemData[] {
+  let entries = [item("X"), item("Y")]
+  for (let level = depth - 1; level >= 1; level--) {
+    entries = [item(`D${level}`, entries)]
+  }
+
+  return frozen(entries)
 }
 
 // The structure with each entry's text: "A=Shop[A1=Milk],B=Call"
@@ -209,6 +222,75 @@ describe("mergeItem", () => {
     ["into an unknown entry", sample(), "B", "X", "B"]
   ])("refuses %s", (_, items, id, intoId, text) => {
     expect(mergeItem(items, id, intoId, text)).toBeUndefined()
+  })
+})
+
+describe("indentItem", () => {
+  it.each<[string, string, string]>([
+    ["a root entry under the previous one, after its children", "C", "A[A1[A1a],A2],B[C[C1]]"],
+    ["a child under its previous sibling", "A2", "A[A1[A1a,A2]],B,C[C1]"],
+    ["an entry with its subtree", "B", "A[A1[A1a],A2,B],C[C1]"]
+  ])("moves %s", (_, id, expected) => {
+    expect(shape(indentItem(sample(), id)!)).toBe(expected)
+  })
+
+  it("expands the collapsed new parent", () => {
+    const items = frozen([item("A", [item("A1")], { collapsed: true }), item("B")])
+    const result = indentItem(items, "B")!
+    expect(shape(result)).toBe("A[A1,B]")
+    expect(findItem(result, "A")!.collapsed).toBe(false)
+  })
+
+  it("shares the untouched subtrees", () => {
+    const items = sample()
+    const result = indentItem(items, "B")!
+    expect(findItem(result, "A1")).toBe(findItem(items, "A1"))
+    expect(findItem(result, "C")).toBe(findItem(items, "C"))
+  })
+
+  it("allows the maximum depth", () => {
+    const result = indentItem(siblingsAt(MAX_CHECKLIST_DEPTH - 1), "Y")!
+    expect(treeDepth(result)).toBe(MAX_CHECKLIST_DEPTH)
+    expect(findItem(result, "X")!.children.map(child => child.id)).toEqual(["Y"])
+  })
+
+  it.each<[string, ChecklistItemData[], string]>([
+    ["the first root entry", sample(), "A"],
+    ["a first child", sample(), "A1"],
+    ["an unknown entry", sample(), "X"],
+    ["a move past the maximum depth", siblingsAt(MAX_CHECKLIST_DEPTH), "Y"]
+  ])("refuses %s", (_, items, id) => {
+    expect(indentItem(items, id)).toBeUndefined()
+  })
+})
+
+describe("outdentItem", () => {
+  it.each<[string, string, string]>([
+    ["a first child, which takes its following siblings", "A1", "A,A1[A1a,A2],B,C[C1]"],
+    ["a last child, which takes nothing", "A2", "A[A1[A1a]],A2,B,C[C1]"],
+    ["a deeper entry", "A1a", "A[A1,A1a,A2],B,C[C1]"],
+    ["an only child", "C1", "A[A1[A1a],A2],B,C,C1"]
+  ])("moves %s", (_, id, expected) => {
+    expect(shape(outdentItem(sample(), id)!)).toBe(expected)
+  })
+
+  it("keeps the order of the shown rows", () => {
+    const items = sample()
+    const ids = (tree: readonly ChecklistItemData[]) => flattenVisible(tree).map(row => row.item.id)
+    expect(ids(outdentItem(items, "A1")!)).toEqual(ids(items))
+  })
+
+  it("expands the entry only when it gets children", () => {
+    const items = frozen([item("A", [item("A1", [item("A1a")], { collapsed: true }), item("A2")]), item("B", [item("B1", [], { collapsed: true })])])
+    expect(findItem(outdentItem(items, "A1")!, "A1")!.collapsed).toBe(false)
+    expect(findItem(outdentItem(items, "B1")!, "B1")!.collapsed).toBe(true)
+  })
+
+  it.each<[string, string]>([
+    ["a root entry", "B"],
+    ["an unknown entry", "X"]
+  ])("refuses %s", (_, id) => {
+    expect(outdentItem(sample(), id)).toBeUndefined()
   })
 })
 

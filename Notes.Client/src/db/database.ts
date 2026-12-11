@@ -2,7 +2,7 @@ import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType } f
 import type { GroupFields, NoteFields } from "@/sync/merge.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
-import { compareByKey, keyBetween } from "@/sync/keys.ts"
+import { compareByKey, compareOrdinal, keyBetween } from "@/sync/keys.ts"
 
 // #region Records
 /**
@@ -65,12 +65,47 @@ export class NotesDatabase extends Dexie {
 
   constructor(name: string) {
     super(name)
-    this.version(1).stores({
+    const stores = {
       notes: "id, dirty, groupId",
       groups: "id, dirty",
       meta: "key"
+    }
+
+    this.version(1).stores(stores)
+
+    // Pinned notes and the manual group order (1.1): the old records get the new fields
+    this.version(2).stores(stores).upgrade(async transaction => {
+      await transaction.table<NoteRecord, string>("notes").toCollection().modify(note => {
+        for (const fields of fieldSets(note)) {
+          fields.pinned ??= false
+        }
+      })
+
+      // The alphabetical order the groups had, until the next sync brings the server's keys
+      const groups = transaction.table<GroupRecord, string>("groups")
+      const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true })
+      let sortKey: string | null = null
+      for (const group of (await groups.toArray()).toSorted((a, b) => collator.compare(a.name, b.name) || compareOrdinal(a.name, b.name) || compareOrdinal(a.id, b.id))) {
+        sortKey = keyBetween(sortKey, null)
+        for (const fields of fieldSets(group)) {
+          fields.sortKey ??= sortKey
+          fields.hiddenFromHome ??= false
+        }
+        await groups.put(group)
+      }
+
+      // The server didn't raise the revisions of its records, so only a full pull brings their new fields
+      await transaction.table<MetaRecord, string>("meta").delete(MetaKeys.cursor)
     })
   }
+}
+
+/**
+ * Every set of synced fields a record holds: its own, its base, what was sent and a waiting server version. Used to fill in new fields.
+ */
+function fieldSets<TFields, TData, TChange>(record: TFields & SyncState<TFields, TData, TChange>): Partial<TFields & TData & TChange>[] {
+  const sets: unknown[] = [record, record.base, record.sent?.payload, ...record.sent?.unconfirmed ?? [], record.pendingServer]
+  return sets.filter(fields => fields !== null && fields !== undefined) as Partial<TFields & TData & TChange>[]
 }
 
 // #region Current database
@@ -161,14 +196,15 @@ function isLocalOnly(record: SyncState<unknown, unknown, unknown>) {
 }
 
 /**
- * Adds a note. Without a sort key it goes to the top of the list.
+ * Adds a note. Without a sort key it goes to the top of its part of the list (pinned or not).
  * @returns The new note's id.
  */
 export async function addNote(db: NotesDatabase, values: Partial<Omit<NoteFields, "deleted">> & { type: NoteType }): Promise<string> {
   return db.transaction("rw", db.notes, async() => {
+    const pinned = values.pinned ?? false
     let sortKey = values.sortKey
     if (sortKey === undefined) {
-      const keys = (await db.notes.filter(note => !note.deleted).toArray()).toSorted(compareByKey).map(note => note.sortKey)
+      const keys = (await db.notes.filter(note => !note.deleted && note.pinned === pinned).toArray()).toSorted(compareByKey).map(note => note.sortKey)
       sortKey = keyBetween(null, keys[0], keys.slice(1))
     }
 
@@ -180,7 +216,8 @@ export async function addNote(db: NotesDatabase, values: Partial<Omit<NoteFields
       title: values.title ?? "",
       text: values.type === "Text" ? values.text ?? "" : null,
       items: values.type === "Checklist" ? values.items ?? [] : null,
-      sortKey
+      sortKey,
+      pinned
     }
 
     await db.notes.add(record)
@@ -230,22 +267,30 @@ export async function removeNote(db: NotesDatabase, id: string) {
 }
 
 /**
+ * Adds a group at the end of the list.
  * @returns The new group's id.
  */
 export async function addGroup(db: NotesDatabase, name: string): Promise<string> {
-  const record: GroupRecord = { ...newSyncState(), deleted: false, name }
-  await db.groups.add(record)
-  return record.id
+  return db.transaction("rw", db.groups, async() => {
+    const keys = (await db.groups.filter(group => !group.deleted).toArray()).toSorted(compareByKey).map(group => group.sortKey)
+    const record: GroupRecord = { ...newSyncState(), deleted: false, name, sortKey: keyBetween(keys.at(-1), null), hiddenFromHome: false }
+    await db.groups.add(record)
+    return record.id
+  })
 }
 
-export async function renameGroup(db: NotesDatabase, id: string, name: string): Promise<boolean> {
+/**
+ * Changes some fields of a live group: its name, its place in the order, or whether the home page shows its notes.
+ * @returns False when the group doesn't exist or is deleted.
+ */
+export async function editGroup(db: NotesDatabase, id: string, changes: Partial<Omit<GroupFields, "deleted">>): Promise<boolean> {
   return db.transaction("rw", db.groups, async() => {
     const record = await db.groups.get(id)
     if (!record || record.deleted) {
       return false
     }
 
-    record.name = name
+    Object.assign(record, changes)
     touch(record)
     await db.groups.put(record)
     return true

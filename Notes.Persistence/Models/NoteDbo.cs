@@ -32,6 +32,11 @@ public class NoteDbo
     [MaxLength(256)]
     public required string SortKey { get; set; }
 
+    /// <summary>
+    ///     Pinned notes are listed before the others; each part keeps its manual order.
+    /// </summary>
+    public bool Pinned { get; set; }
+
     public long Revision { get; set; }
 
     public DateTime CreatedAt { get; set; }

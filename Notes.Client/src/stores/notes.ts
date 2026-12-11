@@ -1,6 +1,6 @@
 /* eslint-disable unicorn/no-this-outside-of-class */
 import type { NoteType } from "@/models/api.ts"
-import type { NoteFields } from "@/sync/merge.ts"
+import type { GroupFields, NoteFields } from "@/sync/merge.ts"
 import { liveQuery, type Subscription } from "dexie"
 import { defineStore } from "pinia"
 import { markRaw } from "vue"
@@ -8,24 +8,25 @@ import {
   addGroup,
   addNote,
   currentDatabase,
+  editGroup,
   editNote,
   type GroupRecord,
   type NoteRecord,
   type NotesDatabase,
   removeGroup,
-  removeNote,
-  renameGroup
+  removeNote
 } from "@/db/database.ts"
 import { useSyncStore } from "@/stores/sync.ts"
-import { compareByKey, compareOrdinal } from "@/sync/keys.ts"
+import { compareByKey } from "@/sync/keys.ts"
 
 type NoteChanges = Partial<Omit<NoteFields, "deleted">>
+type GroupChanges = Partial<Omit<GroupFields, "deleted">>
 
 let subscription: Subscription | undefined
-const nameCollator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true })
 
-function compareGroups(a: GroupRecord, b: GroupRecord) {
-  return nameCollator.compare(a.name, b.name) || compareOrdinal(a.name, b.name) || compareOrdinal(a.id, b.id)
+// Pinned notes first, each part in its manual order
+function compareNotes(a: NoteRecord, b: NoteRecord) {
+  return Number(b.pinned) - Number(a.pinned) || compareByKey(a, b)
 }
 
 /**
@@ -40,13 +41,18 @@ export const useNotesStore = defineStore("notes", {
     loaded: false
   }),
   getters: {
-    // Live notes in display order
+    // Live notes in display order: pinned first, each part in its manual order
     liveNotes(): NoteRecord[] {
-      return this.notes.filter(note => !note.deleted).toSorted(compareByKey)
+      return this.notes.filter(note => !note.deleted).toSorted(compareNotes)
     },
-    // Live groups by name
+    // The live notes of the home page: those of groups hidden from it are left out
+    homeNotes(): NoteRecord[] {
+      const hidden = new Set(this.groups.filter(group => group.hiddenFromHome).map(group => group.id))
+      return hidden.size === 0 ? this.liveNotes : this.liveNotes.filter(note => note.groupId === null || !hidden.has(note.groupId))
+    },
+    // Live groups in their manual order
     liveGroups(): GroupRecord[] {
-      return this.groups.filter(group => !group.deleted).toSorted(compareGroups)
+      return this.groups.filter(group => !group.deleted).toSorted(compareByKey)
     },
     // Local changes the server doesn't have yet
     unsyncedCount(): number {
@@ -106,8 +112,11 @@ export const useNotesStore = defineStore("notes", {
       useSyncStore().schedule()
       return id
     },
-    async renameGroup(id: string, name: string) {
-      if (await renameGroup(currentDatabase(), id, name)) {
+    /**
+     * Changes some fields of a group: its name, its place in the order, or whether the home page shows its notes.
+     */
+    async updateGroup(id: string, changes: GroupChanges) {
+      if (await editGroup(currentDatabase(), id, changes)) {
         useSyncStore().schedule()
       }
     },

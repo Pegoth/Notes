@@ -15,7 +15,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211000534_NoteEntries";
+    public override string LastMigrationId => "20261211213328_GroupOrderAndPins";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -35,6 +35,9 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("DeletedAt")
                     .HasColumnType("TEXT");
 
+                b.Property<bool>("HiddenFromHome")
+                    .HasColumnType("INTEGER");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(100)
@@ -42,6 +45,11 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("Revision")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("SortKey")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("UpdatedAt")
                     .IsRequired()
@@ -72,6 +80,9 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("GroupId")
                     .HasColumnType("TEXT");
+
+                b.Property<bool>("Pinned")
+                    .HasColumnType("INTEGER");
 
                 b.Property<long>("Revision")
                     .HasColumnType("INTEGER");

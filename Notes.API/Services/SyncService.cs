@@ -218,12 +218,14 @@ public class SyncService
             // Also recreates a group whose tombstone was purged: edit beats delete
             group = new()
             {
-                Id        = change.Id,
-                UserId    = push.UserId,
-                Name      = change.Name,
-                Revision  = push.GetRevision(),
-                CreatedAt = push.Now,
-                UpdatedAt = push.Now
+                Id             = change.Id,
+                UserId         = push.UserId,
+                Name           = change.Name,
+                SortKey        = change.SortKey,
+                HiddenFromHome = change.HiddenFromHome,
+                Revision       = push.GetRevision(),
+                CreatedAt      = push.Now,
+                UpdatedAt      = push.Now
             };
 
             db.Groups.Add(group);
@@ -247,12 +249,14 @@ public class SyncService
         }
 
         // A tombstone comes back when the client saw the delete and still kept its edit
-        else if (group.DeletedAt is not null || group.Name != change.Name)
+        else if (group.DeletedAt is not null || group.Name != change.Name || group.SortKey != change.SortKey || group.HiddenFromHome != change.HiddenFromHome)
         {
-            group.Name      = change.Name;
-            group.DeletedAt = null;
-            group.UpdatedAt = push.Now;
-            group.Revision  = push.GetRevision();
+            group.Name           = change.Name;
+            group.SortKey        = change.SortKey;
+            group.HiddenFromHome = change.HiddenFromHome;
+            group.DeletedAt      = null;
+            group.UpdatedAt      = push.Now;
+            group.Revision       = push.GetRevision();
         }
 
         return GroupResult(change.Id, SyncResultStatus.Applied, group);
@@ -263,9 +267,16 @@ public class SyncService
         if (change.Id == Guid.Empty)
             return "The id is empty.";
 
-        return change.Deleted || IsGroupName(change.Name)
+        // Only the id and the base revision matter for deletes
+        if (change.Deleted)
+            return null;
+
+        if (!IsGroupName(change.Name))
+            return $"The name must be 1 to {MaxGroupNameLength} characters long, not blank and without control characters.";
+
+        return IsSortKey(change.SortKey)
                    ? null
-                   : $"The name must be 1 to {MaxGroupNameLength} characters long, not blank and without control characters.";
+                   : $"The sort key must be 1 to {MaxSortKeyLength} characters of [0-9A-Za-z].";
     }
 
     private static bool IsGroupName(string? name)
@@ -394,6 +405,7 @@ public class SyncService
         note.Title     = change.Title;
         note.Text      = change.Text;
         note.SortKey   = change.SortKey;
+        note.Pinned    = change.Pinned;
         note.DeletedAt = null;
         note.UpdatedAt = push.Now;
         note.Revision  = push.GetRevision();
@@ -432,6 +444,7 @@ public class SyncService
         || note.Title != change.Title
         || note.Text != change.Text
         || note.SortKey != change.SortKey
+        || note.Pinned != change.Pinned
         || HaveEntriesChanged(note, change);
 
     /// <summary>

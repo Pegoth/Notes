@@ -28,7 +28,7 @@ import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 export { ApiError } from "@/services/apiError.ts"
 

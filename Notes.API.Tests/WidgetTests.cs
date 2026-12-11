@@ -99,9 +99,14 @@ public class WidgetTests
         var second  = Guid.CreateVersion7();
         var third   = Guid.CreateVersion7();
         var gone    = Guid.CreateVersion7();
-        await app.Push([Changes.Group(beta, "beta"), Changes.Group(alpha, "Alpha"), Changes.Group(deleted, "Deleted")],
+        var pinned  = Guid.CreateVersion7();
+        await app.Push([Changes.Group(alpha, "Alpha", sortKey: "b"), Changes.Group(beta, "beta", sortKey: "a", hiddenFromHome: true), Changes.Group(deleted, "Deleted", sortKey: "0")],
         [
-            Changes.Note(third, sortKey: "b", groupId: beta), Changes.Note(second, sortKey: "a"), Changes.Checklist(first, [Changes.Item(Guid.CreateVersion7(), "Entry", collapsed: true)], sortKey: "B"), Changes.Note(gone, sortKey: "0")
+            Changes.Note(third, sortKey: "b", groupId: beta),
+            Changes.Note(second, sortKey: "a"),
+            Changes.Checklist(first, [Changes.Item(Guid.CreateVersion7(), "Entry", collapsed: true)], sortKey: "B"),
+            Changes.Note(gone, sortKey: "0"),
+            Changes.Note(pinned, sortKey: "z", pinned: true)
         ]);
 
         await app.Push([Changes.Group(deleted, "Deleted", 1, true)], [Changes.Note(gone, 1, deleted: true)]);
@@ -113,13 +118,17 @@ public class WidgetTests
         Assert.True(response.Headers.CacheControl?.NoCache);
         var data = await response.ReadJson<WidgetResponse>();
         Assert.Equal(2, data.Revision);
-        Assert.Equal(["Alpha", "beta"], data.Groups.Select(g => g.Name));
 
-        // Ordinal: upper case sorts before lower case
-        Assert.Equal([first, second, third], data.Notes.Select(n => n.Id));
-        Assert.Equal(beta, data.Notes[2].GroupId);
-        Assert.Equal(NoteType.Checklist, data.Notes[0].Type);
-        Assert.True(data.Notes[0].Items?[0].Collapsed);
+        // The manual order, not the names
+        Assert.Equal(["beta", "Alpha"], data.Groups.Select(g => g.Name));
+        Assert.Equal([true, false], data.Groups.Select(g => g.HiddenFromHome));
+
+        // Pinned first; ordinal: upper case sorts before lower case
+        Assert.Equal([pinned, first, second, third], data.Notes.Select(n => n.Id));
+        Assert.Equal([true, false, false, false], data.Notes.Select(n => n.Pinned));
+        Assert.Equal(beta, data.Notes[3].GroupId);
+        Assert.Equal(NoteType.Checklist, data.Notes[1].Type);
+        Assert.True(data.Notes[1].Items?[0].Collapsed);
 
         var notModified = await GetWithETag(widget, response.Headers.ETag!);
         Assert.Equal(HttpStatusCode.NotModified, notModified.StatusCode);
@@ -131,6 +140,6 @@ public class WidgetTests
         var changed = await GetWithETag(widget, response.Headers.ETag!);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         Assert.Equal("\"3\"", changed.Headers.ETag?.Tag);
-        Assert.Equal("Changed", (await changed.ReadJson<WidgetResponse>()).Notes[1].Title);
+        Assert.Equal("Changed", (await changed.ReadJson<WidgetResponse>()).Notes[2].Title);
     }
 }

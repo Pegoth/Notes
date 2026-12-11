@@ -71,11 +71,15 @@ export interface GroupChangeData {
     baseRevision?: number | null;
     deleted: boolean;
     name: string;
+    sortKey: string;
+    hiddenFromHome: boolean;
 }
 
 export interface GroupData {
     id: string;
     name: string;
+    sortKey: string;
+    hiddenFromHome: boolean;
     revision: number;
     createdAt: string;
     updatedAt: string;
@@ -122,6 +126,7 @@ export interface NoteChangeData {
     text?: string | null;
     items?: ChecklistItemData[] | null;
     sortKey: string;
+    pinned: boolean;
 }
 
 export interface NoteData {
@@ -132,6 +137,7 @@ export interface NoteData {
     text?: string | null;
     items?: ChecklistItemData[] | null;
     sortKey: string;
+    pinned: boolean;
     revision: number;
     createdAt: string;
     updatedAt: string;
@@ -193,6 +199,7 @@ export type SyncResultStatus = "Applied" | "Conflict" | "Rejected";
 export interface WidgetGroupData {
     id: string;
     name: string;
+    hiddenFromHome: boolean;
 }
 
 export interface WidgetNoteData {
@@ -200,6 +207,7 @@ export interface WidgetNoteData {
     groupId?: string | null;
     type: NoteType;
     title: string;
+    pinned: boolean;
     text?: string | null;
     items?: ChecklistItemData[] | null;
 }

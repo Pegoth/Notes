@@ -30,11 +30,16 @@
   import { keyForDrop } from "@/sync/keys.ts"
 
   const props = defineProps<{
-    // Live notes in display order
+    // Live notes in display order, all pinned or all not
     notes: NoteRecord[]
     // Show each note's group (the home page)
     showGroups?: boolean
     view: NotesViewMode
+  }>()
+
+  const emit = defineEmits<{
+    // A note drag started (true) or ended (false)
+    drag: [dragging: boolean]
   }>()
 
   const notesStore = useNotesStore()
@@ -57,6 +62,7 @@
 
   function onStart() {
     dragging = true
+    emit("drag", true)
   }
 
   // The library has already moved the note in `list`; its new neighbours give the new key
@@ -73,7 +79,8 @@
       return
     }
 
-    const sortKey = keyForDrop(list.value, notesStore.liveNotes, index)
+    // Pinned and other notes are ordered apart, so only the notes of the same part are neighbours
+    const sortKey = keyForDrop(list.value, notesStore.liveNotes.filter(other => other.pinned === note.pinned), index)
     if (sortKey !== undefined) {
       void notesStore.updateNote(note.id, { sortKey })
     }
@@ -81,6 +88,7 @@
 
   function onEnd() {
     dragging = false
+    emit("drag", false)
     if (stale) {
       stale = false
       list.value = props.notes

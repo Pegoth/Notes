@@ -32,6 +32,7 @@
     <string name="widget_empty_group">Ebben a csoportban nincsenek jegyzetek</string>
     <string name="widget_empty_note">Ez a jegyzet üres</string>
     <string name="widget_note_empty">Üres jegyzet</string>
+    <string name="widget_pinned">Kitűzve</string>
     <string name="widget_note_untitled">Cím nélküli jegyzet</string>
     <string name="widget_group_missing">Ezt a csoportot törölték. Koppints, és válassz egy másikat.</string>
     <string name="widget_note_missing">Ezt a jegyzetet törölték. Koppints, és válassz egy másikat.</string>

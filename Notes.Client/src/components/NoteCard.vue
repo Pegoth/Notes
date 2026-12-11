@@ -1,8 +1,25 @@
 <template>
-  <v-card class="note-card d-flex flex-column" :class="{ 'note-card--full': full }" :data-note-id="note.id" variant="outlined">
+  <!-- On wider screens a click on the card opens the editor too; on phones only Edit does, so scrolling and ticking don't open it by accident -->
+  <v-card
+    ref="card"
+    class="note-card d-flex flex-column"
+    :class="{ 'note-card--full': full, 'note-card--clickable': !xs }"
+    :data-note-id="note.id"
+    variant="outlined"
+  >
     <div class="d-flex align-start">
       <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1">{{ note.title }}</v-card-title>
       <v-spacer v-else />
+
+      <span
+        v-if="note.pinned"
+        :aria-label="t('pinned')"
+        class="note-card__pin d-flex align-center justify-center"
+        role="img"
+        :title="t('pinned')"
+      >
+        <v-icon icon="mdi-pin" size="small" />
+      </span>
 
       <Tooltip location="bottom" :text="t('edit')">
         <template #activator="{ props: tooltipProps }">
@@ -21,7 +38,7 @@
     </div>
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
-    <div class="note-card__content px-4">
+    <div class="note-card__content px-4" @touchstart="onContentTouch">
       <div v-if="note.type === 'Text'" class="note-card__text text-body-2">{{ note.text }}</div>
       <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
 
@@ -49,6 +66,8 @@
 
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
+  import { unrefElement, useEventListener } from "@vueuse/core"
+  import { useDisplay } from "vuetify/framework"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { isNoteEmpty } from "@/utils/noteContent.ts"
 
@@ -61,7 +80,30 @@
   }>()
 
   const { t } = useI18n()
+  const { xs } = useDisplay()
   const { open } = useNoteDialog()
+  const card = useTemplateRef("card")
+
+  // A plain listener: a click handler on v-card would make it a link, with a ripple over text being selected
+  useEventListener(() => unrefElement(card), "click", (event: MouseEvent) => {
+    const target = event.target as Element | null
+    // Controls do their own thing, and ticking by the entry text stays
+    if (xs.value || target?.closest("a, button, input, textarea, [role=button], .checklist-preview__text")) {
+      return
+    }
+
+    // A click that ends a text selection is for copying
+    if (!globalThis.getSelection()?.toString()) {
+      open(props.note.id)
+    }
+  })
+
+  // A touch in content that is scrolled down scrolls it back up: the page's pull to sync mustn't see it
+  function onContentTouch(event: TouchEvent) {
+    if ((event.currentTarget as HTMLElement).scrollTop > 0) {
+      event.stopPropagation()
+    }
+  }
 
   const empty = computed(() => isNoteEmpty(props.note))
 </script>
@@ -88,11 +130,31 @@
     overflow: hidden;
   }
 
+  .note-card--clickable {
+    cursor: pointer;
+  }
+
   .note-card__content {
     flex: 0 1 auto;
     min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
+  }
+
+  /* Touch screens draw an overlay bar only while scrolling, so a card that scrolls wouldn't show it. Chromium ignores these rules while scrollbar-width is set. */
+  @media (pointer: coarse) {
+    .note-card__content {
+      scrollbar-width: auto;
+    }
+
+    .note-card__content::-webkit-scrollbar {
+      width: 4px;
+    }
+
+    .note-card__content::-webkit-scrollbar-thumb {
+      background-color: rgba(var(--v-theme-on-surface), 0.35);
+      border-radius: 2px;
+    }
   }
 
   .note-card--full .note-card__content {
@@ -102,6 +164,13 @@
   .note-card__text {
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .note-card__pin {
+    color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+    flex: none;
+    height: 44px;
+    width: 24px;
   }
 
   .note-card__group {
@@ -120,7 +189,8 @@
 {
   "edit": "Edit",
   "empty": "Empty note",
-  "move": "Move"
+  "move": "Move",
+  "pinned": "Pinned"
 }
 </i18n>
 
@@ -128,6 +198,7 @@
 {
   "edit": "Szerkesztés",
   "empty": "Üres jegyzet",
-  "move": "Áthelyezés"
+  "move": "Áthelyezés",
+  "pinned": "Kitűzve"
 }
 </i18n>

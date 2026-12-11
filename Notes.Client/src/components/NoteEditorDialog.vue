@@ -8,10 +8,12 @@
     scrollable
     @update:model-value="value => !value && close()"
   >
-    <v-card v-if="model" class="note-editor">
+    <v-card v-if="model" ref="editorCard" class="note-editor">
       <v-toolbar color="surface" density="comfortable" :extended="xs">
+        <!-- New notes of both types start in the title -->
         <v-text-field
-          :autofocus="isNew && model.type === 'Checklist'"
+          ref="titleField"
+          :autofocus="isNew"
           class="note-editor__title ms-4"
           hide-details
           :maxlength="MAX_TITLE_LENGTH"
@@ -19,6 +21,7 @@
           :placeholder="t('title')"
           single-line
           variant="plain"
+          @keydown="onTitleKeydown"
           @update:model-value="setTitle"
         />
 
@@ -39,8 +42,13 @@
             <template #activator="{ props: menuProps }">
               <Tooltip location="bottom" :text="t('type')">
                 <template #activator="{ props: tooltipProps }">
-                  <!-- Set apart from Delete on wider screens -->
-                  <v-btn :aria-label="t('type')" class="me-sm-4" :icon="typeIcons[model.type]" v-bind="mergeProps(menuProps, tooltipProps ?? {})" />
+                  <!-- Set apart from Delete on wider screens (the pin button sits in between once the note is saved) -->
+                  <v-btn
+                    :aria-label="t('type')"
+                    :class="{ 'me-sm-4': !noteId }"
+                    :icon="typeIcons[model.type]"
+                    v-bind="mergeProps(menuProps, tooltipProps ?? {})"
+                  />
                 </template>
               </Tooltip>
             </template>
@@ -57,6 +65,19 @@
             </v-list>
           </v-menu>
 
+          <Tooltip v-if="noteId" location="bottom" :text="model.pinned ? t('unpin') : t('pin')">
+            <template #activator="{ props: tooltipProps }">
+              <v-btn
+                :aria-label="model.pinned ? t('unpin') : t('pin')"
+                :aria-pressed="model.pinned"
+                class="me-sm-4"
+                :icon="model.pinned ? 'mdi-pin' : 'mdi-pin-outline'"
+                v-bind="tooltipProps"
+                @click="togglePinned"
+              />
+            </template>
+          </Tooltip>
+
           <ConfirmDialog v-if="noteId" :title="t('deleteTitle')" @confirm="remove">
             <template #activator="{ props: confirmProps }">
               <Tooltip location="bottom" :text="t('delete')">
@@ -71,7 +92,13 @@
 
           <Tooltip location="bottom" :text="t('close')">
             <template #activator="{ props: tooltipProps }">
-              <v-btn :aria-label="t('close')" icon="mdi-close" v-bind="tooltipProps" @click="close" />
+              <v-btn
+                :aria-label="t('close')"
+                class="note-editor__close"
+                icon="mdi-close"
+                v-bind="tooltipProps"
+                @click="close"
+              />
             </template>
           </Tooltip>
         </template>
@@ -95,18 +122,25 @@
       <v-card-text>
         <v-textarea
           v-if="model.type === 'Text'"
+          ref="bodyField"
           auto-grow
-          :autofocus="isNew"
           hide-details
           :maxlength="MAX_TEXT_LENGTH"
           :model-value="model.text ?? ''"
           :placeholder="t('text')"
           rows="8"
           variant="plain"
+          @keydown="onBodyKeydown"
           @update:model-value="setText"
         />
 
-        <ChecklistEditor v-else :items="model.items ?? []" @update:items="setItems" />
+        <ChecklistEditor
+          v-else
+          ref="checklistEditor"
+          :items="model.items ?? []"
+          @focus-title="focusTitle"
+          @update:items="setItems"
+        />
       </v-card-text>
     </v-card>
 
@@ -118,7 +152,7 @@
   import type { NoteRecord } from "@/db/database.ts"
   import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
-  import { until } from "@vueuse/core"
+  import { unrefElement, until } from "@vueuse/core"
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
@@ -130,7 +164,7 @@
   import { convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
 
   // The fields the editor changes
-  type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId">
+  type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId" | "pinned">
 
   /**
    * The bookkeeping of one opened note. Writes still running when another note opens keep working on their own session.
@@ -180,6 +214,11 @@
   const noteId = ref<string>()
   const isNew = ref(false)
   const groupDialog = ref(false)
+  const titleField = useTemplateRef("titleField")
+  const bodyField = useTemplateRef("bodyField")
+  const checklistEditor = useTemplateRef("checklistEditor")
+  // A ref on a button inside a Tooltip's activator slot is never set, so the Close button is found by its class
+  const editorCard = useTemplateRef("editorCard")
   // Opening waits until a missing Back entry has been added
   const started = ref(false)
   let session: Session | undefined
@@ -197,7 +236,7 @@
 
   // The model is reactive: its checklist is unwrapped, so the result can be stored
   function fieldsOf(note: EditorModel): EditorModel {
-    return { type: note.type, title: note.title, text: note.text, items: toRaw(note.items), groupId: note.groupId }
+    return { type: note.type, title: note.title, text: note.text, items: toRaw(note.items), groupId: note.groupId, pinned: note.pinned }
   }
 
   // #region Opening and closing
@@ -229,7 +268,7 @@
     closeRequestedAt = 0
 
     if (query === NEW_NOTE) {
-      const fields: EditorModel = { ...emptyContent(newType.value), title: "", groupId: props.groupId ?? null }
+      const fields: EditorModel = { ...emptyContent(newType.value), title: "", groupId: props.groupId ?? null, pinned: false }
       begin({ isNew: true, createdHere: false, seen: false, deleted: false, synced: fieldsOf(fields), pending: 0, lastOwnVersion: 0 })
       return
     }
@@ -335,7 +374,7 @@
     }
 
     const { synced } = current
-    for (const key of ["type", "title", "text", "groupId"] as const) {
+    for (const key of ["type", "title", "text", "groupId", "pinned"] as const) {
       if (note[key] !== synced[key]) {
         Object.assign(synced, { [key]: note[key] })
         Object.assign(fields, { [key]: note[key] })
@@ -430,6 +469,57 @@
     setFields({ items })
   }
 
+  // Keeps the note's key, so it keeps its place relative to the other notes
+  function togglePinned() {
+    if (model.value) {
+      setFields({ pinned: !model.value.pinned })
+    }
+  }
+
+  // Tab and Shift+Tab without Ctrl, Alt or Meta, which belong to the browser and the system
+  function tabDirection(event: KeyboardEvent) {
+    if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) {
+      return undefined
+    }
+
+    return event.shiftKey ? "back" : "forward"
+  }
+
+  // Takes over a Tab: the dialog's focus trap listens on the document and ignores defaultPrevented, so it would move the focus again
+  function claimTab(event: KeyboardEvent) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  // Tab goes from the title to the body, past the toolbar buttons; Shift+Tab to the Close button, so the toolbar stays reachable by keyboard
+  function onTitleKeydown(event: KeyboardEvent) {
+    const direction = tabDirection(event)
+    if (!direction) {
+      return
+    }
+
+    claimTab(event)
+    if (direction === "back") {
+      unrefElement(editorCard)?.querySelector<HTMLElement>(".note-editor__close")?.focus()
+    } else if (model.value?.type === "Text") {
+      bodyField.value?.focus()
+    } else {
+      checklistEditor.value?.focusFirst()
+    }
+  }
+
+  // Shift+Tab goes from the text back to the title
+  function onBodyKeydown(event: KeyboardEvent) {
+    if (tabDirection(event) === "back") {
+      claimTab(event)
+      focusTitle()
+    }
+  }
+
+  function focusTitle() {
+    titleField.value?.focus()
+  }
+
   function setGroup(value: string) {
     if (value === NEW_GROUP) {
       groupDialog.value = true
@@ -507,6 +597,8 @@
     "Checklist": "Checklist"
   },
   "noGroup": "No group",
+  "pin": "Pin",
+  "unpin": "Unpin",
   "newGroup": "New group…",
   "deleteTitle": "Delete note",
   "deleteMessage": "Delete this note?",
@@ -525,6 +617,8 @@
     "Checklist": "Teendőlista"
   },
   "noGroup": "Nincs csoport",
+  "pin": "Kitűzés",
+  "unpin": "Kitűzés megszüntetése",
   "newGroup": "Új csoport…",
   "deleteTitle": "Jegyzet törlése",
   "deleteMessage": "Törli ezt a jegyzetet?",

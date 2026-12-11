@@ -73,6 +73,8 @@
     "remove": [id: string, confirmed: boolean]
     // The caret left the first or last line
     "move-focus": [id: string, direction: "up" | "down"]
+    // Tab (in) or Shift+Tab (out); start and end are the textarea's selection, to restore if the move loses the focus
+    "indent": [id: string, direction: "in" | "out", start: number, end: number]
     "toggle-checked": [id: string]
     "toggle-collapsed": [id: string]
     "drag-start": [event: PointerEvent, id: string, depth: number]
@@ -106,6 +108,16 @@
         if (!hasModifier(event) && isAtStart(textarea)) {
           event.preventDefault()
           emit("merge", props.item.id, textarea.value)
+        }
+        break
+      }
+      case "Tab": {
+        // Ctrl, Alt and Meta with Tab belong to the browser and the system
+        if (!event.ctrlKey && !event.altKey && !event.metaKey) {
+          // The dialog's focus trap listens on the document and ignores defaultPrevented, so it mustn't see this Tab
+          event.preventDefault()
+          event.stopPropagation()
+          emit("indent", props.item.id, event.shiftKey ? "out" : "in", textarea.selectionStart, textarea.selectionEnd)
         }
         break
       }
