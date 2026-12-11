@@ -1403,4 +1403,4 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 - Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2).
 - Creating and backing up the release keystore (P10). Done 2026-12-11: the user created it and added the CI secrets, and the first `android.yml` run produced a signed APK.
 - The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy).
-- Creating the GitHub repo and granting it access to the `LogWrapper` package (P1).
+- Creating the GitHub repo and granting it access to the `LogWrapper` package (P1). Done: the `v1.0.0` image build restored it on 2026-12-11.

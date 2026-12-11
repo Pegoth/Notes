@@ -37,8 +37,6 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P10 Widgets and Android CI | Done 2026-12-11 |
 
 **Open questions:**
-- Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first image build.
-- The user will change the GitHub default branch (currently `dev`) later.
 - Unverified: the Docker image with `DATABASE_KEY`. Docker Desktop was off and the NuGet build arguments weren't available in P7.2. The publish output contains `runtimes/linux-x64/native/libsqlite3mc.so`, and a local keyed run converted a copy of `dev.db`. Check the first container start with a key (plan §8 "Deployment").
 
 P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
@@ -52,13 +50,17 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - Periodic job frequency in a rarely-used standby bucket (P10): not a problem while a widget exists. A package with a bound widget has ACTIVE as its minimum bucket: `am set-standby-bucket link.pegoth.notes rare` leaves `get-standby-bucket` at 10, and `dumpsys jobscheduler` shows the job with `Standby bucket: ACTIVE`. The job only exists while widgets do, so the restricted buckets never apply to it. With every widget removed, the job is gone and `rare` sticks (40).
 - `android.yml` works on GitHub (2026-12-11): the user created the release keystore and the three secrets, and the first manual run produced the signed `notes-1` artifact (19.1 MB).
 - The trimmed Release APK works (`notes-1` from CI, on the emulator, 2026-12-11). Checked: the error view and the native server setting; login, which minted the device token over the bridge; all three widgets with their configure screens; refresh with a 304, then a 200 after a push from another session; opening a note from a widget, then Back; and logout, which showed the signed-out widgets and removed both sessions on the server. A Release build isn't debuggable, so `run-as` and the WebView DevTools socket don't work on it; check it with screenshots, logcat and `dumpsys`.
+- The release tags work (2026-12-11): `v1.0.0` and `android-v1.0.0` on `3120a6c` both built green on GitHub. The deploy workflow restores the private `LogWrapper` package with `GITHUB_TOKEN`, without extra setup.
+- GitHub's default branch is `master` since 2026-12-11; `dev` became `master` and no longer exists.
 
 **Next step:** all phases are done. What is left is the user's (plan §9 "Open items"): `DATABASE_KEY`, and the first deployment with its §8 checks.
 
-**Workflow while implementing the plan** (requested by the user):
-- Since P10 is done, run the formatting pass (see Commands) at the end of every task, not after individual changes.
-- At the end of a phase, commit to `dev` automatically (using the `git-commit` skill's format), then `git push origin dev`. Don't merge to `master` or push release tags (`v*`, `android-v*`); those are up to the user.
-- Then ask the user whether to start the next phase. Don't start it without a yes.
+**Workflow** (requested by the user):
+- Run the formatting pass (see Commands) at the end of every task, not after individual changes.
+- Where to commit (in the `git-commit` skill's format):
+  - A new feature goes on `dev`. If `dev` doesn't exist, create it from `master` first; push `dev`.
+  - A change that needs no release (docs, CI, tooling) can go on `master` directly.
+- Merging `dev` into `master` and pushing release tags (`v*`, `android-v*`) are up to the user. Only a tag builds a release; pushing `master` builds nothing.
 
 **Decisions and gotchas** (things learned that the plan doesn't say)
 - Aspire 17 accepts both `WithHttpsEndpoint(9852)` and `WithHttpEndpoint(9851)` on the server without clashing with its launch profile (verified in P1).
