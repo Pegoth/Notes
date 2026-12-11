@@ -1,6 +1,7 @@
 import { createApp } from "vue"
 import { registerPlugins } from "@/plugins"
 import { ApiError } from "@/services/api.ts"
+import { startServiceWorker } from "@/services/pwa.ts"
 import App from "./App.vue"
 import "unfonts.css"
 import "@/styles/site.css"
@@ -22,3 +23,6 @@ window.addEventListener("unhandledrejection", event => {
 })
 
 app.mount("#app")
+
+// Caches the app for offline use and looks for new versions (ReloadPrompt)
+startServiceWorker()

@@ -32,6 +32,7 @@
   import type { SubmitEventPromise } from "vuetify"
   import { getLoginRedirect } from "@/router"
   import { useApi } from "@/services/api.ts"
+  import { requestPersistentStorage } from "@/services/storage.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
 
@@ -56,6 +57,8 @@
     try {
       const me = await authApi.login({ userName: username.value, password: password.value, kind: "Web" })
       sessionStore.set(me)
+      // Not awaited: Firefox asks the user, which mustn't hold up the login
+      void requestPersistentStorage()
       // The first sync fills the local data before the notes are shown; a failure is retried in the background
       await syncStore.start(me.userId)
       await router.replace(getLoginRedirect(route.query.redirect))

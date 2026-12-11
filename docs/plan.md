@@ -589,7 +589,7 @@ builder.Build().Run();
     - `@stylistic/spaced-comment` always (markers `/`, `#region`, `#endregion`);
     - `@stylistic/operator-linebreak` after (`?` and `:` before);
     - `vue/block-order` as in §1.3.
-- **`env.d.ts`:** only `/// <reference types="vite/client" />`.
+- **`env.d.ts`:** `/// <reference types="vite/client" />`, and from P8 `vite-plugin-pwa/vanillajs`.
 - **`index.html`:** loads `/layers.css`, has a `theme-color` meta tag and the title "Notes".
 - **`src/models/api.nswag`:** generates from `https://localhost:9852/openapi/v1.json`, DTO interfaces only (`generateClientClasses: false`, `typeStyle: Interface`, `markOptionalProperties: true`), `enumStyle: StringLiteral`, **`dateTimeType: string`** (no automatic date conversion; format with `d(new Date(iso), ...)` where shown), output `api.ts` with the header `/* eslint-disable */`.
 - **Client `.vscode/`:**
@@ -600,7 +600,7 @@ builder.Build().Run();
 
 **`src/` structure**
 - `plugins/` (`index`, `vuetify`, `i18n`, `pinia`), `router/index.ts`
-- `services/` (`api.ts`, `apiError.ts`, `alert.ts`, `native.ts`)
+- `services/` (`api.ts`, `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`)
 - `stores/` (`app`, `session`, `notes`, `sync`)
 - `db/` (`database.ts`, `useLiveQuery.ts`)
 - `sync/` (`engine.ts`, `merge.ts`, `textMerge.ts`, `checklistMerge.ts`, `keys.ts`), each with a `*.test.ts` next to it
@@ -919,7 +919,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - The conflict copy keeps the local version. Its title is cut so the suffix fits in 500 characters; an empty title becomes the suffix without its leading space. Its key goes between the original and the next live note.
 - **UI added in P5:**
   - `SyncStatus` (first in the app bar's append slot): syncing, offline with the pending count, error, rejected count, pending count, or synced. Clicking it syncs now.
-  - Settings **Sync** card (`#sync`, `SettingsSync.vue`): waiting count, rejected count (only when there are some), last synced, "Sync now". P8 adds the `storage.persist` status to it.
+  - Settings **Sync** card (`#sync`, `SettingsSync.vue`): waiting count, rejected count (only when there are some), last synced, "Sync now". P8 added the `storage.persist` status and its "Ask to keep" button (§3.10).
   - Logout runs a final sync. If changes are still unsynced, a dialog offers Cancel or "Log out anyway"; logging out deletes the local DB.
   - The login page starts sync for the new user before redirecting.
 - **API client:** `ApiError` moved to `services/apiError.ts` (re-exported from `api.ts`) so the engine and its tests don't import axios. Background requests also stay silent on 5xx and 429.
@@ -941,7 +941,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - Client-only error strings: `errors.unknown` (no code, or a code without a string) and `errors.network`. `errors.TooManyFailedLogins` takes `{minutes}` from `Retry-After`.
 - 401 `InvalidCredentials` is a wrong login, not an ended session, so it only shows the alert. Any other 401 clears the session store once, shows `errors.Unauthorized` as a warning and replaces the route with `/login?redirect=<current path>`.
 - `services/reauth.ts` holds the pending password prompt; concurrent 403 `ReauthenticationRequired` responses share one `ReauthDialog`. Cancel rejects the original request without an alert or logout.
-- 426 in P3: at most one reload a minute (a `sessionStorage` timestamp), after `registration.update()` when a service worker exists; within the minute it shows `errors.ClientOutdated`. P8 completes this with the `ReloadPrompt` flow.
+- 426 in P3: at most one reload a minute (a `sessionStorage` timestamp), after `registration.update()` when a service worker exists; within the minute it shows `errors.ClientOutdated`. P8 completes this with the service worker flow (§3.10 "Details settled in P8").
 - The login page sends `kind: "Web"`. P9 makes it send `kind: "App"` and the device name when the bridge is present.
 - `PasswordField` (eye toggle, optional 8–256 rule and "must match") and `UserNameField` (`autocomplete="username"`, optional 1–64 rule) are shared by the login page, Settings, `ReauthDialog` and the admin dialogs. Forms that hold a password include a hidden username input for password managers.
 - Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and clearing the fields re-shows the "required" errors.
@@ -964,6 +964,18 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - Call `registration.update()` when the page becomes visible and once an hour.
 - Call `navigator.storage.persist()` after login and show the result in Settings.
 - The service worker is off in dev. Test offline behaviour with `bun run publish:local` and the API on http://localhost:9851.
+
+**Details settled in P8**
+- `vite-plugin-pwa` 2.0.0 works with Vite 8's Rolldown build (its peer range includes Vite 8). Its `closeBundle` runs workbox-build for about 4 s, so `build.rolldownOptions.checks.bundlerTimings` is off; Rolldown would report it on every build.
+- More `VitePWA` options: `injectRegister: false` (`services/pwa.ts` registers through `virtual:pwa-register`), `includeManifestIcons: false` (the `png` glob already precaches the icons; otherwise they are listed twice), `start_url` and `scope` `/`, `background_color` white. `env.d.ts` references `vite-plugin-pwa/vanillajs` for the module's types; in dev and in vitest the module is a no-op stub.
+- The precache holds the shell, every lazy chunk, the MDI `woff2`, the latin, latin-ext, math and symbols Roboto subsets, the icons and the manifest: 39 entries, about 2.1 MB. The math and symbols subsets (about 94 kB) stay, because notes may contain arrows and similar characters.
+- Icons in `public/`, rendered from `favicon.svg`: `pwa-192x192.png` and `pwa-512x512.png` as a rounded square (`purpose` any), and `maskable-icon-512x512.png`, full bleed with the glyph scaled to 0.85 so it stays inside the 80% safe circle.
+- `services/pwa.ts`:
+  - `startServiceWorker()` (from `main.ts`) registers with `immediate: true` and calls `registration.update()` on `visibilitychange` to visible and every hour, skipping it while offline or while a new worker is installing.
+  - `needRefresh` drives `ReloadPrompt`, a `v-snackbar` with `timeout: -1` and a Reload button. `applyUpdate()` sends `SKIP_WAITING`; the page reloads when the new worker takes control.
+  - There is no `clientsClaim`, so on the very first visit the page isn't controlled until the next load. An offline reload still works then, because the registration is active.
+- 426 (completing §3.9): `updateOutdatedClient()` runs `registration.update()` and, when a new worker is installing or waiting, applies it as soon as it is installed, without the prompt. Without a controlling worker (dev, unsupported browsers) the P3 rule stays: a plain reload at most once a minute. When neither helps, `errors.ClientOutdated` is shown once per page load, because error alerts don't time out and background syncs keep getting 426.
+- `services/storage.ts`: the login page calls `navigator.storage.persist()` without awaiting it (Firefox asks the user; Chrome decides by itself and says no to a site that isn't installed or used often). The Settings Sync card shows "Storage on this device" as persistent, may be cleared, or unsupported (outside secure contexts), with an "Ask to keep" button in the card actions while it isn't persistent. That button is also the way in for users who logged in before P8.
 
 ---
 
@@ -1327,7 +1339,7 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 ## 9. Risks to verify early / open items
 **Risks** (verify each at the start of its phase; record the outcome in CLAUDE.md)
 - Aspire 17 `AddDotnetProject` with both an http and an https endpoint (P1).
-- `vite-plugin-pwa` 2 with Vite 8's Rolldown build (P8).
+- `vite-plugin-pwa` 2 with Vite 8's Rolldown build (P8). Verified in P8: 2.0.0 builds and precaches correctly.
 - `vue-draggable-plus` inside a CSS grid with touch (P6).
 - `Xamarin.AndroidX.WebKit` 1.18 `AddWebMessageListener`, and `RemoteCollectionItems` from C# (P9/P10).
 - `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9).

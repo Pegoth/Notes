@@ -19,6 +19,7 @@
 
     <AlertHolder />
     <ReauthDialog />
+    <ReloadPrompt />
   </v-app>
 </template>
 

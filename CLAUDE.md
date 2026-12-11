@@ -32,7 +32,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P7 Checklist editor | Done 2026-12-10 |
 | P7.1 Notes UI changes | Done 2026-12-11 |
 | P7.2 Checklist entries table and encryption at rest | Done 2026-12-11 |
-| P8 PWA and offline | Not started |
+| P8 PWA and offline | Done 2026-12-11 |
 | P9 Android shell | Not started |
 | P10 Widgets and Android CI | Not started |
 
@@ -43,11 +43,18 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 
 P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
 
-**Next step:** P8 (PWA and offline). If a new session's first message asks to continue, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
-- `vite-plugin-pwa` isn't installed yet; `bun run publish:local` already exists.
-- `App.vue` gets `ReloadPrompt` next to `AlertHolder` and `ReauthDialog` (plan §3.2).
-- `SettingsSync.vue` gets the `storage.persist` status (plan §3.8 "UI added in P5").
-- The service worker is off in dev, so offline checks run against `publish:local` on http://localhost:9851.
+**Verified risks:** `vite-plugin-pwa` 2.0.0 works with Vite 8's Rolldown build (P8).
+
+**Next step:** P9 (Android shell). If a new session's first message asks to continue, that is the go-ahead for P9. The rules are in plan §4.1–§4.3 and §4.6, and the checks in the P9 row of §6. Before anything else:
+- Ask the user before installing the toolchain (plan §4.6: the `android` workload, the Android SDK and a JDK). None of it is installed yet.
+- Then verify the plan §9 risks marked P9 (`AddWebMessageListener` in `Xamarin.AndroidX.WebKit` 1.18, `DoUpdateVisitedHistory` for `pushState`/`replaceState`, VS Code debugging of non-MAUI Android projects) and record the outcomes here.
+
+Where P9 plugs in:
+- `services/native.ts` doesn't exist yet (plan §3.1).
+- The login page still sends `kind: "Web"` (see the P9 gotcha below), and logout has no native calls yet (plan §3.8 "Not in P5").
+- Settings gets the "Android app" section.
+- The formatting pass gains its step 2 (`Notes.Droid`).
+- The offline cold-start check runs against `publish:local` on :9851, which now has the service worker.
 
 **Workflow while implementing the plan** (requested by the user):
 - Run the formatting pass only once, at the end of each phase, not after individual changes.
@@ -107,6 +114,10 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - Checking a fresh full pull in the browser: the Playwright profile's IndexedDB keeps its old copy and only pulls changes, so use `browser.newContext()` in `browser_run_code_unsafe` and log in there. Close that context afterwards.
 - Windows PowerShell 5.1 wraps arrays parsed by `ConvertFrom-Json` as `{"value": [...], "Count": n}` when they are serialized again. Run `Remove-TypeData System.Array` first when comparing JSON in PowerShell.
 - Git Bash turns MSBuild's `/p:Name=value` into a path; write `-p:Name=value`.
+- After `publish:local`, open pages and new tabs on :9851 keep running the previous build from the service worker until its reload prompt is accepted (or the worker is unregistered). Accept the prompt before checking a new build.
+- Any rebuild gives a new `sw.js`, because `VITE_BUILD_TIME` changes the main chunk. A page load makes the browser check `sw.js` by itself; to exercise the app's own `registration.update()` (the 426 path), navigate inside the app instead. `page.context().route("**/api/Sync**", …)` can answer with a 426: the worker doesn't handle `/api`, so the route sees those requests.
+- Chromium (Playwright included) answers `navigator.storage.persist()` with false for a site that isn't installed or used often; Firefox shows a prompt. To see the persistent state in Settings, patch `StorageManager.prototype.persisted` in the page and open the page again through the app's router.
+- `virtual:pwa-register` is a no-op stub in `bun dev` and vitest, so nothing is registered there.
 - Wrong or missing database keys only show when a table is read (`SQLITE_NOTADB`, 26); `PRAGMA key` itself always succeeds. `DatabaseEncryption` uses unpooled connections, because an idle pooled connection blocks the `journal_mode` switch the rekey needs.
 ## Commands
 
@@ -209,5 +220,10 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `ChecklistEditor` hands every change to `NoteEditorDialog` as a new tree (`update:items` → `setFields`). `ChecklistPreview` on the cards writes with `notesStore.updateNote(id, note => …)`, computed from the stored record.
   - `ChecklistCheckbox` and `ChecklistChevron` are shared by the editor rows and the card preview and own their labels; the parent sizes them.
   - `composables/useTreeDrag.ts` drags entries with pointer events and projects the drop with `projectDrop`; `utils/caret.ts` tells whether the caret is on a textarea's first or last visual line.
+- PWA (plan §3.10 and its "Details settled in P8"):
+  - `services/pwa.ts` owns the service worker: `startServiceWorker()` (called from `main.ts`), `needRefresh` and `applyUpdate()` for `ReloadPrompt`, and `updateOutdatedClient()` for the 426 handler in `api.ts`.
+  - `services/storage.ts` holds the `storage.persist` state that the login page requests and the Settings Sync card shows.
+  - The icons in `public/` were rendered once from `favicon.svg`; nothing generates them during the build.
+  - `/api` is never cached by the worker; the local database holds the data.
 
 **Deployment:** the GitHub workflow runs the tests, then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).

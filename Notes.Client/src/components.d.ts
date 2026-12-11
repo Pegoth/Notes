@@ -29,6 +29,7 @@ declare module 'vue' {
     PageTitle: typeof import('./components/PageTitle.vue')['default']
     PasswordField: typeof import('./components/PasswordField.vue')['default']
     ReauthDialog: typeof import('./components/ReauthDialog.vue')['default']
+    ReloadPrompt: typeof import('./components/ReloadPrompt.vue')['default']
     ResetPasswordDialog: typeof import('./components/ResetPasswordDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

@@ -23,6 +23,7 @@ import i18n from "@/plugins/i18n.ts"
 import router from "@/router"
 import { addAlert } from "@/services/alert.ts"
 import { ApiError } from "@/services/apiError.ts"
+import { updateOutdatedClient } from "@/services/pwa.ts"
 import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
@@ -132,28 +133,29 @@ async function onUnauthorized() {
 }
 
 const outdatedReloadKey = "notes-outdated-reload"
+let isOutdatedShown = false
 
 // The server no longer supports this build: fetch the new one
 async function onClientOutdated() {
-  // Reload at most once a minute, in case the new build isn't available yet
-  const lastReload = Number(sessionStorage.getItem(outdatedReloadKey))
-  if (Date.now() - lastReload < 60_000) {
-    showError("ClientOutdated")
+  // The service worker installs the new version and reloads into it
+  if (await updateOutdatedClient()) {
     return
   }
 
-  sessionStorage.setItem(outdatedReloadKey, String(Date.now()))
-
-  if ("serviceWorker" in navigator) {
-    try {
-      const registration = await navigator.serviceWorker.getRegistration()
-      await registration?.update()
-    } catch {
-      // Reloading is still worth a try
-    }
+  // Without a service worker a reload fetches the new build. At most once a minute, in case it isn't deployed yet.
+  const isControlled = "serviceWorker" in navigator && navigator.serviceWorker.controller !== null
+  const lastReload = Number(sessionStorage.getItem(outdatedReloadKey))
+  if (!isControlled && Date.now() - lastReload >= 60_000) {
+    sessionStorage.setItem(outdatedReloadKey, String(Date.now()))
+    location.reload()
+    return
   }
 
-  location.reload()
+  // Background requests keep failing until then, so say it once
+  if (!isOutdatedShown) {
+    isOutdatedShown = true
+    showError("ClientOutdated")
+  }
 }
 // #endregion
 

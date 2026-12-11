@@ -7,6 +7,7 @@ import AutoImport from "unplugin-auto-import/vite"
 import Fonts from "unplugin-fonts/vite"
 import Components from "unplugin-vue-components/vite"
 import { defineConfig } from "vite"
+import { VitePWA } from "vite-plugin-pwa"
 import Vuetify, { transformAssetUrls } from "vite-plugin-vuetify"
 import { VueRouterAutoImports } from "vue-router/unplugin"
 import VueRouter from "vue-router/vite"
@@ -56,11 +57,67 @@ export default defineConfig({
     Components({
       dts: "src/components.d.ts"
     }),
-    VueI18nPlugin()
+    VueI18nPlugin(),
+    // https://vite-pwa-org.netlify.app/guide/
+    VitePWA({
+      strategies: "generateSW",
+      // ReloadPrompt asks before a new version takes over
+      registerType: "prompt",
+      // ReloadPrompt registers it through virtual:pwa-register/vue
+      injectRegister: false,
+      devOptions: {
+        enabled: false
+      },
+      // The icons are already precached by globPatterns
+      includeManifestIcons: false,
+      manifest: {
+        name: "Notes",
+        short_name: "Notes",
+        // Vuetify's light primary, as in index.html
+        theme_color: "#1867c0",
+        background_color: "#ffffff",
+        display: "standalone",
+        start_url: "/",
+        scope: "/",
+        icons: [
+          {
+            src: "pwa-192x192.png",
+            sizes: "192x192",
+            type: "image/png"
+          },
+          {
+            src: "pwa-512x512.png",
+            sizes: "512x512",
+            type: "image/png"
+          },
+          {
+            src: "maskable-icon-512x512.png",
+            sizes: "512x512",
+            type: "image/png",
+            purpose: "maskable"
+          }
+        ]
+      },
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
+        // Hungarian needs only the latin and latin-ext subsets
+        globIgnores: ["**/roboto-cyrillic*", "**/roboto-greek*", "**/roboto-vietnamese*"],
+        navigateFallback: "index.html",
+        navigateFallbackDenylist: [/^\/api\//, /^\/scalar/, /^\/openapi/],
+        cleanupOutdatedCaches: true
+        // No runtime caching: /api responses are never cached, the local database holds the data
+      }
+    })
   ],
   build: {
     // The main chunk (Vue, Vuetify, vue-i18n, axios and the shell) is over 500 kB, but every page needs it, so splitting it wouldn't speed up the first load
-    chunkSizeWarningLimit: 1000
+    chunkSizeWarningLimit: 1000,
+    rolldownOptions: {
+      checks: {
+        // vite-plugin-pwa generates the service worker after the bundle (about 4 s), which Rolldown reports on every build
+        bundlerTimings: false
+      }
+    }
   },
   define: {
     "process.env": {},
