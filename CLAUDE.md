@@ -51,10 +51,11 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - The trimmed Release APK works (`notes-1` from CI, on the emulator, 2026-12-11). Checked: the error view and the native server setting; login, which minted the device token over the bridge; all three widgets with their configure screens; refresh with a 304, then a 200 after a push from another session; opening a note from a widget, then Back; and logout, which showed the signed-out widgets and removed both sessions on the server. A Release build isn't debuggable, so `run-as` and the WebView DevTools socket don't work on it; check it with screenshots, logcat and `dumpsys`.
 - The release tags work (2026-12-11): `v1.0.0` and `android-v1.0.0` on `3120a6c` both built green on GitHub. The deploy workflow restores the private `LogWrapper` package with `GITHUB_TOKEN`, without extra setup.
 - The local network permission (`LocalNetwork`) works on the user's Android 17 phone (`android-v1.0.1` on `44b26df`, 2026-12-11): at home the app now reaches `notes.pegoth.link` through its LAN address. The emulator image is Android 16 (`android-36.1`), which doesn't enforce the permission, so check changes to it on the phone.
-- `DATABASE_KEY` works in the Docker image (2026-12-11): the Unraid container (linux-x64, `aspnet` image) runs with the key, so `libsqlite3mc.so` loads and the key opens the database, and a DB editor without the key calls the downloaded `notes.db` "not a database file". Not checked: opening a copy with the key in DB Browser for SQLite (SQLCipher 4 settings).
+- `DATABASE_KEY` works in the Docker image (2026-12-11): the Unraid container (linux-x64, `aspnet` image) runs with the key, so `libsqlite3mc.so` loads and the key opens the database, and a DB editor without the key calls the downloaded `notes.db` "not a database file". DB Browser for SQLCipher opens the downloaded copy with the user's key.
+- The Unraid deployment works (2026-12-11): the user uses the app at `https://notes.pegoth.link` from the PC and the phone, and considers the plan §8 Unraid checks done.
 - GitHub's default branch is `master` since 2026-12-11. For 1.0.1 the user merged `dev` through PR #1 and deleted it afterwards.
 
-**Next step:** all phases are done, and the server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11. The other §8 checks on Unraid (cookie, client IP in Sessions, duplicated headers, a login across a container restart) aren't recorded yet.
+**Next step:** none. All phases are done, and the server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11.
 
 **Workflow** (requested by the user):
 - Run the formatting pass (see Commands) at the end of every task, not after individual changes.

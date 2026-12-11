@@ -1401,7 +1401,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 - SQLite3MC's linux-x64 library (`libsqlite3mc.so`) on the `aspnet` image (P7.2). The publish output contains it. Verified 2026-12-11: the Unraid container runs with `DATABASE_KEY`, and the downloaded `notes.db` doesn't open without the key.
 
 **Open items for the user**
-- Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2). Done 2026-12-11: the key is set in the Unraid template.
+- Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2). Done 2026-12-11: the key is set in the Unraid template, and DB Browser for SQLCipher opens a downloaded copy with it.
 - Creating and backing up the release keystore (P10). Done 2026-12-11: the user created it and added the CI secrets, and the first `android.yml` run produced a signed APK.
-- The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy).
+- The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy). Done 2026-12-11: the deployment runs behind SWAG and the user confirmed it works.
 - Creating the GitHub repo and granting it access to the `LogWrapper` package (P1). Done: the `v1.0.0` image build restored it on 2026-12-11.
