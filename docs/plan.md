@@ -1263,9 +1263,9 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 - Decode the keystore from the secret `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP`; the job fails with a pointer to this section when the secret is missing, and removes the file at the end even on failure.
 - `dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android` with:
   - `-p:AndroidKeyStore=true`, alias `notes`, and the `env:` passwords from `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS`, so they never appear on a command line;
-  - `-p:ApplicationVersion=${{ github.run_number }}` (the version code; it only grows), and on a tag `ApplicationDisplayVersion` from the tag (`android-v1.2.0` → `1.2.0`);
+  - `-p:ApplicationVersion=${{ github.run_number }}` (the version code; it only grows) and `-p:ApplicationDisplayVersion` (the version name): on a tag it comes from the tag (`android-v1.2.0` → `1.2.0`), otherwise from `ApplicationDisplayVersion` in `Notes.Droid.csproj`. The first step checks that it looks like `1.2.0` (2–4 numbers) and stops the run otherwise;
   - the server URL comes from the csproj default (`https://notes.pegoth.link`); an optional `NOTES_SERVER_URL` repo variable overrides it with `-p:NotesServerUrl=…`.
-- The signed APK (`notes-<run>.apk`) is uploaded as a workflow artifact; on a tag it is also attached to a GitHub Release with generated notes.
+- The signed APK is named by its version: `notes-1.2.0.apk` on a tag, `notes-1.2.0-<run>.apk` on a manual run (the run number keeps manual builds of one version apart). It is uploaded as a workflow artifact of the same name; on a tag it is also attached to a GitHub Release with generated notes.
 
 **Release keystore (the user's, once)**
 1. Create it with the JDK from §4.6, outside the repo (`*.keystore` and `*.jks` are git-ignored anyway):
