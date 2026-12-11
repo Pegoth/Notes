@@ -37,7 +37,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P10 Widgets and Android CI | Done 2026-12-11 |
 
 **Open questions:**
-- Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
+- Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first image build.
 - The user will change the GitHub default branch (currently `dev`) later.
 - Unverified: the Docker image with `DATABASE_KEY`. Docker Desktop was off and the NuGet build arguments weren't available in P7.2. The publish output contains `runtimes/linux-x64/native/libsqlite3mc.so`, and a local keyed run converted a copy of `dev.db`. Check the first container start with a key (plan §8 "Deployment").
 
@@ -57,7 +57,7 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 
 **Workflow while implementing the plan** (requested by the user):
 - Since P10 is done, run the formatting pass (see Commands) at the end of every task, not after individual changes.
-- At the end of a phase, commit to `dev` automatically (using the `git-commit` skill's format), then `git push origin dev`. Don't merge to `master`; that is up to the user.
+- At the end of a phase, commit to `dev` automatically (using the `git-commit` skill's format), then `git push origin dev`. Don't merge to `master` or push release tags (`v*`, `android-v*`); those are up to the user.
 - Then ask the user whether to start the next phase. Don't start it without a yes.
 
 **Decisions and gotchas** (things learned that the plan doesn't say)
@@ -263,6 +263,6 @@ Steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - Native strings are in `Resources/values/strings.xml` and `values-hu/strings.xml`; every string needs both.
 - SPA side: `services/native.ts` (`isNativeApp`, `nativeInfo`, `startNative()` from `main.ts`, `getNativeInfo()` for the login page, `notifyLoggedIn`, `clearNativeDeviceToken` on logout, `setWidgetRefresh`, `openNativeSettings`) and the Settings card `SettingsAndroid.vue`, shown only inside the app. `native.ts` also sends the `snapshot` 1 s after the local data changes, mints the device token (`ensureDeviceToken`: after the hello, after a login, on `syncNow` and on `deviceTokenInvalid`), opens what a widget asks for (`openNoteDialog`) and reports the note dialog for Back (`noteDialog`/`back`).
 
-**Deployment:** the GitHub workflow runs the server tests (`Notes.API.Tests`), then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5). `android.yml` builds the signed APK on `android-v*` tags or a manual run, uploads it as an artifact and, on a tag, attaches it to a Release (plan §5). The APK is named by its version: `notes-1.2.0.apk` from the tag `android-v1.2.0`, `notes-1.2.0-<run>.apk` from a manual run (the version from `Notes.Droid.csproj`).
+**Deployment:** `build_deploy.yml` runs the server and client tests, then builds the Docker image and pushes it to ghcr.io, on tags like `v1.2.0` (tagged `1.2.0` and `latest`) or a manual run (tagged with the branch name). Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5). `android.yml` builds the signed APK on `android-v*` tags or a manual run, uploads it as an artifact and, on a tag, attaches it to a Release (plan §5). The APK is named by its version: `notes-1.2.0.apk` from the tag `android-v1.2.0`, `notes-1.2.0-<run>.apk` from a manual run (the version from `Notes.Droid.csproj`).
 
 **Versions** are set by hand in three places, all 1.0.0 at the first release: the server's `<Version>` in `Notes.API.csproj` (`/api/Info` reports it), the client's `package.json`, and the app's `ApplicationDisplayVersion` in `Notes.Droid.csproj`. The app's version code is the CI run number.

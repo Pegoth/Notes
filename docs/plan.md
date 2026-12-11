@@ -1230,7 +1230,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 **Deployment: Unraid + SWAG at `https://notes.pegoth.link`**
 - **Container on Unraid:**
-  - Image `ghcr.io/pegoth/<repo>:latest`, container name `notes`.
+  - Image `ghcr.io/pegoth/notes:latest` (or a version such as `:1.2.0` to pin one), container name `notes`.
   - Attach it to the same user-defined Docker network as SWAG (the SWAG convention, e.g. `proxynet`). It doesn't need a published host port.
   - Volume `/mnt/user/appdata/notes` → `/data`.
   - Environment:
@@ -1245,9 +1245,11 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - Do **not** enable SWAG's Authelia or Authentik includes on this site. The app has its own auth, and an SSO redirect would break the API, the PWA and the widget.
   - `notes` must be covered by SWAG's certificate (`SUBDOMAINS` or a wildcard), and DNS for `notes.pegoth.link` must point at SWAG.
   - Check with `curl -I https://notes.pegoth.link/` that no security header is sent twice (SWAG's `ssl.conf` can add some of its own).
-- **Updates:** pull the new image and recreate the container, for example from the Unraid Docker tab. The SQLite file in `/data` survives; migrations run at startup.
+- **Updates:** push a tag such as `v1.2.0`, wait for the workflow, then pull the new image and recreate the container, for example from the Unraid Docker tab. The SQLite file in `/data` survives; migrations run at startup.
 
-**`.github/workflows/build_deploy.yml`** (push to `master`)
+**`.github/workflows/build_deploy.yml`** (tags like `v1.2.0`, or a manual run)
+- The trigger is the tag filter `v[0-9]+.[0-9]+.[0-9]+`, the same scheme as the app's `android-v*` tags without the prefix; other tags don't start it.
+- Image tags (`docker/metadata-action`): a version tag gives `1.2.0` and `latest`; a manual run gives the branch name (e.g. `dev`) and never `latest`.
 1. **`test` job:**
    - `actions/setup-dotnet` (`dotnet-version: 11`, private-feed `source-url`, `NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}`), then `dotnet test Notes.API.Tests/Notes.API.Tests.csproj` (not the solution, which holds the Android app since P9).
    - `oven-sh/setup-bun`, then `bun install --frozen-lockfile`, `bun run lint`, `bun run type-check` and `bun run test`.
@@ -1300,7 +1302,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 **Git workflow during the plan**
 - P1 runs `git init` on `master` and then creates the `dev` branch. All plan work is committed to `dev`.
 - P1 deletes `pre-plan.md` before its commit. `docs/plan.md` replaces it, so `pre-plan.md` never enters the repo.
-- Pushing to `dev` doesn't trigger the deploy workflow, which runs only on `master`. Merging to `master` is up to the user.
+- Pushing to `dev` doesn't trigger the deploy workflow, which runs only on `v*` version tags or by hand (originally on pushes to `master`; changed before the first deployment). Merging to `master` and pushing release tags are up to the user.
 - P1 also needs the GitHub remote. If the repo doesn't exist yet, ask the user to create it (or for permission to create it with `gh`) before the first push.
 
 **Every phase ends with, in this order:**
