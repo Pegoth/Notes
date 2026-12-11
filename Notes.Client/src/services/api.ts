@@ -195,8 +195,9 @@ const accountApi = {
   async logoutEverywhere() {
     await client.post("Account/LogoutEverywhere")
   },
+  // The Android app mints its widgets' token by itself, so network errors raise no alert
   async createDeviceSession(request: DeviceSessionCreateRequest) {
-    const resp = await client.post<DeviceSessionCreateResponse>("Account/DeviceSession", request)
+    const resp = await client.post<DeviceSessionCreateResponse>("Account/DeviceSession", request, { background: true })
     return resp.data
   }
 }

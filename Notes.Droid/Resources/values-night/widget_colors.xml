@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- Vuetify's dark theme -->
+<resources>
+    <color name="widget_header">#2196F3</color>
+    <color name="widget_background">#212121</color>
+    <color name="widget_text">#FFFFFF</color>
+    <color name="widget_muted">#99FFFFFF</color>
+    <color name="widget_divider">#1FFFFFFF</color>
+    <color name="configure_choice_activated">#3D2196F3</color>
+</resources>

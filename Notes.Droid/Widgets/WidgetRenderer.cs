@@ -1,0 +1,481 @@
+using Android.Appwidget;
+using Android.Content;
+using Android.Content.Res;
+using Android.Graphics;
+using Android.Text;
+using Android.Text.Style;
+using Android.Util;
+using Android.Views;
+using Java.Lang;
+using Java.Util;
+using _Microsoft.Android.Resource.Designer;
+using Enum = System.Enum;
+using Exception = System.Exception;
+using Math = System.Math;
+
+namespace Notes.Droid.Widgets;
+
+/// <summary>
+///     The three kinds of widget (plan §4.4).
+/// </summary>
+public enum WidgetKind
+{
+    All,
+    Group,
+    Note
+}
+
+/// <summary>
+///     Builds the widgets' views from the cache (plan §4.4). Never touches the network.
+/// </summary>
+public static class WidgetRenderer
+{
+    // The stable id of the "more in the app" row
+    private const long MoreId = long.MinValue;
+
+    #region Content caps
+    private const int MaxCards     = 100;
+    private const int MaxCardLines = 15;
+    private const int MaxCardChars = 600;
+    private const int MaxRows      = 500;
+
+    // Keeps one update far below the binder transaction limit (about 1 MB), whatever the notes hold
+    private const int MaxTotalChars = 100_000;
+    #endregion
+
+    #region Colours
+    // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
+    private sealed record Palette
+    (
+        Color Header,
+        Color HeaderText,
+        Color Background,
+        Color Text,
+        Color Muted,
+        Color Divider
+    );
+
+    private static readonly Palette Light = new(Color.ParseColor("#1867C0"),
+                                                Color.White,
+                                                Color.White,
+                                                Color.ParseColor("#DE000000"),
+                                                Color.ParseColor("#99000000"),
+                                                Color.ParseColor("#1F000000"));
+
+    private static readonly Palette Dark = new(Color.ParseColor("#2196F3"),
+                                               Color.White,
+                                               Color.ParseColor("#212121"),
+                                               Color.White,
+                                               Color.ParseColor("#99FFFFFF"),
+                                               Color.ParseColor("#1FFFFFFF"));
+
+    /// <summary>
+    ///     The app's theme once the SPA reported one; until then the launcher picks the system's day or night colours.
+    /// </summary>
+    private sealed class Colors(bool? isDark, bool isSystemDark)
+    {
+        // For colours inside spans, which can't follow the launcher's night mode
+        public Palette Current
+            => isDark ?? isSystemDark
+                   ? Dark
+                   : Light;
+
+        public void Set(RemoteViews views, int viewId, string method, Func<Palette, Color> pick)
+        {
+            if (isDark is {} dark)
+                views.SetInt(viewId,
+                             method,
+                             pick(dark
+                                      ? Dark
+                                      : Light)
+                                .ToArgb());
+            else
+                views.SetColorInt(viewId, method, pick(Light).ToArgb(), pick(Dark).ToArgb());
+        }
+    }
+    #endregion
+
+    #region Updates
+    /// <summary>
+    ///     Renders every placed widget.
+    /// </summary>
+    public static async Task UpdateAllAsync(Context context)
+    {
+        var manager = AppWidgetManager.GetInstance(context)!;
+        foreach (var kind in Enum.GetValues<WidgetKind>())
+            await UpdateAsync(context, kind, manager.GetAppWidgetIds(GetProvider(context, kind)) ?? []);
+    }
+
+    /// <summary>
+    ///     Renders some widgets of one kind.
+    /// </summary>
+    public static async Task UpdateAsync(Context context, WidgetKind kind, int[] widgetIds)
+    {
+        if (widgetIds.Length == 0)
+            return;
+
+        var cache    = await WidgetCache.ReadAsync(context);
+        var settings = new AppSettings(context);
+        var manager  = AppWidgetManager.GetInstance(context)!;
+        var render = new Render(context,
+                                GetLocalizedContext(context, settings),
+                                settings,
+                                new(settings.IsDarkTheme, settings.IsDark(context)),
+                                settings.HasDeviceToken
+                                    ? cache?.Data
+                                    : null);
+
+        foreach (var widgetId in widgetIds)
+            try
+            {
+                manager.UpdateAppWidget(widgetId, render.Build(kind, widgetId));
+            }
+            catch (Exception e)
+            {
+                Log.Error(MainActivity.LogTag, $"Widget {widgetId} wasn't updated: {e}");
+            }
+    }
+
+    public static ComponentName GetProvider(Context context, WidgetKind kind)
+        => new(context,
+               Class.FromType(kind switch
+               {
+                   WidgetKind.All   => typeof(AllNotesWidget),
+                   WidgetKind.Group => typeof(GroupWidget),
+                   _                => typeof(SingleNoteWidget)
+               }));
+
+    /// <summary>
+    ///     Launchers resolve resources in the system's language, so every text is set from the app's language here.
+    /// </summary>
+    private static Context GetLocalizedContext(Context context, AppSettings settings)
+    {
+        if (settings.Locale is not {} locale)
+            return context;
+
+        var configuration = new Configuration(context.Resources!.Configuration);
+        configuration.SetLocale(Locale.ForLanguageTag(locale));
+        return context.CreateConfigurationContext(configuration)!;
+    }
+    #endregion
+
+    #region Rendering
+    private sealed class Render(Context context, Context localized, AppSettings settings, Colors colors, WidgetResponse? data)
+    {
+        private readonly int indent = (int) TypedValue.ApplyDimension(ComplexUnitType.Dip, 16, context.Resources!.DisplayMetrics);
+
+        public RemoteViews Build(WidgetKind kind, int widgetId)
+        {
+            var views = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget);
+            colors.Set(views, Android.Resource.Id.Background, "setBackgroundColor", p => p.Background);
+            colors.Set(views, ResourceConstant.Id.widget_header, "setBackgroundColor", p => p.Header);
+            colors.Set(views, ResourceConstant.Id.widget_title, "setTextColor", p => p.HeaderText);
+            colors.Set(views, ResourceConstant.Id.widget_message, "setTextColor", p => p.Muted);
+            views.SetContentDescription(ResourceConstant.Id.widget_refresh, localized.GetString(ResourceConstant.String.widget_refresh));
+            views.SetOnClickPendingIntent(ResourceConstant.Id.widget_refresh, WidgetIntents.Refresh(context, kind, widgetId));
+            views.SetEmptyView(ResourceConstant.Id.widget_list, ResourceConstant.Id.widget_message);
+            views.SetPendingIntentTemplate(ResourceConstant.Id.widget_list, WidgetIntents.RowTemplate(context, widgetId));
+
+            var items = new RemoteViews.RemoteCollectionItems.Builder().SetHasStableIds(true)!.SetViewTypeCount(2)!;
+            var title = localized.GetString(kind switch
+            {
+                WidgetKind.All   => ResourceConstant.String.widget_all_title,
+                WidgetKind.Group => ResourceConstant.String.widget_group_label,
+                _                => ResourceConstant.String.widget_note_label
+            });
+
+            var target = kind == WidgetKind.All
+                             ? null
+                             : settings.GetWidgetTarget(widgetId);
+
+            if (!settings.HasDeviceToken)
+            {
+                // Signed out, or the server refused the token
+                ShowMessage(views, ResourceConstant.String.widget_signed_out, WidgetIntents.OpenApp(context, widgetId));
+                views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenApp(context, widgetId));
+            }
+            else if (data is null)
+            {
+                // The first refresh hasn't finished yet
+                ShowMessage(views, ResourceConstant.String.widget_loading, WidgetIntents.OpenApp(context, widgetId));
+                views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenApp(context, widgetId));
+            }
+            else
+                switch (kind)
+                {
+                    case WidgetKind.All:
+                        views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenApp(context, widgetId));
+                        AddCards(items, data.Notes, null);
+                        views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(ResourceConstant.String.widget_empty_all));
+                        break;
+                    case WidgetKind.Group when data.Groups.Find(g => g.Id == target) is {} group:
+                        title = group.Name;
+                        views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenGroup(context, widgetId, group.Id));
+                        AddCards(items, data.Notes.Where(n => n.GroupId == group.Id), group.Id);
+                        views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(ResourceConstant.String.widget_empty_group));
+                        break;
+                    case WidgetKind.Note when data.Notes.Find(n => n.Id == target) is {} note:
+                        title = GetNoteTitle(note);
+                        views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, WidgetIntents.OpenNote(context, widgetId, note.Id));
+                        AddRows(items, note);
+                        views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(ResourceConstant.String.widget_empty_note));
+                        break;
+                    default:
+                        // The group or note was deleted (or the widget never got one): choose another
+                        var configure = WidgetIntents.Configure(context, kind, widgetId);
+                        ShowMessage(views,
+                                    kind == WidgetKind.Group
+                                        ? ResourceConstant.String.widget_group_missing
+                                        : ResourceConstant.String.widget_note_missing,
+                                    configure);
+
+                        views.SetOnClickPendingIntent(ResourceConstant.Id.widget_header, configure);
+                        break;
+                }
+
+            views.SetTextViewText(ResourceConstant.Id.widget_title, title);
+            views.SetRemoteAdapter(ResourceConstant.Id.widget_list, items.Build());
+            return views;
+        }
+
+        private void ShowMessage(RemoteViews views, int message, PendingIntent click)
+        {
+            views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(message));
+            views.SetOnClickPendingIntent(ResourceConstant.Id.widget_message, click);
+        }
+
+        private string GetNoteTitle(WidgetNoteData note)
+            => GetHeadline(note) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
+
+        #region All and Group: note cards
+        private void AddCards(RemoteViews.RemoteCollectionItems.Builder items, IEnumerable<WidgetNoteData> notes, Guid? groupId)
+        {
+            var count      = 0;
+            var totalChars = 0;
+            foreach (var note in notes)
+            {
+                if (count == MaxCards || totalChars > MaxTotalChars)
+                {
+                    items.AddItem(MoreId, CreateMoreRow(WidgetIntents.FillInGroup(groupId)));
+                    return;
+                }
+
+                var card = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_card);
+                var body = GetCardBody(note);
+                totalChars += note.Title.Length + body.Length();
+
+                card.SetViewVisibility(ResourceConstant.Id.card_divider,
+                                       count == 0
+                                           ? ViewStates.Gone
+                                           : ViewStates.Visible);
+
+                colors.Set(card, ResourceConstant.Id.card_divider, "setBackgroundColor", p => p.Divider);
+                colors.Set(card, ResourceConstant.Id.card_title, "setTextColor", p => p.Text);
+                colors.Set(card, ResourceConstant.Id.card_text, "setTextColor", p => p.Text);
+                card.SetViewVisibility(ResourceConstant.Id.card_title,
+                                       string.IsNullOrWhiteSpace(note.Title)
+                                           ? ViewStates.Gone
+                                           : ViewStates.Visible);
+
+                card.SetTextViewText(ResourceConstant.Id.card_title, note.Title);
+                card.SetTextViewText(ResourceConstant.Id.card_text, body);
+                card.SetOnClickFillInIntent(ResourceConstant.Id.card, WidgetIntents.FillInNote(note.Id));
+                items.AddItem(GetStableId(note.Id), card);
+                count++;
+            }
+        }
+
+        // The start of the note: at most MaxCardLines lines and MaxCardChars characters
+        private SpannableStringBuilder GetCardBody(WidgetNoteData note)
+        {
+            var body = new SpannableStringBuilder();
+            if (note.Type == NoteType.Checklist)
+            {
+                var lines = 0;
+                foreach (var entry in GetVisibleEntries(note.Items ?? []))
+                {
+                    if (lines >= MaxCardLines || body.Length() >= MaxCardChars)
+                    {
+                        body.Append("\n…");
+                        break;
+                    }
+
+                    if (body.Length() > 0)
+                        body.Append("\n");
+
+                    AppendEntry(body, entry, MaxCardChars - body.Length());
+                    lines += 1 + entry.Item.Text.Count(c => c == '\n');
+                }
+            }
+            else
+            {
+                var text  = (note.Text ?? "").TrimEnd();
+                var lines = text.Split('\n');
+                var start = string.Join('\n', lines.Take(MaxCardLines));
+                if (start.Length > MaxCardChars)
+                    start = start[..MaxCardChars];
+
+                body.Append(start);
+                if (start.Length < text.Length)
+                    body.Append("…");
+            }
+
+            if (body.Length() == 0)
+            {
+                body.Append(localized.GetString(ResourceConstant.String.widget_note_empty));
+                Mute(body, 0, body.Length());
+                body.SetSpan(new StyleSpan(TypefaceStyle.Italic), 0, body.Length(), SpanTypes.ExclusiveExclusive);
+            }
+
+            return body;
+        }
+        #endregion
+
+        #region Single note: one row per line or entry
+        private void AddRows(RemoteViews.RemoteCollectionItems.Builder items, WidgetNoteData note)
+        {
+            var count      = 0;
+            var totalChars = 0;
+
+            bool IsFull()
+            {
+                if (count < MaxRows && totalChars <= MaxTotalChars)
+                    return false;
+
+                items.AddItem(MoreId, CreateMoreRow(WidgetIntents.FillInNote(note.Id)));
+                return true;
+            }
+
+            if (note.Type == NoteType.Checklist)
+                foreach (var entry in GetVisibleEntries(note.Items ?? []))
+                {
+                    if (IsFull())
+                        return;
+
+                    var text = new SpannableStringBuilder();
+                    AppendEntry(text, entry, int.MaxValue);
+                    totalChars += text.Length();
+                    items.AddItem(GetStableId(entry.Item.Id), CreateRow(text, note.Id));
+                    count++;
+                }
+            else if (!string.IsNullOrEmpty(note.Text))
+                foreach (var line in note.Text.TrimEnd().Split('\n'))
+                {
+                    if (IsFull())
+                        return;
+
+                    totalChars += line.Length;
+                    items.AddItem(count, CreateRow(new(line), note.Id));
+                    count++;
+                }
+        }
+
+        private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId)
+        {
+            var row = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_line);
+            colors.Set(row, ResourceConstant.Id.line, "setTextColor", p => p.Text);
+            row.SetTextViewText(ResourceConstant.Id.line, text);
+            row.SetOnClickFillInIntent(ResourceConstant.Id.line, WidgetIntents.FillInNote(noteId));
+            return row;
+        }
+
+        private RemoteViews CreateMoreRow(Intent fillIn)
+        {
+            var text = new SpannableStringBuilder(localized.GetString(ResourceConstant.String.widget_more));
+            text.SetSpan(new StyleSpan(TypefaceStyle.Italic), 0, text.Length(), SpanTypes.ExclusiveExclusive);
+
+            var row = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_line);
+            colors.Set(row, ResourceConstant.Id.line, "setTextColor", p => p.Muted);
+            row.SetTextViewText(ResourceConstant.Id.line, text);
+            row.SetOnClickFillInIntent(ResourceConstant.Id.line, fillIn);
+            return row;
+        }
+        #endregion
+
+        #region Checklists
+        /// <summary>
+        ///     One checklist entry: "☐ " or "☑ ", indented by its depth; a collapsed entry gets "▸ " and the number of entries it hides.
+        /// </summary>
+        private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
+        {
+            var start = builder.Length();
+            builder.Append(entry.Item.Checked
+                               ? "☑ "
+                               : "☐ ");
+
+            if (entry.Hidden > 0)
+                builder.Append("▸ ");
+
+            var text = entry.Item.Text;
+            builder.Append(text.Length > maxChars
+                               ? text[..Math.Max(maxChars, 0)] + "…"
+                               : text);
+
+            if (entry.Hidden > 0)
+                builder.Append($" ({entry.Hidden})");
+
+            var end = builder.Length();
+            if (entry.Depth > 0)
+                builder.SetSpan(new LeadingMarginSpanStandard(entry.Depth * indent), start, end, SpanTypes.ExclusiveExclusive);
+
+            if (entry.Item.Checked)
+            {
+                builder.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.ExclusiveExclusive);
+                Mute(builder, start, end);
+            }
+        }
+
+        private void Mute(SpannableStringBuilder builder, int start, int end)
+            => builder.SetSpan(new ForegroundColorSpan(colors.Current.Muted), start, end, SpanTypes.ExclusiveExclusive);
+        #endregion
+    }
+
+    /// <summary>
+    ///     What names a note: its title, else its first line or entry; null for an empty note.
+    /// </summary>
+    public static string? GetHeadline(WidgetNoteData note)
+    {
+        if (!string.IsNullOrWhiteSpace(note.Title))
+            return note.Title.Trim();
+
+        var first = note.Type == NoteType.Checklist
+                        ? note.Items?.FirstOrDefault()?.Text
+                        : note.Text;
+
+        return first?.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
+    }
+
+    /// <summary>
+    ///     A checklist entry the widget shows: the children of collapsed entries are hidden and counted.
+    /// </summary>
+    private readonly record struct VisibleEntry(ChecklistItemData Item, int Depth, int Hidden);
+
+    private static IEnumerable<VisibleEntry> GetVisibleEntries(List<ChecklistItemData> items, int depth = 0)
+    {
+        foreach (var item in items)
+        {
+            if (item is { Collapsed: true, Children.Count: > 0 })
+            {
+                yield return new(item, depth, CountDescendants(item));
+
+                continue;
+            }
+
+            yield return new(item, depth, 0);
+
+            foreach (var child in GetVisibleEntries(item.Children, depth + 1))
+                yield return child;
+        }
+    }
+
+    private static int CountDescendants(ChecklistItemData item)
+        => item.Children.Sum(child => 1 + CountDescendants(child));
+
+    private static long GetStableId(Guid id)
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        id.TryWriteBytes(bytes);
+        return BitConverter.ToInt64(bytes[..8]) ^ BitConverter.ToInt64(bytes[8..]);
+    }
+    #endregion
+}

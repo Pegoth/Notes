@@ -34,12 +34,13 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P7.2 Checklist entries table and encryption at rest | Done 2026-12-11 |
 | P8 PWA and offline | Done 2026-12-11 |
 | P9 Android shell | Done 2026-12-11 |
-| P10 Widgets and Android CI | Not started |
+| P10 Widgets and Android CI | Done 2026-12-11 |
 
 **Open questions:**
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 - Unverified: the Docker image with `DATABASE_KEY`. Docker Desktop was off and the NuGet build arguments weren't available in P7.2. The publish output contains `runtimes/linux-x64/native/libsqlite3mc.so`, and a local keyed run converted a copy of `dev.db`. Check the first container start with a key (plan §8 "Deployment").
+- Unverified: `android.yml` on GitHub. It waits for the user's release keystore and the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS` (plan §5 "Release keystore"). Locally, a Release `dotnet publish` with a throwaway keystore and the same signing properties produced `link.pegoth.notes-Signed.apk`; the runner's `InstallAndroidDependencies` step never ran.
 
 P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
 
@@ -48,21 +49,15 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - `AddWebMessageListener` from `Xamarin.AndroidX.WebKit` 1.18 works: `window.NotesNative` is injected into the server's pages and the hello round trip works (P9).
 - `DoUpdateVisitedHistory` fires for both `pushState` and `replaceState` (P9). See the gotcha on scripted history entries below.
 - VS Code debugs `Notes.Droid` with the .NET MAUI extension 11.0.179 through the launch configuration "Android app" (P9, plan §4.6). It needs the project in `Notes.slnx`.
+- `RemoteViews.SetRemoteAdapter(id, RemoteCollectionItems)` works from C# (P10): the binding is the nested `RemoteViews.RemoteCollectionItems.Builder`, and the list scrolls on the Pixel launcher (Android 16).
+- Periodic job frequency in a rarely-used standby bucket (P10): not a problem while a widget exists. A package with a bound widget has ACTIVE as its minimum bucket: `am set-standby-bucket link.pegoth.notes rare` leaves `get-standby-bucket` at 10, and `dumpsys jobscheduler` shows the job with `Standby bucket: ACTIVE`. The job only exists while widgets do, so the restricted buckets never apply to it. With every widget removed, the job is gone and `rare` sticks (40).
 
-**Next step:** P10 (widgets and Android CI). If a new session's first message asks to continue, that is the go-ahead for P10. The rules are in plan §4.3–§4.5 and §5, the checks in the P10 row of §6 and the §8 Android checklist. Before anything else, verify the plan §9 risks marked P10 (`RemoteCollectionItems` from C#, the periodic job frequency in a rarely-used standby bucket) and record the outcomes here.
-
-Where P10 plugs in:
-- The bridge has the P9 messages only (plan §4.3 "In P9"). P10 adds `snapshot`, `setDeviceToken`, `openNote`/`openGroup` with the widget intents, and `deviceTokenInvalid`; `native.ts` gets the snapshot publisher and the device-token flow (plan §3.8 step 6).
-- The manifest gains `RECEIVE_BOOT_COMPLETED` with the persisted job, and `AppSettings.ChangeServerUrl` must also clear the widget cache.
-- The Settings "Android app" card already stores the widget refresh choice (`AppSettings.WidgetRefreshMinutes`); the job must read it.
-- `android.yml` must build `Notes.Droid/Notes.Droid.csproj` itself; `build_deploy.yml` tests `Notes.API.Tests` alone, because the solution now holds the Android app.
-- The release keystore is the user's to create and back up (plan §9 "Open items").
+**Next step:** all phases are done. What is left is the user's (plan §9 "Open items"): the release keystore and the CI secrets (plan §5 "Release keystore"), `DATABASE_KEY`, and the first deployment with its §8 checks.
 
 **Workflow while implementing the plan** (requested by the user):
-- Run the formatting pass only once, at the end of each phase, not after individual changes.
+- Since P10 is done, run the formatting pass (see Commands) at the end of every task, not after individual changes.
 - At the end of a phase, commit to `dev` automatically (using the `git-commit` skill's format), then `git push origin dev`. Don't merge to `master`; that is up to the user.
 - Then ask the user whether to start the next phase. Don't start it without a yes.
-- Once P10 is done, switch to running the formatting pass at the end of every task (see Commands).
 
 **Decisions and gotchas** (things learned that the plan doesn't say)
 - Aspire 17 accepts both `WithHttpsEndpoint(9852)` and `WithHttpEndpoint(9851)` on the server without clashing with its launch profile (verified in P1).
@@ -130,6 +125,15 @@ Where P10 plugs in:
 - Cookies don't depend on the port, so the emulator's session cookie from :9853 also works on :9851. The other origin still shows the login page, because each origin caches its own session.
 - `PackageManager.PackageInfoFlags.Of(0)` is ambiguous in the .NET bindings; write `Of((PackageInfoFlagsLong)0)`. `GetString(id, args)` wants `Java.Lang.Object` arguments: wrap strings in `new Java.Lang.String(...)`.
 - A running `Notes.API` locks its DLLs, so `jb cleanupcode Notes.slnx` (which builds) fails with MSB3027 and exit code 4. Stop the API before the formatting pass.
+- `RemoteViews` layouts refuse a plain `View` ("Error inflating"): the widget dividers are empty `FrameLayout`s. `LeadingMarginSpan.Standard` binds as `LeadingMarginSpanStandard`, and the collection builder is the nested `RemoteViews.RemoteCollectionItems.Builder`.
+- A job with a network constraint needs `ACCESS_NETWORK_STATE` (API 34+), or `Schedule` throws.
+- A force-stop cancels the app's jobs and PendingIntents. The system then re-sends `APPWIDGET_UPDATE`, whose `OnUpdate` schedules the job again; an app update goes through `PackageReplacedReceiver`.
+- The Debug `-t:Install`/`-t:Run` runs `am force-stop` right after installing, so the job is missing until a widget updates. To test what an update does, install with `adb install -r <apk>` instead.
+- This Claude app has its own `%LOCALAPPDATA%`, so its Debug builds are signed with a different `debug.keystore` than the user's VS/VS Code builds. Installing over the other key makes `-t:Install` uninstall first (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), which wipes the login and the placed widgets.
+- Inspect the widget data with `adb shell run-as link.pegoth.notes cat files/widget-cache.json` (and `shared_prefs/settings.xml`, which holds the device token: don't print it). `adb shell cmd jobscheduler run -f link.pegoth.notes 1` forces the periodic job; logcat shows `Widget refresh: HTTP <status>`.
+- The WebView's DevTools socket is listed only while the app is in the foreground.
+- Back after a widget opened a note: Chromium skips history entries a script pushed without a user gesture (`openNote` arrives over the bridge), even after later taps, so `CanGoBack()` stayed false and Back left the app with the dialog open. The SPA reports the dialog with `noteDialog {open}`, and `MainActivity` then registers its Back callback and sends `back`, which closes the dialog through `closeNoteDialog`.
+- Placing widgets on the emulator: long-press an empty home-screen spot → Widgets → search "Notes" → tap a preview → Add. Removing one takes a held drag (`input touchscreen motionevent DOWN`, wait 1.5 s, `MOVE` in steps, `UP`) onto "Remove"; reconfigurable widgets also get "Widget settings", which pushes Remove to the left.
 ## Commands
 
 **.NET (repo root)**
@@ -164,6 +168,8 @@ Steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - Debug: launch configuration "Android app" (.NET MAUI extension; pick the device first with ".NET MAUI: Select Android Device").
 - Logs: `adb logcat -s Notes:V WebConsole:V AndroidRuntime:E` (task `android: logcat`). WebView JavaScript: `chrome://inspect`.
 - `Notes.Droid` is in `Notes.slnx`, because the .NET MAUI extension debugs only projects of the loaded solution. CI tests `Notes.API.Tests` alone, and the VS Code `build` task (the Aspire preLaunchTask) builds `Notes.Aspire`, so neither builds the Android app.
+- Release build: `dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android`, with the signing properties of `.github/workflows/android.yml` for a signed APK.
+- Widgets: `adb shell dumpsys appwidget` lists the placed ones; `adb shell dumpsys jobscheduler link.pegoth.notes` shows job 1 (periodic) and job 2 (the refresh button).
 
 ## Configuration
 
@@ -244,12 +250,14 @@ Steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - The icons in `public/` were rendered once from `favicon.svg`; nothing generates them during the build.
   - `/api` is never cached by the worker; the local database holds the data.
 
-**Android app** (`Notes.Droid`, plan §4 and its "Details settled in P9")
-- A plain platform `Activity` (no AndroidX besides `Xamarin.AndroidX.WebKit`). `MainActivity` hosts the WebView: insets (system bars, cutout, IME) and a status-bar strip in the app bar colour, predictive Back through `OnBackInvokedDispatcher` (registered only while the WebView can go back, updated from `DoUpdateVisitedHistory`), the native error view, and the theme and language the SPA reports.
-- `AppSettings` (private SharedPreferences) holds the server URL (default from the `NotesServerUrl` assembly metadata), the theme, the language, the widget refresh interval and, from P10, the device token. `SettingsActivity` changes the server URL after checking `/api/Info`.
-- `Bridge/NativeBridge` is the `WebMessageListener` behind `window.NotesNative`. Messages are JSON with a `type` (`Bridge/BridgeMessages.cs`, serialized with the source-generated `NotesJsonContext`, because Release is trimmed). Keep it in step with `Notes.Client/src/services/native.ts`.
-- Every activity (and, from P10, every widget provider and job) has an explicit Java `Name` under `link.pegoth.notes.*`; never rename one. `ApplicationId` `link.pegoth.notes` is permanent.
+**Android app** (`Notes.Droid`, plan §4 and its "Details settled in P9" and "Details settled in P10")
+- A plain platform `Activity` (no AndroidX besides `Xamarin.AndroidX.WebKit`). `MainActivity` (single-task) hosts the WebView: insets (system bars, cutout, IME) and a status-bar strip in the app bar colour, predictive Back through `OnBackInvokedDispatcher` (registered while the WebView can go back or the SPA reports an open note dialog), the native error view, the theme and language the SPA reports, and the widget intents (`noteId`/`groupId` extras: the page's address on a cold start, `openNote`/`openGroup` over the bridge once it is connected).
+- `AppSettings` (private SharedPreferences) holds the server URL (default from the `NotesServerUrl` assembly metadata), the theme, the language, the widget refresh interval, the device token with its session id, and each Group/Note widget's target. `SettingsActivity` changes the server URL after checking `/api/Info`; `ChangeServerUrlAsync` also forgets the token and clears the widget cache.
+- `Bridge/NativeBridge` is the `WebMessageListener` behind `window.NotesNative`. Messages are JSON with a `type` (`Bridge/BridgeMessages.cs`, serialized with the source-generated `NotesJsonContext`, because Release is trimmed) and are handled one at a time off the UI thread. Keep it in step with `Notes.Client/src/services/native.ts`.
+- Widgets (`Widgets/`): `AllNotesWidget`, `GroupWidget` and `SingleNoteWidget` share `NotesWidgetProviderBase`, which renders from the cache through `WidgetRenderer` and never touches the network. `WidgetCache` is `files/widget-cache.json` (`source` App or Server, `pending`, the data). The configure activities share `WidgetConfigureActivityBase` and list groups or notes from the cache.
+- Refresh (`Work/`): `WidgetScheduler` keeps the persisted periodic job 1 while any widget exists and the refresh isn't off, and the refresh button schedules the one-shot job 2. `WidgetRefreshJob` calls `GET /api/Widget` with the device token and the ETag; a 401 forgets the token, shows the signed-out state and sends `deviceTokenInvalid`. `PackageReplacedReceiver` reschedules and redraws after an update.
+- Every activity, widget provider, receiver and job has an explicit Java `Name` under `link.pegoth.notes.*`; never rename one. `ApplicationId` `link.pegoth.notes` is permanent.
 - Native strings are in `Resources/values/strings.xml` and `values-hu/strings.xml`; every string needs both.
-- SPA side: `services/native.ts` (`isNativeApp`, `nativeInfo`, `startNative()` from `main.ts`, `getNativeInfo()` for the login page, `notifyLoggedIn`, `clearNativeDeviceToken` on logout, `setWidgetRefresh`, `openNativeSettings`) and the Settings card `SettingsAndroid.vue`, shown only inside the app.
+- SPA side: `services/native.ts` (`isNativeApp`, `nativeInfo`, `startNative()` from `main.ts`, `getNativeInfo()` for the login page, `notifyLoggedIn`, `clearNativeDeviceToken` on logout, `setWidgetRefresh`, `openNativeSettings`) and the Settings card `SettingsAndroid.vue`, shown only inside the app. `native.ts` also sends the `snapshot` 1 s after the local data changes, mints the device token (`ensureDeviceToken`: after the hello, after a login, on `syncNow` and on `deviceTokenInvalid`), opens what a widget asks for (`openNoteDialog`) and reports the note dialog for Back (`noteDialog`/`back`).
 
-**Deployment:** the GitHub workflow runs the server tests (`Notes.API.Tests`), then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5).
+**Deployment:** the GitHub workflow runs the server tests (`Notes.API.Tests`), then builds the Docker image and pushes it to ghcr.io, on pushes to `master` only. Production runs at `https://notes.pegoth.link` on Unraid, behind SWAG, which the user configures manually (plan §5). `android.yml` builds the signed APK on `android-v*` tags or a manual run, uploads it as an artifact and, on a tag, attaches it to a Release (plan §5).

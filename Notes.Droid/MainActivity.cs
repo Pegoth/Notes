@@ -8,6 +8,8 @@ using Android.Webkit;
 using Android.Window;
 using Java.Util;
 using Notes.Droid.Bridge;
+using Notes.Droid.Widgets;
+using Notes.Droid.Work;
 using _Microsoft.Android.Resource.Designer;
 using AndroidSettings = Android.Provider.Settings;
 using Object = Java.Lang.Object;
@@ -46,6 +48,7 @@ public sealed class MainActivity : Activity
     private View         errorView    = null!;
     private BackCallback backCallback = null!;
     private bool         isBackRegistered;
+    private bool         isNoteDialogOpen;
     private bool         hasLoadFailed;
     private bool         clearHistoryOnLoad;
 
@@ -54,20 +57,41 @@ public sealed class MainActivity : Activity
 
     #region Back
     /// <summary>
-    ///     Back goes back in the WebView while it can (closing the note dialog is a history step); otherwise the system handles it and leaves the app.
+    ///     Back closes the note dialog while it is open, then goes back in the WebView while it can; otherwise the system handles it and leaves the
+    ///     app.
     /// </summary>
     private void UpdateBackCallback()
     {
-        var canGoBack = webView.CanGoBack();
-        if (canGoBack == isBackRegistered)
+        var handlesBack = HandlesNoteDialog || webView.CanGoBack();
+        if (handlesBack == isBackRegistered)
             return;
 
-        if (canGoBack)
+        if (handlesBack)
             OnBackInvokedDispatcher.RegisterOnBackInvokedCallback(IOnBackInvokedDispatcher.PriorityDefault, backCallback);
         else
             OnBackInvokedDispatcher.UnregisterOnBackInvokedCallback(backCallback);
 
-        isBackRegistered = canGoBack;
+        isBackRegistered = handlesBack;
+    }
+
+    // The page closes the dialog itself: the history entry that opened it doesn't count for Back when a widget tap pushed it (no user gesture)
+    private bool HandlesNoteDialog => isNoteDialogOpen && bridge.IsConnected;
+
+    /// <summary>
+    ///     The page reported whether the note dialog is open.
+    /// </summary>
+    public void SetNoteDialogOpen(bool open)
+    {
+        isNoteDialogOpen = open;
+        UpdateBackCallback();
+    }
+
+    private void OnBack()
+    {
+        if (HandlesNoteDialog)
+            bridge.PostBack();
+        else
+            webView.GoBack();
     }
     #endregion
 
@@ -110,7 +134,7 @@ public sealed class MainActivity : Activity
         statusBar    = FindViewById(ResourceConstant.Id.status_bar_background)!;
         errorView    = FindViewById(ResourceConstant.Id.error_view)!;
         webView      = FindViewById<WebView>(ResourceConstant.Id.web_view)!;
-        backCallback = new(webView);
+        backCallback = new(this);
 
         // Edge to edge: the system bars, the cutout and the keyboard would cover the page
         root.SetOnApplyWindowInsetsListener(new InsetsListener(statusBar));
@@ -121,7 +145,31 @@ public sealed class MainActivity : Activity
         ConfigureWebView();
         ApplyTheme();
         ApplyLocale();
-        LoadServer();
+
+        // A restored activity must not open the widget's note again
+        LoadServer(savedInstanceState is null
+                       ? GetWidgetTarget(Intent)
+                       : null);
+
+        // The job follows the widgets and the refresh setting, also after an app update
+        WidgetScheduler.Update(this);
+    }
+
+    // A widget was tapped while the activity was running (it is single-task)
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        Intent = intent;
+
+        if (GetWidgetTarget(intent) is not {} target)
+            return;
+
+        if (loadedOrigin != settings.ServerUrl)
+            LoadServer(target);
+        else if (bridge.IsConnected)
+            bridge.PostOpen(target.Type, target.Id);
+        else
+            Load(loadedOrigin + GetPath(target));
     }
 
     protected override void OnResume()
@@ -129,7 +177,7 @@ public sealed class MainActivity : Activity
         base.OnResume();
 
         if (loadedOrigin != settings.ServerUrl)
-            LoadServer();
+            LoadServer(null);
         else
             bridge.PostSyncNow();
     }
@@ -142,9 +190,40 @@ public sealed class MainActivity : Activity
 
     protected override void OnDestroy()
     {
+        bridge.Unregister();
         webView.Destroy();
         base.OnDestroy();
     }
+    #endregion
+
+    #region Widget intents
+    private readonly record struct WidgetTarget(string Type, Guid Id);
+
+    /// <summary>
+    ///     The note or group a widget intent opens; null for other intents and for the task's first intent relaunched from Recents.
+    /// </summary>
+    private static WidgetTarget? GetWidgetTarget(Intent? intent)
+    {
+        if (intent is null || intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory))
+            return null;
+
+        if (Guid.TryParse(intent.GetStringExtra(WidgetIntents.NoteIdExtra), out var noteId))
+            return new(MessageTypes.OpenNote, noteId);
+
+        if (Guid.TryParse(intent.GetStringExtra(WidgetIntents.GroupIdExtra), out var groupId))
+            return new(MessageTypes.OpenGroup, groupId);
+
+        return null;
+    }
+
+    // The SPA's address of a note or group (the editor follows the note query)
+    private static string GetPath(WidgetTarget? target)
+        => target switch
+        {
+            { Type: MessageTypes.OpenNote } note => $"/?note={note.Id}",
+            {} group                             => $"/groups/{group.Id}",
+            null                                 => "/"
+        };
     #endregion
 
     #region WebView
@@ -166,7 +245,7 @@ public sealed class MainActivity : Activity
         #endif
     }
 
-    private void LoadServer()
+    private void LoadServer(WidgetTarget? target)
     {
         var origin = settings.ServerUrl;
 
@@ -174,7 +253,7 @@ public sealed class MainActivity : Activity
         bridge.Register(webView, origin);
         clearHistoryOnLoad = loadedOrigin is not null;
         loadedOrigin       = origin;
-        Load(origin + "/");
+        Load(origin + GetPath(target));
     }
 
     private void Load(string url)
@@ -187,7 +266,7 @@ public sealed class MainActivity : Activity
     private void Retry()
     {
         if (loadedOrigin != settings.ServerUrl)
-            LoadServer();
+            LoadServer(null);
         else
             Load(webView.Url is {} url && IsAppUrl(url)
                      ? url
@@ -306,6 +385,13 @@ public sealed class MainActivity : Activity
             return true;
         }
 
+        // The new page says hello again; until then, widget taps load their address
+        public override void OnPageStarted(WebView? view, string? url, Bitmap? favicon)
+        {
+            activity.bridge.Disconnect();
+            activity.SetNoteDialogOpen(false);
+        }
+
         public override void OnPageFinished(WebView? view, string? url)
             => activity.OnLoadFinished();
 
@@ -327,10 +413,10 @@ public sealed class MainActivity : Activity
             => activity.UpdateBackCallback();
     }
 
-    private sealed class BackCallback(WebView webView) : Object, IOnBackInvokedCallback
+    private sealed class BackCallback(MainActivity activity) : Object, IOnBackInvokedCallback
     {
         public void OnBackInvoked()
-            => webView.GoBack();
+            => activity.OnBack();
     }
 
     private sealed class InsetsListener(View statusBar) : Object, View.IOnApplyWindowInsetsListener

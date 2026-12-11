@@ -118,6 +118,7 @@
   import type { NoteRecord } from "@/db/database.ts"
   import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
+  import { until } from "@vueuse/core"
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
@@ -162,6 +163,8 @@
   // Select values besides the group ids, which are UUIDs (null isn't a selectable value)
   const NO_GROUP = ""
   const NEW_GROUP = "new"
+  // How long the editor waits for a note to appear after syncing for it (ms)
+  const NOTE_WAIT = 1000
   const noteTypes: NoteType[] = ["Text", "Checklist"]
   const typeIcons: Record<NoteType, string> = { Text: "mdi-note-text-outline", Checklist: "mdi-checkbox-marked-outline" }
 
@@ -181,6 +184,8 @@
   const started = ref(false)
   let session: Session | undefined
   let closeRequestedAt = 0
+  // The missing note the editor synced for, so it gives up after one sync
+  let syncedFor: string | undefined
 
   const record = computed(() => noteId.value === undefined ? undefined : notesStore.notes.find(note => note.id === noteId.value))
 
@@ -235,12 +240,30 @@
 
     const note = notesStore.notes.find(n => n.id === query)
     if (!note || note.deleted) {
+      // A link or a widget can name a note this device hasn't pulled yet
+      if (syncedFor !== query) {
+        syncedFor = query
+        void followAfterSync(query)
+        return
+      }
+
+      addAlert({ type: "warning", message: t("notFound") })
       close()
       return
     }
 
     syncStore.hold(note.id)
     begin({ id: note.id, isNew: false, createdHere: false, seen: true, deleted: false, synced: fieldsOf(note), pending: 0, lastOwnVersion: note.localVersion })
+  }
+
+  // Syncs once, then looks for the note again
+  async function followAfterSync(id: string) {
+    await syncStore.syncNow()
+    // The store follows the database a moment after the sync
+    await until(() => notesStore.notes.some(note => note.id === id && !note.deleted)).toBe(true, { timeout: NOTE_WAIT })
+    if (noteQuery.value === id) {
+      follow()
+    }
   }
 
   function begin(next: Session) {
@@ -487,7 +510,8 @@
   "newGroup": "New group…",
   "deleteTitle": "Delete note",
   "deleteMessage": "Delete this note?",
-  "tooLong": "This note is too long to convert."
+  "tooLong": "This note is too long to convert.",
+  "notFound": "This note doesn't exist any more."
 }
 </i18n>
 
@@ -504,6 +528,7 @@
   "newGroup": "Új csoport…",
   "deleteTitle": "Jegyzet törlése",
   "deleteMessage": "Törli ezt a jegyzetet?",
-  "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz."
+  "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz.",
+  "notFound": "Ez a jegyzet már nem létezik."
 }
 </i18n>

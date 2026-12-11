@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Notes.Droid.Bridge;
+using Notes.Droid.Widgets;
 
 namespace Notes.Droid;
 
@@ -7,6 +8,9 @@ namespace Notes.Droid;
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(IncomingMessage))]
 [JsonSerializable(typeof(HelloMessage))]
+[JsonSerializable(typeof(OpenMessage))]
 [JsonSerializable(typeof(SignalMessage))]
 [JsonSerializable(typeof(InfoResponse))]
+[JsonSerializable(typeof(WidgetResponse))]
+[JsonSerializable(typeof(WidgetCacheData))]
 public sealed partial class NotesJsonContext : JsonSerializerContext;

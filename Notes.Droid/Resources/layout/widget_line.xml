@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A text line or checklist entry of the Single note widget, and the "more in the app" row -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+          android:id="@+id/line"
+          android:layout_width="match_parent"
+          android:layout_height="wrap_content"
+          android:paddingHorizontal="16dp"
+          android:paddingVertical="3dp"
+          android:textColor="@color/widget_text"
+          android:textSize="14sp" />

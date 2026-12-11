@@ -3,6 +3,8 @@ using System.Text.Json.Serialization.Metadata;
 using Android.Util;
 using Android.Webkit;
 using AndroidX.WebKit;
+using Notes.Droid.Widgets;
+using Notes.Droid.Work;
 using Object = Java.Lang.Object;
 using Uri = Android.Net.Uri;
 
@@ -15,8 +17,21 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
 {
     public const string ObjectName = "NotesNative";
 
-    // The page's end of the channel. Every page load sends hello with a new one.
+    /// <summary>
+    ///     The bridge of the running activity, for the refresh job.
+    /// </summary>
+    public static NativeBridge? Current { get; private set; }
+
+    /// <summary>
+    ///     Whether the page has said hello since it loaded, so it can take messages.
+    /// </summary>
+    public bool IsConnected => replyProxy is not null;
+
+    // The page's end of the channel. Every page load sends hello with a new one. Used on the UI thread only.
     private JavaScriptReplyProxy? replyProxy;
+
+    // Messages are handled in order, off the UI thread: a snapshot can be large
+    private Task queue = Task.CompletedTask;
 
     #region Registration
     /// <summary>
@@ -24,6 +39,7 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
     /// </summary>
     public void Register(WebView webView, string origin)
     {
+        Current    = this;
         replyProxy = null;
         if (!WebViewFeature.IsFeatureSupported(WebViewFeature.WebMessageListener))
         {
@@ -34,6 +50,20 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
         WebViewCompat.RemoveWebMessageListener(webView, ObjectName);
         WebViewCompat.AddWebMessageListener(webView, ObjectName, new HashSet<string> { origin }, this);
     }
+
+    /// <summary>
+    ///     A new page is loading: it says hello again when it's ready.
+    /// </summary>
+    public void Disconnect()
+        => replyProxy = null;
+
+    public void Unregister()
+    {
+        if (Current == this)
+            Current = null;
+
+        replyProxy = null;
+    }
     #endregion
 
     #region JS to native
@@ -42,6 +72,11 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
         if (!isMainFrame || proxy is null || message?.Data is not {} data)
             return;
 
+        queue = queue.ContinueWith(_ => HandleAsync(data, proxy), TaskScheduler.Default).Unwrap();
+    }
+
+    private async Task HandleAsync(string data, JavaScriptReplyProxy proxy)
+    {
         IncomingMessage? incoming;
         try
         {
@@ -53,44 +88,82 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
             return;
         }
 
-        switch (incoming?.Type)
+        try
         {
-            case MessageTypes.Hello:
-                replyProxy = proxy;
-                Post(new()
-                     {
-                         AppVersion           = activity.AppVersion,
-                         DeviceName           = activity.DeviceName,
-                         HasDeviceToken       = settings.HasDeviceToken,
-                         WidgetRefreshMinutes = settings.WidgetRefreshMinutes
-                     },
-                     NotesJsonContext.Default.HelloMessage);
+            switch (incoming?.Type)
+            {
+                case MessageTypes.Hello:
+                    var hello = new HelloMessage
+                    {
+                        AppVersion           = activity.AppVersion,
+                        DeviceName           = activity.DeviceName,
+                        HasDeviceToken       = settings.HasDeviceToken,
+                        WidgetRefreshMinutes = settings.WidgetRefreshMinutes
+                    };
 
-                break;
-            case MessageTypes.Theme when incoming.Dark is {} dark:
-                settings.IsDarkTheme = dark;
-                activity.ApplyTheme();
-                break;
-            case MessageTypes.Locale when incoming.Locale is "en" or "hu":
-                settings.Locale = incoming.Locale;
-                activity.ApplyLocale();
-                break;
-            case MessageTypes.SetWidgetRefresh when incoming.Minutes is {} minutes && AppSettings.WidgetRefreshChoices.Contains(minutes):
-                settings.WidgetRefreshMinutes = minutes;
-                break;
-            case MessageTypes.LoggedIn:
-                // The new session cookie must survive the process being killed
-                CookieManager.Instance!.Flush();
-                break;
-            case MessageTypes.ClearDeviceToken:
-                settings.ClearDeviceToken();
-                break;
-            case MessageTypes.OpenNativeSettings:
-                activity.OpenSettings();
-                break;
-            default:
-                Log.Debug(MainActivity.LogTag, $"Unhandled bridge message: {incoming?.Type}");
-                break;
+                    activity.RunOnUiThread(() =>
+                    {
+                        replyProxy = proxy;
+                        Post(hello, NotesJsonContext.Default.HelloMessage);
+                    });
+
+                    break;
+                case MessageTypes.Snapshot when incoming.Data is {} snapshot:
+                    // The app's own data is the newest: the widgets show it at once
+                    await WidgetCache.WriteSnapshotAsync(activity, snapshot, incoming.Pending ?? false);
+                    await WidgetRenderer.UpdateAllAsync(activity);
+                    break;
+                case MessageTypes.SetDeviceToken when incoming is { SessionId: {} sessionId, Token: { Length: > 0 } token }:
+                    settings.SetDeviceToken(sessionId, token);
+                    await WidgetRenderer.UpdateAllAsync(activity);
+                    if (await WidgetCache.ReadAsync(activity) is null)
+                        WidgetScheduler.RefreshNow(activity);
+
+                    break;
+                case MessageTypes.ClearDeviceToken:
+                    // Logout: the widgets forget the user's data
+                    settings.ClearDeviceToken();
+                    await WidgetCache.ClearAsync(activity);
+                    await WidgetRenderer.UpdateAllAsync(activity);
+                    break;
+                case MessageTypes.Theme when incoming.Dark is {} dark:
+                    var themeChanged = settings.IsDarkTheme != dark;
+                    settings.IsDarkTheme = dark;
+                    activity.RunOnUiThread(activity.ApplyTheme);
+                    if (themeChanged)
+                        await WidgetRenderer.UpdateAllAsync(activity);
+
+                    break;
+                case MessageTypes.Locale when incoming.Locale is "en" or "hu":
+                    var localeChanged = settings.Locale != incoming.Locale;
+                    settings.Locale = incoming.Locale;
+                    activity.RunOnUiThread(activity.ApplyLocale);
+                    if (localeChanged)
+                        await WidgetRenderer.UpdateAllAsync(activity);
+
+                    break;
+                case MessageTypes.SetWidgetRefresh when incoming.Minutes is {} minutes && AppSettings.WidgetRefreshChoices.Contains(minutes):
+                    settings.WidgetRefreshMinutes = minutes;
+                    WidgetScheduler.Update(activity);
+                    break;
+                case MessageTypes.LoggedIn:
+                    // The new session cookie must survive the process being killed
+                    CookieManager.Instance!.Flush();
+                    break;
+                case MessageTypes.OpenNativeSettings:
+                    activity.RunOnUiThread(activity.OpenSettings);
+                    break;
+                case MessageTypes.NoteDialog when incoming.Open is {} open:
+                    activity.RunOnUiThread(() => activity.SetNoteDialogOpen(open));
+                    break;
+                default:
+                    Log.Debug(MainActivity.LogTag, $"Unhandled bridge message: {incoming?.Type}");
+                    break;
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Error(MainActivity.LogTag, $"Bridge message {incoming?.Type} failed: {e}");
         }
     }
     #endregion
@@ -102,6 +175,30 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
     public void PostSyncNow()
         => Post(new() { Type = MessageTypes.SyncNow }, NotesJsonContext.Default.SignalMessage);
 
+    /// <summary>
+    ///     Opens a note or group in the loaded page (a widget was tapped).
+    /// </summary>
+    public void PostOpen(string type, Guid id)
+        => Post(new()
+                {
+                    Type = type,
+                    Id   = id
+                },
+                NotesJsonContext.Default.OpenMessage);
+
+    /// <summary>
+    ///     Back while the note dialog is open: the page closes it.
+    /// </summary>
+    public void PostBack()
+        => Post(new() { Type = MessageTypes.Back }, NotesJsonContext.Default.SignalMessage);
+
+    /// <summary>
+    ///     The server refused the widgets' token: the page mints a new one. From any thread.
+    /// </summary>
+    public void PostDeviceTokenInvalid()
+        => activity.RunOnUiThread(() => Post(new() { Type = MessageTypes.DeviceTokenInvalid }, NotesJsonContext.Default.SignalMessage));
+
+    // On the UI thread
     private void Post<T>(T message, JsonTypeInfo<T> typeInfo)
         => replyProxy?.PostMessage(JsonSerializer.Serialize(message, typeInfo));
     #endregion

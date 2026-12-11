@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- The widgets' first frame and previews; WidgetRenderer sets the app theme's colours (Vuetify's light theme here) -->
+<resources>
+    <color name="widget_header">#1867C0</color>
+    <color name="widget_background">#FFFFFF</color>
+    <color name="widget_text">#DE000000</color>
+    <color name="widget_muted">#99000000</color>
+    <color name="widget_divider">#1F000000</color>
+    <color name="configure_choice_activated">#291867C0</color>
+</resources>

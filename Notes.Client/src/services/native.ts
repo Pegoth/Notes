@@ -1,4 +1,12 @@
+import type { WidgetResponse } from "@/models/api.ts"
+import { closeNoteDialog, openNoteDialog } from "@/composables/useNoteDialog.ts"
+import { currentDatabase, MetaKeys } from "@/db/database.ts"
+import router from "@/router"
+import { useApi } from "@/services/api.ts"
+import { ApiError } from "@/services/apiError.ts"
 import { useAppStore } from "@/stores/app.ts"
+import { useNotesStore } from "@/stores/notes.ts"
+import { useSessionStore } from "@/stores/session.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 
 // The Android app's JS bridge (plan §4.3). The app injects window.NotesNative into the pages of its server; in a browser it is missing.
@@ -20,19 +28,27 @@ export interface NativeInfo {
   appVersion: string
   // Names this app's sessions in the Sessions list
   deviceName: string
+  // False also after the server refused the widgets' token
   hasDeviceToken: boolean
   // 0 is off
   widgetRefreshMinutes: number
 }
 
 // Native → JS
-type IncomingMessage = ({ type: "hello" } & NativeInfo) | { type: "syncNow" }
+type IncomingMessage = ({ type: "hello" } & NativeInfo) |
+  { type: "syncNow" | "deviceTokenInvalid" | "back" } |
+  { type: "openNote" | "openGroup", id: string }
 
 // JS → native
 type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "openNativeSettings" } |
+  // The local data for the widgets; pending: the server doesn't have every local change yet
+  { type: "snapshot", pending: boolean, data: WidgetResponse } |
+  { type: "setDeviceToken", sessionId: number, token: string } |
   { type: "theme", dark: boolean } |
   { type: "locale", locale: string } |
-  { type: "setWidgetRefresh", minutes: number }
+  { type: "setWidgetRefresh", minutes: number } |
+  // While the note dialog is open, Back closes it
+  { type: "noteDialog", open: boolean }
 
 /**
  * The widget refresh intervals in minutes, 0 being off (AppSettings.WidgetRefreshChoices).
@@ -41,6 +57,8 @@ export const WIDGET_REFRESH_CHOICES = [0, 15, 30, 60, 120, 360]
 
 // How long the login page waits for the hello (it carries the device name)
 const HELLO_TIMEOUT = 1000
+// The snapshot follows the local data this long after its last change
+const SNAPSHOT_DELAY = 1000
 
 const bridge = typeof window === "undefined" ? undefined : window.NotesNative
 
@@ -81,18 +99,40 @@ function onMessage(event: Event) {
       const { type: _type, ...info } = message
       nativeInfo.value = info
       resolveHello?.(info)
+      void ensureDeviceToken()
       break
     }
     // The app came to the foreground
     case "syncNow": {
       void useSyncStore().syncNow()
+      void ensureDeviceToken()
+      break
+    }
+    // A widget was tapped
+    case "openNote": {
+      void openNote(message.id)
+      break
+    }
+    case "openGroup": {
+      void router.push(`/groups/${message.id}`)
+      break
+    }
+    // The server refused the widgets' token (revoked or expired)
+    case "deviceTokenInvalid": {
+      setHasDeviceToken(false)
+      void ensureDeviceToken()
+      break
+    }
+    // Back while the note dialog is open
+    case "back": {
+      closeNoteDialog(router)
       break
     }
   }
 }
 
 /**
- * Connects to the app, and keeps it informed of the theme and the language. Does nothing in a browser.
+ * Connects to the app: keeps it informed of the theme, the language and the local data. Does nothing in a browser.
  */
 export function startNative() {
   if (!bridge) {
@@ -105,6 +145,17 @@ export function startNative() {
   const appStore = useAppStore()
   watch(() => appStore.isDarkMode, dark => post({ type: "theme", dark }), { immediate: true })
   watch(() => appStore.locale, locale => post({ type: "locale", locale }), { immediate: true })
+
+  // Back can't rely on the WebView's history here: Chromium skips entries a script pushed without a tap (a widget opening a note)
+  watch(() => router.currentRoute.value.query.note !== undefined, open => post({ type: "noteDialog", open }), { immediate: true })
+
+  // The store replaces its arrays on every database change; a finished sync also moves the cursor and clears pending
+  const notesStore = useNotesStore()
+  const syncStore = useSyncStore()
+  watch([() => notesStore.notes, () => notesStore.groups, () => syncStore.status], scheduleSnapshot)
+
+  // A token request that found no network is tried again
+  window.addEventListener("online", () => void ensureDeviceToken())
 }
 
 /**
@@ -119,20 +170,23 @@ export function getNativeInfo(): Promise<NativeInfo | undefined> {
 }
 
 /**
- * A login set the session cookie: the app writes it to disk at once.
+ * A login set the session cookie: the app writes it to disk at once, and the widgets get a token of the new session.
  */
 export function notifyLoggedIn() {
   post({ type: "loggedIn" })
+  lastSnapshot = undefined
+  void ensureDeviceToken(true)
 }
 
 /**
- * Logout: the app forgets the widgets' device token.
+ * Logout: the app forgets the widgets' device token and data.
  */
 export function clearNativeDeviceToken() {
+  clearTimeout(snapshotTimer)
+  snapshotTimer = undefined
+  lastSnapshot = undefined
   post({ type: "clearDeviceToken" })
-  if (nativeInfo.value) {
-    nativeInfo.value = { ...nativeInfo.value, hasDeviceToken: false }
-  }
+  setHasDeviceToken(false)
 }
 
 export function setWidgetRefresh(minutes: number) {
@@ -148,3 +202,109 @@ export function setWidgetRefresh(minutes: number) {
 export function openNativeSettings() {
   post({ type: "openNativeSettings" })
 }
+
+// #region Widgets
+let snapshotTimer: ReturnType<typeof setTimeout> | undefined
+// The last snapshot sent, so an unchanged one isn't sent again
+let lastSnapshot: string | undefined
+let mintingToken = false
+// The server said this session can't have a device session (a web session inside the app); not asked again until the page reloads
+let tokenRefused = false
+
+function setHasDeviceToken(hasDeviceToken: boolean) {
+  if (nativeInfo.value) {
+    nativeInfo.value = { ...nativeInfo.value, hasDeviceToken }
+  }
+}
+
+/**
+ * Gives the widgets a device session when they have none (plan §4.3). After a login it always makes a new one, because the stored token may
+ * belong to an earlier session.
+ */
+async function ensureDeviceToken(afterLogin = false) {
+  if (!bridge || mintingToken || tokenRefused || !useSessionStore().isLoggedIn || !navigator.onLine) {
+    return
+  }
+
+  const info = nativeInfo.value ?? await getNativeInfo()
+  if (!info || (info.hasDeviceToken && !afterLogin)) {
+    return
+  }
+
+  mintingToken = true
+  try {
+    const { sessionId, token } = await useApi().accountApi.createDeviceSession({ deviceName: info.deviceName })
+    post({ type: "setDeviceToken", sessionId, token })
+    setHasDeviceToken(true)
+  } catch(error) {
+    // The API layer reported it; a network error is tried again later
+    if (error instanceof ApiError && error.status === 403) {
+      tokenRefused = true
+    }
+  } finally {
+    mintingToken = false
+  }
+}
+
+function scheduleSnapshot() {
+  clearTimeout(snapshotTimer)
+  snapshotTimer = setTimeout(() => {
+    snapshotTimer = undefined
+    void publishSnapshot()
+  }, SNAPSHOT_DELAY)
+}
+
+/**
+ * Sends the signed-in user's local data to the app, which shows it in the widgets at once (plan §3.7 step 6).
+ */
+async function publishSnapshot() {
+  const notesStore = useNotesStore()
+  const syncStore = useSyncStore()
+  const userId = syncStore.userId
+  if (userId === undefined || !notesStore.loaded) {
+    return
+  }
+
+  let revision: number
+  try {
+    const cursor = await currentDatabase().meta.get(MetaKeys.cursor)
+    revision = typeof cursor?.value === "number" ? cursor.value : 0
+  } catch {
+    // Logged out meanwhile
+    return
+  }
+
+  if (syncStore.userId !== userId) {
+    return
+  }
+
+  const message = JSON.stringify({
+    type: "snapshot",
+    pending: notesStore.unsyncedCount > 0,
+    data: {
+      revision,
+      groups: notesStore.liveGroups.map(group => ({ id: group.id, name: group.name })),
+      notes: notesStore.liveNotes.map(note => ({
+        id: note.id,
+        groupId: note.groupId,
+        type: note.type,
+        title: note.title,
+        text: note.type === "Text" ? note.text : null,
+        items: note.type === "Checklist" ? note.items : null
+      }))
+    }
+  } satisfies OutgoingMessage)
+
+  if (message !== lastSnapshot) {
+    lastSnapshot = message
+    bridge?.postMessage(message)
+  }
+}
+
+// Opens the note over the notes page that is open, or over all notes
+function openNote(id: string) {
+  const { path } = router.currentRoute.value
+  const isNotesPage = path === "/" || path.startsWith("/groups/")
+  return openNoteDialog(router, isNotesPage ? path : "/", id)
+}
+// #endregion

@@ -95,7 +95,7 @@ public sealed class SettingsActivity : Activity
 
         // MainActivity loads the new server when it resumes
         if (url != settings.ServerUrl)
-            settings.ChangeServerUrl(url);
+            await settings.ChangeServerUrlAsync(url);
 
         Finish();
     }

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- The current choice in a widget's configure list: a light tint, so its text stays readable -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/configure_choice_activated" android:state_activated="true" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

@@ -89,7 +89,7 @@
     try {
       await authApi.logout()
       await syncStore.deleteLocalData()
-      // The widgets' device session ended with this session (P10 also clears the widgets)
+      // The widgets' device session ended with this session; the app also clears the widgets
       clearNativeDeviceToken()
       await endSession()
     } finally {

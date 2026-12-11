@@ -1076,13 +1076,15 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - `setWidgetRefresh {minutes}`
   - `loggedIn`
   - `openNativeSettings`
+  - `noteDialog {open}` (P10)
 - Native → JS:
   - `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes}`
   - `openNote {id}` / `openGroup {id}`
   - `deviceTokenInvalid`
   - `syncNow`
+  - `back` (P10)
 
-**In P9:** `hello`, `theme`, `locale`, `setWidgetRefresh`, `loggedIn`, `clearDeviceToken` and `openNativeSettings` one way, and `hello` and `syncNow` the other. P10 adds `snapshot`, `setDeviceToken`, `openNote`/`openGroup` (with the widget intents) and `deviceTokenInvalid`.
+**In P9:** `hello`, `theme`, `locale`, `setWidgetRefresh`, `loggedIn`, `clearDeviceToken` and `openNativeSettings` one way, and `hello` and `syncNow` the other. P10 adds `snapshot`, `setDeviceToken`, `openNote`/`openGroup` (with the widget intents), `deviceTokenInvalid`, and `noteDialog`/`back` (see "Details settled in P10").
 
 **SPA side** (`services/native.ts`)
 - Detects `window.NotesNative`.
@@ -1198,6 +1200,19 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - **SPA:** `main.ts` calls `startNative()` after mounting. The login page waits up to 1 s for the hello (`getNativeInfo()`), sends `kind: "App"` and its `deviceName`, and posts `loggedIn` after the session is stored. Logout posts `clearDeviceToken` after deleting the local data. Settings shows the "Android app" card (`SettingsAndroid.vue`, `#android`): the server, the app version and device name, the widget refresh choice (it takes effect with P10's job) and "Change server".
 - **Cookies on one host:** cookies don't depend on the port, so a session cookie from :9853 also works on :9851. A server switch between two local ports still shows the login page, because each origin has its own cached session (`stores/session.ts`).
 
+**Details settled in P10** (§4.3–§4.5, §5)
+- **Manifest:** `RECEIVE_BOOT_COMPLETED` for the persisted job, and `ACCESS_NETWORK_STATE`, without which API 34+ refuses a job with a network constraint. The three providers, the job and `PackageReplacedReceiver` (`MY_PACKAGE_REPLACED`) have fixed names under `link.pegoth.notes.widget.*` and `link.pegoth.notes.work.*`.
+- **Jobs and updates:** installing an update stops the app, which cancels its jobs and leaves the launcher with views built from the old resources. `PackageReplacedReceiver` reschedules and redraws; a force-stop is covered by the `APPWIDGET_UPDATE` the system sends afterwards. Receivers do their work with `GoAsync` on a background task, because the cache can be large.
+- **Bridge:** incoming messages are handled one at a time, in order, off the UI thread (`snapshot` writes a file). A 401 forgets the token only when it is still the stored one, so a token the SPA has just replaced survives a late job.
+- **Device token:** the SPA mints it after the hello, after every login (the stored token may belong to an earlier session), on `syncNow` and on `deviceTokenInvalid`, only while online and signed in. The request is a background one, so a network error raises no alert; a 403 (a web session inside the app) stops further tries until the page reloads. Logout and a server change forget the token and clear the cache, so every widget shows the signed-out state.
+- **Snapshot:** sent 1 s after the last change and only when it differs from the previous one. `pending` stays true while anything is unsynced, and a server refresh doesn't overwrite an App snapshot that is still pending.
+- **Rendering:** the caps of §4.4, plus at most 100,000 characters per update, to stay well below the binder transaction limit. Long notes end with a "More in the app…" row. Dividers are empty `FrameLayout`s, because `RemoteViews` refuse a plain `View`. The All widget's title is the app name in the app's language ("Notes" / "Jegyzetek").
+- **States and taps:** the signed-out state opens the app; a deleted target ("This note was deleted. Tap to choose another one.") opens the configure activity; rows open their note, and the header opens the list, group or note.
+- **Opening from a widget:** on a cold start the WebView loads the note's or group's address; once the bridge is connected, `openNote`/`openGroup` go over it. A note opens over the notes page that is open (or over all notes), and when a dialog is already open it shows the new note in it (`openNoteDialog`), so one Back still closes it. The editor syncs once before saying a note doesn't exist, because a widget can name a note this device hasn't pulled yet.
+- **Back over a widget-opened note:** Chromium skips history entries a script pushed without a user gesture, so `CanGoBack()` stays false and Back would leave the app with the dialog open. The SPA reports `noteDialog {open}` whenever the `note` query appears or goes away; while it is open (and the bridge is connected) `MainActivity` keeps its Back callback registered and sends `back`, and the SPA closes the dialog through `closeNoteDialog`. A page load resets the flag.
+- **Configure activities:** a plain list with the current choice highlighted by a light tint of the app colour (`configure_choice`), one line per group or note, and a second line with the note's group. Backing out without a choice leaves the widget as it was (or removes a new one).
+- **CI (`android.yml`):** `-t:InstallAndroidDependencies` installs the SDK packages on the runner; the version code is the run number and, on a tag, the display version comes from the tag. The APK is a workflow artifact, and also a Release asset on tags. Checked locally: a Release `dotnet publish` with a throwaway keystore and the same signing properties produces `link.pegoth.notes-Signed.apk`.
+
 ---
 
 ## 5. Docker, CI/CD, VS Code
@@ -1244,14 +1259,29 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 The new repo must be granted access to the private `LogWrapper` package ("Manage Actions access").
 
 **`.github/workflows/android.yml`** (`android-v*` tags or manual dispatch)
-- Runs on `ubuntu-latest`: setup-dotnet 11, `dotnet workload install android`, setup-java (Microsoft 21).
-- Decode the keystore from the secret `ANDROID_KEYSTORE_BASE64`.
+- Runs on `ubuntu-latest`: setup-dotnet 11, setup-java (Microsoft 21), `dotnet workload install android`, then `-t:InstallAndroidDependencies` (with `AcceptAndroidSDKLicenses=True`) for the SDK platform the workload needs.
+- Decode the keystore from the secret `ANDROID_KEYSTORE_BASE64` into `$RUNNER_TEMP`; the job fails with a pointer to this section when the secret is missing, and removes the file at the end even on failure.
 - `dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android` with:
-  - `-p:AndroidKeyStore=true` and the signing properties (`env:` passwords from `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS`);
-  - `-p:ApplicationVersion=${{ github.run_number }}`;
+  - `-p:AndroidKeyStore=true`, alias `notes`, and the `env:` passwords from `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS`, so they never appear on a command line;
+  - `-p:ApplicationVersion=${{ github.run_number }}` (the version code; it only grows), and on a tag `ApplicationDisplayVersion` from the tag (`android-v1.2.0` → `1.2.0`);
   - the server URL comes from the csproj default (`https://notes.pegoth.link`); an optional `NOTES_SERVER_URL` repo variable overrides it with `-p:NotesServerUrl=…`.
-- Attach the APK to a GitHub Release.
-- **The keystore must be backed up:** losing it means reinstalling, which removes placed widgets.
+- The signed APK (`notes-<run>.apk`) is uploaded as a workflow artifact; on a tag it is also attached to a GitHub Release with generated notes.
+
+**Release keystore (the user's, once)**
+1. Create it with the JDK from §4.6, outside the repo (`*.keystore` and `*.jks` are git-ignored anyway):
+   ```powershell
+   & "C:\Program Files\Android\openjdk\jdk-21.0.13.1\bin\keytool.exe" -genkeypair -v -keystore notes.keystore -alias notes -keyalg RSA -keysize 4096 -validity 36500 -storetype PKCS12
+   ```
+   keytool asks for the password and the certificate names. A PKCS12 store has one password, which is also the key's.
+2. Keep `notes.keystore` and its password in the password manager, with a backup elsewhere. Losing either means a new signing key: every phone must uninstall the app, which removes its placed widgets.
+3. Copy the keystore as base64:
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("notes.keystore")) | Set-Clipboard
+   ```
+4. In the GitHub repo (Settings → Secrets and variables → Actions), add the secrets `ANDROID_KEYSTORE_BASE64` (the clipboard), `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS` (both the keystore password). Optionally add the variable `NOTES_SERVER_URL`.
+5. Run the workflow from the Actions tab, or push a tag such as `android-v1.0.0`.
+
+Debug builds are signed with the machine's own debug keystore. An APK signed with another key can't update an installed one: switching between a CI build and a local Debug build needs an uninstall first.
 
 **Root `.vscode/`**
 - `launch.json`:
