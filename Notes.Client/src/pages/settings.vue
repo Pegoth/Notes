@@ -4,10 +4,10 @@
   <div class="page">
     <div class="overflow-y-auto">
       <div class="settings d-flex flex-column ga-4 mx-auto pa-4">
+        <SettingsGroups />
         <SettingsAccount @password-changed="sessionsKey++" />
         <!-- A password change logs out other sessions, so the list is loaded again -->
         <SettingsSessions :key="sessionsKey" />
-        <SettingsGroups />
         <SettingsSync />
         <SettingsAbout />
       </div>

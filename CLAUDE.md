@@ -30,6 +30,8 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P5 Client data layer | Done 2026-12-10 |
 | P6 Notes UI | Done 2026-12-10 |
 | P7 Checklist editor | Done 2026-12-10 |
+| P7.1 Notes UI changes | Done 2026-12-11 |
+| P7.2 Checklist entries table and encryption at rest | Not started |
 | P8 PWA and offline | Not started |
 | P9 Android shell | Not started |
 | P10 Widgets and Android CI | Not started |
@@ -38,7 +40,9 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 
-**Next step:** P8 (PWA and offline). If a new session's first message asks to continue, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
+**Next step:** P7.2 (the `NoteEntries` table replacing the `Items` JSON column, then encryption at rest with SQLite3MC and `DATABASE_KEY`). If a new session's first message asks to continue, that is the go-ahead for P7.2. P7.1 and P7.2 were added after P7 at the user's request. Their plan is kept outside the repo, at `C:\Users\black\.claude\plans\pasted-content-id-7c80-do-not-rustling-mist-of-9f95cf2d-ab97-4a5a-8afd-63d7f1241efc.md`, and `docs/plan.md` stays untouched until the end of P7.2, when that plan's "Fold-in" section is applied to it. `DATABASE_KEY` must never go in `appsettings*.json`, the Dockerfile or the repo, and must never be logged.
+
+**After P7.2:** P8 (PWA and offline). If a new session's first message asks to continue once P7.2 is done, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
 - `vite-plugin-pwa` isn't installed yet; `bun run publish:local` already exists.
 - `App.vue` gets `ReloadPrompt` next to `AlertHolder` and `ReauthDialog` (plan §3.2).
 - `SettingsSync.vue` gets the `storage.persist` status (plan §3.8 "UI added in P5").
@@ -94,6 +98,10 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Checklist rows have `content-visibility: auto`. Without it, the scrollable dialog's flex layout re-measured every row on each keystroke: about 90 ms with 2000 entries, now about 8 ms.
 - Vite's hot reload can leave a component's template compiled against the old script: "Property X was accessed during render but is not defined on instance" for a function that does exist. Restart `bun dev` before debugging it.
 - Playwright drags of checklist entries (`useTreeDrag`, pointer events): `page.mouse` moves work, and so do CDP `Input.dispatchTouchEvent` touches without a hold, because the drag starts after 4 px of movement.
+- Sortable (bundled by vue-draggable-plus) ends a native drag the same way for `drop` and `dragend`, and puts that event in `originalEvent` (missing from the typings). A `dragend` there means the browser cancelled the drag (Esc, or a release outside the grid); `NotesGrid.isCancelled` relies on it. To test it in Playwright, use CDP `Input.setInterceptDrags`, then `Input.dispatchDragEvent` with `dragCancel`.
+- `textToChecklist` treats a line as a continuation of the previous entry when it is indented at least 4 spaces past that entry's own line (its actual leading spaces, not 2·depth). This keeps over-indented hand-written lines converting as before.
+- `ChecklistPreview` renders 100 rows at a time and adds more when an IntersectionObserver sentinel comes into view. A 2000-entry card otherwise added about 380 ms to the notes page on `publish:local`; now about 40 ms.
+- When Vite re-optimizes dependencies in `bun dev`, the reloaded page can log "onScopeDispose() is called when there is no active effect scope" and "Missing ref owner context". A clean reload doesn't; they aren't app errors.
 
 ## Commands
 
@@ -183,6 +191,8 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `NotesView` (toolbar, `NotesGrid`, `NoteEditorDialog`) is shared by `index.vue` and `groups/[id].vue`.
   - The editor follows the `note` query through `composables/useNoteDialog.ts` (`open`, `openNew`, `close`); use it rather than pushing the query by hand, so Back keeps closing the dialog.
   - `NotesGrid` keeps a local copy of the list for the drag library and computes the dropped note's key with `keyForDrop`.
+  - P7.1 (not yet in `docs/plan.md`): the view mode (`card` or `continuous`) is `appStore.notesView`, persisted per device. Continuous is one full-width column of `NoteCard`s with `full`. Cards scroll instead of cutting off, open the editor only through their Edit button, and clicking a checklist entry's text on a card ticks it (not while text is selected). The editor toolbar order is title, group, type, Delete, Close; Settings shows Groups first.
+  - Checklist ↔ text conversion writes `[ ] `/`[x] ` before every entry and indents an entry's further lines 4 spaces past its marker, so multi-line entries survive the round trip.
 - Checklists (plan §3.6 and its "Details settled in P7"):
   - `utils/checklistTree.ts` holds every tree operation. They never change their input: each returns a new tree that shares the untouched subtrees. Its vitest tables freeze their fixtures to check that.
   - `ChecklistEditor` hands every change to `NoteEditorDialog` as a new tree (`update:items` → `setFields`). `ChecklistPreview` on the cards writes with `notesStore.updateNote(id, note => …)`, computed from the stored record.

@@ -7,14 +7,13 @@
       :class="{ 'text-medium-emphasis': item.checked }"
       :style="{ paddingInlineStart: `${depth * 20}px` }"
     >
-      <!-- The controls stop the click, so the card doesn't open -->
       <ChecklistChevron
         v-if="item.children.length > 0"
         class="checklist-preview__control"
         :collapsed="item.collapsed"
         density="comfortable"
         size="small"
-        @click.stop="toggleCollapsed(item.id)"
+        @click="toggleCollapsed(item.id)"
       />
 
       <div v-else-if="nested" class="checklist-preview__control" />
@@ -24,38 +23,59 @@
         class="checklist-preview__control"
         density="comfortable"
         size="small"
-        @click.stop="toggleChecked(item.id)"
+        @click="toggleChecked(item.id)"
       />
 
-      <span class="checklist-preview__text" :class="{ 'text-decoration-line-through': item.checked }">{{ item.text }}</span>
+      <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers -->
+      <span class="checklist-preview__text" :class="{ 'text-decoration-line-through': item.checked }" @click="onTextClick(item.id)">{{ item.text }}</span>
     </div>
+
+    <!-- A new element for each batch, so the observer reports at once whether the end is still in view -->
+    <div v-if="entries.length < total" :key="limit" ref="more" class="checklist-preview__more" />
   </div>
 </template>
 
 <script setup lang="ts">
   import type { ChecklistItemData } from "@/models/api.ts"
+  import { useIntersectionObserver } from "@vueuse/core"
   import { useNotesStore } from "@/stores/notes.ts"
-  import { flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
+  import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
 
-  const props = withDefaults(defineProps<{
+  const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
     noteId: string
     items: ChecklistItemData[]
-    // At most this many entries are shown
-    limit?: number
-  }>(), {
-    limit: Infinity
-  })
+  }>()
+
+  // Rows are rendered in batches: a 2000-entry checklist added about 380 ms to the notes page when it rendered every row at once
+  const BATCH_SIZE = 100
 
   const notesStore = useNotesStore()
+  const more = useTemplateRef("more")
+  // The rows rendered so far; the next batch comes when the end of the list scrolls into view (in the card or in the page)
+  const limit = ref(BATCH_SIZE)
 
-  const entries = computed(() => flattenVisible(props.items, props.limit))
+  const entries = computed(() => flattenVisible(props.items, limit.value))
+  const total = computed(() => countVisible(props.items))
   // Some entry shown has children, so every row keeps room for a chevron
   const nested = computed(() => entries.value.some(entry => entry.item.children.length > 0))
+
+  useIntersectionObserver(more, ([entry]) => {
+    if (entry?.isIntersecting) {
+      limit.value += BATCH_SIZE
+    }
+  }, { rootMargin: "200px" })
 
   // Computed from the stored record, like every other write, not from what the card shows
   function toggleChecked(id: string) {
     void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemChecked(note.items, id) } : {})
+  }
+
+  // A click that ends a text selection is for copying, not ticking
+  function onTextClick(id: string) {
+    if (!globalThis.getSelection()?.toString()) {
+      toggleChecked(id)
+    }
   }
 
   function toggleCollapsed(id: string) {
@@ -75,7 +95,10 @@
     }
   }
 
+  /* Rows out of view skip layout and paint, since a card shows every entry */
   .checklist-preview__entry {
+    contain-intrinsic-size: auto var(--checklist-control-size);
+    content-visibility: auto;
     line-height: 1.5;
   }
 
@@ -85,7 +108,13 @@
     width: var(--checklist-control-size);
   }
 
+  .checklist-preview__more {
+    height: 1px;
+  }
+
   .checklist-preview__text {
+    cursor: pointer;
+    flex: 1 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
     padding-block: calc((var(--checklist-control-size) - 1.5em) / 2);

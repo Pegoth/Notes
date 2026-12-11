@@ -332,16 +332,25 @@ export function projectDrop(rows: readonly FlatEntry[], gap: number, depth: numb
 // #region Type conversion
 const indentUnit = "  "
 const checkedPrefix = "[x] "
+const uncheckedPrefix = "[ ] "
+// The further lines of an entry start this far past the entry's indentation, under the text after its marker
+const continuationIndent = " ".repeat(checkedPrefix.length)
 
 /**
- * A checklist as text: one line per entry, two spaces per depth level, and "[x] " before checked entries. Ids and the collapsed flags are dropped.
+ * A checklist as text: one line per entry, two spaces per depth level and a "[ ] " or "[x] " marker. The further lines of a multi-line entry are indented to line up under its text. Ids and the collapsed flags are dropped.
  */
 export function checklistToText(items: readonly ChecklistItemData[]): string {
   const lines: string[] = []
 
   function visit(entries: readonly ChecklistItemData[], depth: number) {
+    const indent = indentUnit.repeat(depth)
     for (const item of entries) {
-      lines.push(indentUnit.repeat(depth) + (item.checked ? checkedPrefix : "") + item.text)
+      const [first, ...further] = item.text.split("\n")
+      lines.push(
+        indent + (item.checked ? checkedPrefix : uncheckedPrefix) + first,
+        // Empty lines are padded too, so they read back as part of the entry
+        ...further.map(line => indent + continuationIndent + line)
+      )
       visit(item.children, depth + 1)
     }
   }
@@ -351,7 +360,9 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
 }
 
 /**
- * Text as a checklist, the inverse of checklistToText: each line is an entry. A line can be at most one level deeper than the one before it and at most 8 levels deep; extra indentation stays in its text.
+ * Text as a checklist, the inverse of checklistToText.
+ * - A line indented at least 4 spaces past the entry before it continues that entry's text.
+ * - Every other line is an entry. It can be at most one level deeper than the entry before it and at most 8 levels deep; extra indentation stays in its text. A "[x] " or "[ ] " marker sets whether it is checked; without one it is unchecked.
  * @param newId Creates the entry ids.
  * @returns null when the text doesn't fit the checklist limits.
  */
@@ -360,25 +371,33 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
     return []
   }
 
-  const lines = text.split("\n")
-  if (lines.length > MAX_CHECKLIST_ITEMS) {
-    return null
-  }
-
   const root: ChecklistItemData[] = []
   // The children list of the last entry at each depth; index 0 is the root list
   const parents: ChecklistItemData[][] = [root]
+  let count = 0
+  // The entry made last, and where its further lines start
+  let previous: { item: ChecklistItemData, column: number } | undefined
 
-  for (const line of lines) {
+  for (const line of text.split("\n")) {
     const spaces = /^ */.exec(line)![0].length
+
+    if (previous && spaces >= previous.column) {
+      previous.item.text += "\n" + line.slice(previous.column)
+      if (previous.item.text.length > MAX_ITEM_TEXT_LENGTH) {
+        return null
+      }
+
+      continue
+    }
+
     const depth = Math.min(Math.floor(spaces / indentUnit.length), parents.length - 1, MAX_CHECKLIST_DEPTH - 1)
     let rest = line.slice(depth * indentUnit.length)
     const checked = rest.startsWith(checkedPrefix)
-    if (checked) {
+    if (checked || rest.startsWith(uncheckedPrefix)) {
       rest = rest.slice(checkedPrefix.length)
     }
 
-    if (rest.length > MAX_ITEM_TEXT_LENGTH) {
+    if (++count > MAX_CHECKLIST_ITEMS || rest.length > MAX_ITEM_TEXT_LENGTH) {
       return null
     }
 
@@ -386,6 +405,7 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
     parents[depth]!.push(item)
     parents.length = depth + 1
     parents.push(item.children)
+    previous = { item, column: spaces + continuationIndent.length }
   }
 
   return root

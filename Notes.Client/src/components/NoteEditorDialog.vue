@@ -23,11 +23,24 @@
         />
 
         <template #append>
+          <v-select
+            v-if="!xs"
+            class="note-editor__group mx-2"
+            density="compact"
+            hide-details
+            :items="groupItems"
+            :model-value="model.groupId ?? NO_GROUP"
+            prepend-inner-icon="mdi-folder-outline"
+            variant="underlined"
+            @update:model-value="setGroup"
+          />
+
           <v-menu>
             <template #activator="{ props: menuProps }">
               <Tooltip location="bottom" :text="t('type')">
                 <template #activator="{ props: tooltipProps }">
-                  <v-btn :aria-label="t('type')" :icon="typeIcons[model.type]" v-bind="mergeProps(menuProps, tooltipProps ?? {})" />
+                  <!-- Set apart from Delete on wider screens -->
+                  <v-btn :aria-label="t('type')" class="me-sm-4" :icon="typeIcons[model.type]" v-bind="mergeProps(menuProps, tooltipProps ?? {})" />
                 </template>
               </Tooltip>
             </template>
@@ -43,18 +56,6 @@
               />
             </v-list>
           </v-menu>
-
-          <v-select
-            v-if="!xs"
-            class="note-editor__group mx-2"
-            density="compact"
-            hide-details
-            :items="groupItems"
-            :model-value="model.groupId ?? NO_GROUP"
-            prepend-inner-icon="mdi-folder-outline"
-            variant="underlined"
-            @update:model-value="setGroup"
-          />
 
           <ConfirmDialog v-if="noteId" :title="t('deleteTitle')" @confirm="remove">
             <template #activator="{ props: confirmProps }">

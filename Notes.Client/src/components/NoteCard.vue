@@ -1,14 +1,31 @@
 <template>
-  <v-card class="note-card d-flex flex-column" :data-note-id="note.id" variant="outlined" @click="open(note.id)">
-    <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap">{{ note.title }}</v-card-title>
+  <v-card class="note-card d-flex flex-column" :class="{ 'note-card--full': full }" :data-note-id="note.id" variant="outlined">
+    <div class="d-flex align-start">
+      <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1">{{ note.title }}</v-card-title>
+      <v-spacer v-else />
 
-    <div ref="content" class="note-card__content px-4" :class="{ 'note-card__content--faded': overflowing, 'pt-4': !note.title.trim() }">
-      <div ref="inner">
-        <div v-if="note.type === 'Text'" class="note-card__text text-body-2">{{ note.text }}</div>
-        <ChecklistPreview v-else :items="note.items ?? []" :limit="previewLimit" :note-id="note.id" />
+      <Tooltip location="bottom" :text="t('edit')">
+        <template #activator="{ props: tooltipProps }">
+          <v-btn
+            :aria-label="t('edit')"
+            class="ma-1"
+            density="comfortable"
+            icon="mdi-pencil-outline"
+            size="small"
+            variant="text"
+            v-bind="tooltipProps"
+            @click="open(note.id)"
+          />
+        </template>
+      </Tooltip>
+    </div>
 
-        <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
-      </div>
+    <!-- Scrolls in the card view; the continuous view shows it whole -->
+    <div class="note-card__content px-4">
+      <div v-if="note.type === 'Text'" class="note-card__text text-body-2">{{ note.text }}</div>
+      <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
+
+      <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
     </div>
 
     <div class="d-flex align-center px-2 pb-1 pt-2 ga-1 mt-auto">
@@ -19,15 +36,11 @@
         size="small"
         :text="groupName"
         :to="`/groups/${note.groupId}`"
-        @click.stop
       />
-
-      <!-- Outside the faded content, so it stays readable -->
-      <span v-if="hiddenCount > 0" class="text-medium-emphasis text-body-2 ms-2">{{ t("more", hiddenCount) }}</span>
 
       <v-spacer />
 
-      <div :aria-label="t('move')" class="note-card__handle d-flex align-center justify-center" role="button" @click.stop>
+      <div :aria-label="t('move')" class="note-card__handle d-flex align-center justify-center" role="button">
         <v-icon icon="mdi-drag" />
       </div>
     </div>
@@ -36,35 +49,21 @@
 
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
-  import { useMediaQuery, useResizeObserver } from "@vueuse/core"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
-  import { countVisible } from "@/utils/checklistTree.ts"
   import { isNoteEmpty } from "@/utils/noteContent.ts"
 
   const props = defineProps<{
     note: NoteRecord
     // Shown as a chip when set
     groupName?: string
+    // Shows the whole note at its natural height (the continuous view)
+    full?: boolean
   }>()
 
   const { t } = useI18n()
-  // Touch screens get taller checklist rows (40 px touch targets), so fewer fit
-  const coarsePointer = useMediaQuery("(pointer: coarse)")
-  // The checklist entries a card shows; about as many as fit in its height
-  const previewLimit = computed(() => coarsePointer.value ? 7 : 10)
   const { open } = useNoteDialog()
-  const content = useTemplateRef("content")
-  const inner = useTemplateRef("inner")
-  // The content is taller than the card allows, so its end fades out
-  const overflowing = ref(false)
 
   const empty = computed(() => isNoteEmpty(props.note))
-  // Checklist entries left out of the preview (collapsed entries' children don't count)
-  const hiddenCount = computed(() => props.note.type === "Checklist" ? Math.max(0, countVisible(props.note.items ?? []) - previewLimit.value) : 0)
-
-  useResizeObserver(inner, () => {
-    overflowing.value = !!content.value && !!inner.value && inner.value.offsetHeight > content.value.clientHeight
-  })
 </script>
 
 <style scoped>
@@ -72,24 +71,32 @@
     max-height: 360px;
   }
 
+  .note-card--full {
+    max-height: none;
+  }
+
   .note-card__title {
+    font-size: 1.05rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .note-card:not(.note-card--full) .note-card__title {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
-    font-size: 1.05rem;
-    line-height: 1.4;
     overflow: hidden;
-    overflow-wrap: anywhere;
   }
 
   .note-card__content {
     flex: 0 1 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
-  .note-card__content--faded {
-    mask-image: linear-gradient(to bottom, black calc(100% - 48px), transparent);
+  .note-card--full .note-card__content {
+    overflow: visible;
   }
 
   .note-card__text {
@@ -111,16 +118,16 @@
 
 <i18n lang="json" locale="en">
 {
+  "edit": "Edit",
   "empty": "Empty note",
-  "move": "Move",
-  "more": "+{n} more"
+  "move": "Move"
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
+  "edit": "Szerkesztés",
   "empty": "Üres jegyzet",
-  "move": "Áthelyezés",
-  "more": "+{n} további"
+  "move": "Áthelyezés"
 }
 </i18n>

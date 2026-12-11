@@ -25,17 +25,48 @@ describe("checklistToText and textToChecklist", () => {
     entry("Call  mum", [], { checked: true })
   ]
 
-  it("writes one line per entry with indentation and check marks", () => {
-    expect(checklistToText(tree)).toBe("Shop\n  [x] Milk\n  Bread\n    Rye\n\n[x] Call  mum")
+  it("writes one line per entry with indentation and markers", () => {
+    expect(checklistToText(tree)).toBe("[ ] Shop\n  [x] Milk\n  [ ] Bread\n    [ ] Rye\n[ ] \n[x] Call  mum")
   })
 
   it("reads back the same tree", () => {
     expect(shape(textToChecklist(checklistToText(tree), idMaker())!)).toEqual(shape(tree))
   })
 
-  it("keeps the text of a text note", () => {
-    const text = "a\n  b\n    [x] c\n\nd "
+  it("adds markers to the lines of a text note and keeps the rest", () => {
+    expect(checklistToText(textToChecklist("a\n  b\n    [x] c\n\nd ", idMaker())!)).toBe("[ ] a\n  [ ] b\n    [x] c\n[ ] \n[ ] d ")
+  })
+
+  it("reads back what it wrote unchanged", () => {
+    const text = checklistToText(tree)
     expect(checklistToText(textToChecklist(text, idMaker())!)).toBe(text)
+  })
+
+  it("writes the further lines of an entry under its text and reads them back as one entry", () => {
+    const multiLine = [entry("A", [entry("B\nD")]), entry("C")]
+    expect(checklistToText(multiLine)).toBe("[ ] A\n  [ ] B\n      D\n[ ] C")
+    expect(shape(textToChecklist(checklistToText(multiLine), idMaker())!)).toEqual(shape(multiLine))
+  })
+
+  it.each([
+    ["an empty middle line", "x\n\ny"],
+    ["a line that starts with a marker", "x\n[ ] y\n[x] z"],
+    ["a line that starts with spaces", "x\n   y"],
+    ["a trailing empty line", "x\n"],
+    ["text that starts with a marker", "[x] foo"]
+  ])("keeps %s in an entry's text", (_, text) => {
+    const items = [entry("root", [entry(text), entry(text, [], { checked: true })])]
+    expect(shape(textToChecklist(checklistToText(items), idMaker())!)).toEqual(shape(items))
+  })
+
+  it("reads text without markers, as older versions wrote it, as before", () => {
+    expect(shape(textToChecklist("A\n  [x] B\n  C\nMilk\nBread\n  Rye", idMaker())!))
+      .toEqual(shape([entry("A", [entry("B", [], { checked: true }), entry("C")]), entry("Milk"), entry("Bread", [entry("Rye")])]))
+  })
+
+  it("continues an entry with a line indented 4 spaces past it", () => {
+    expect(shape(textToChecklist("[x] a\n    b\n  c\n      d", idMaker())!))
+      .toEqual(shape([entry("a\nb", [entry("c\nd")], { checked: true })]))
   })
 
   it("gives new ids and no collapsed flags", () => {
@@ -71,6 +102,13 @@ describe("checklistToText and textToChecklist", () => {
     expect(textToChecklist("x".repeat(MAX_ITEM_TEXT_LENGTH + 1), idMaker())).toBeNull()
     expect(textToChecklist("x".repeat(MAX_ITEM_TEXT_LENGTH), idMaker())).toHaveLength(1)
   })
+
+  it("counts entries, not lines, and checks an entry's text with its further lines", () => {
+    expect(textToChecklist(Array.from({ length: MAX_CHECKLIST_ITEMS }, () => "[ ] x\n    y").join("\n"), idMaker())).toHaveLength(MAX_CHECKLIST_ITEMS)
+    const half = "x".repeat(MAX_ITEM_TEXT_LENGTH / 2)
+    expect(textToChecklist(`${half}\n    ${half}`, idMaker())).toBeNull()
+    expect(textToChecklist(`${half}\n    ${half.slice(1)}`, idMaker())).toHaveLength(1)
+  })
 })
 
 describe("flattenVisible", () => {
@@ -103,7 +141,7 @@ describe("convertContent", () => {
     const checklist = convertContent({ type: "Text", text: "a\n  [x] b", items: null }, "Checklist")!
     expect(checklist.text).toBeNull()
     expect(shape(checklist.items!)).toEqual(shape([entry("a", [entry("b", [], { checked: true })])]))
-    expect(convertContent(checklist, "Text")).toEqual({ type: "Text", text: "a\n  [x] b", items: null })
+    expect(convertContent(checklist, "Text")).toEqual({ type: "Text", text: "[ ] a\n  [x] b", items: null })
   })
 
   it("refuses a checklist whose text would be too long", () => {

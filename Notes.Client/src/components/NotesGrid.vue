@@ -3,6 +3,7 @@
     v-model="list"
     :animation="150"
     class="notes-grid"
+    :class="{ 'notes-grid--continuous': view === 'continuous' }"
     :delay="200"
     :delay-on-touch-only="true"
     ghost-class="notes-grid__ghost"
@@ -14,6 +15,7 @@
     <NoteCard
       v-for="note in list"
       :key="note.id"
+      :full="view === 'continuous'"
       :group-name="showGroups && note.groupId ? groupNames.get(note.groupId) : undefined"
       :note="note"
     />
@@ -22,6 +24,7 @@
 
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
+  import type { NotesViewMode } from "@/stores/app.ts"
   import { type DraggableEvent, VueDraggable } from "vue-draggable-plus"
   import { useNotesStore } from "@/stores/notes.ts"
   import { keyForDrop } from "@/sync/keys.ts"
@@ -31,6 +34,7 @@
     notes: NoteRecord[]
     // Show each note's group (the home page)
     showGroups?: boolean
+    view: NotesViewMode
   }>()
 
   const notesStore = useNotesStore()
@@ -57,6 +61,12 @@
 
   // The library has already moved the note in `list`; its new neighbours give the new key
   function onUpdate(event: DraggableEvent<NoteRecord>) {
+    if (isCancelled(event)) {
+      // The library put the card's element back before reordering `list`, so the old order shows again
+      list.value = props.notes
+      return
+    }
+
     const index = event.newIndex
     const note = index === undefined ? undefined : list.value[index]
     if (index === undefined || !note) {
@@ -76,6 +86,12 @@
       list.value = props.notes
     }
   }
+
+  // Sortable moves the card while it is dragged over the grid and ends a mouse drag on `drop`, or on `dragend` alone when the browser cancelled it: Esc, or a release outside the grid.
+  // Sortable sets `originalEvent` on its events, but its typings leave it out.
+  function isCancelled(event: DraggableEvent<NoteRecord>) {
+    return (event as DraggableEvent<NoteRecord> & { originalEvent?: Event }).originalEvent?.type === "dragend"
+  }
 </script>
 
 <style scoped>
@@ -84,6 +100,10 @@
     display: grid;
     gap: 16px;
     grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  }
+
+  .notes-grid--continuous {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .notes-grid :deep(.notes-grid__ghost) {
