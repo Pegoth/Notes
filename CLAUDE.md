@@ -40,7 +40,6 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
 - Unverified: the Docker image with `DATABASE_KEY`. Docker Desktop was off and the NuGet build arguments weren't available in P7.2. The publish output contains `runtimes/linux-x64/native/libsqlite3mc.so`, and a local keyed run converted a copy of `dev.db`. Check the first container start with a key (plan §8 "Deployment").
-- Unverified: `android.yml` on GitHub. It waits for the user's release keystore and the secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS` (plan §5 "Release keystore"). Locally, a Release `dotnet publish` with a throwaway keystore and the same signing properties produced `link.pegoth.notes-Signed.apk`; the runner's `InstallAndroidDependencies` step never ran.
 
 P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
 
@@ -51,8 +50,10 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - VS Code debugs `Notes.Droid` with the .NET MAUI extension 11.0.179 through the launch configuration "Android app" (P9, plan §4.6). It needs the project in `Notes.slnx`.
 - `RemoteViews.SetRemoteAdapter(id, RemoteCollectionItems)` works from C# (P10): the binding is the nested `RemoteViews.RemoteCollectionItems.Builder`, and the list scrolls on the Pixel launcher (Android 16).
 - Periodic job frequency in a rarely-used standby bucket (P10): not a problem while a widget exists. A package with a bound widget has ACTIVE as its minimum bucket: `am set-standby-bucket link.pegoth.notes rare` leaves `get-standby-bucket` at 10, and `dumpsys jobscheduler` shows the job with `Standby bucket: ACTIVE`. The job only exists while widgets do, so the restricted buckets never apply to it. With every widget removed, the job is gone and `rare` sticks (40).
+- `android.yml` works on GitHub (2026-12-11): the user created the release keystore and the three secrets, and the first manual run produced the signed `notes-1` artifact (19.1 MB).
+- The trimmed Release APK works (`notes-1` from CI, on the emulator, 2026-12-11). Checked: the error view and the native server setting; login, which minted the device token over the bridge; all three widgets with their configure screens; refresh with a 304, then a 200 after a push from another session; opening a note from a widget, then Back; and logout, which showed the signed-out widgets and removed both sessions on the server. A Release build isn't debuggable, so `run-as` and the WebView DevTools socket don't work on it; check it with screenshots, logcat and `dumpsys`.
 
-**Next step:** all phases are done. What is left is the user's (plan §9 "Open items"): the release keystore and the CI secrets (plan §5 "Release keystore"), `DATABASE_KEY`, and the first deployment with its §8 checks.
+**Next step:** all phases are done. What is left is the user's (plan §9 "Open items"): `DATABASE_KEY`, and the first deployment with its §8 checks.
 
 **Workflow while implementing the plan** (requested by the user):
 - Since P10 is done, run the formatting pass (see Commands) at the end of every task, not after individual changes.
@@ -134,6 +135,8 @@ P7.1 and P7.2 were added after P7 at the user's request; their decisions are fol
 - The WebView's DevTools socket is listed only while the app is in the foreground.
 - Back after a widget opened a note: Chromium skips history entries a script pushed without a user gesture (`openNote` arrives over the bridge), even after later taps, so `CanGoBack()` stayed false and Back left the app with the dialog open. The SPA reports the dialog with `noteDialog {open}`, and `MainActivity` then registers its Back callback and sends `back`, which closes the dialog through `closeNoteDialog`.
 - Placing widgets on the emulator: long-press an empty home-screen spot → Widgets → search "Notes" → tap a preview → Add. Removing one takes a held drag (`input touchscreen motionevent DOWN`, wait 1.5 s, `MOVE` in steps, `UP`) onto "Remove"; reconfigurable widgets also get "Widget settings", which pushes Remove to the left.
+- The Pixel launcher sometimes drops a newly added widget with a configure screen before that screen starts: logcat shows "appWidgetId (EXTRA_APPWIDGET_ID) was not returned from the widget configuration activity", but no `START` of the app's activity, and an empty frame is left on the home screen. It's the launcher, not the app; press Home and add the widget again.
+- `notes.pegoth.link` resolves on the home network to the Unraid box, whose nginx answers with an empty, cacheable 200 page while Notes isn't deployed. An app left on the default server URL then shows a blank page instead of the error view. To reach the app's server setting, take the emulator offline (`svc wifi disable`, `svc data disable`) and `adb shell pm clear link.pegoth.notes` (the blank page is cached), so the error view and its Settings button appear.
 ## Commands
 
 **.NET (repo root)**
