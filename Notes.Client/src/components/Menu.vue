@@ -40,12 +40,20 @@
         <v-list-item
           v-for="group in groups"
           :key="group.id"
-          :append-icon="group.hiddenFromHome ? 'mdi-eye-off-outline' : undefined"
+          class="menu__group"
           link
           prepend-icon="mdi-folder-outline"
           :title="group.name"
           :to="`/groups/${group.id}`"
-        />
+        >
+          <template v-if="group.hiddenFromHome" #append>
+            <Tooltip location="end" :text="t('hidden')">
+              <template #activator="{ props: tooltipProps }">
+                <v-icon class="menu__hidden-icon" icon="mdi-eye-off-outline" v-bind="tooltipProps" />
+              </template>
+            </Tooltip>
+          </template>
+        </v-list-item>
 
         <v-list-item v-if="groups.length === 0" disabled :title="t('noGroups')" />
       </v-list-group>
@@ -89,16 +97,33 @@
   }, { immediate: true })
 </script>
 
+<style scoped>
+  /* Vuetify spaces and dims only an icon directly in the item's append area, and on mobile Tooltip wraps it in a div */
+  .menu__group :deep(.v-list-item__append .v-list-item__spacer) {
+    width: var(--v-list-prepend-gap, 32px);
+  }
+
+  .menu__hidden-icon {
+    opacity: var(--v-medium-emphasis-opacity);
+  }
+
+  .v-list-item--active .menu__hidden-icon {
+    opacity: 1;
+  }
+</style>
+
 <i18n lang="json" locale="en">
 {
   "language": "English",
-  "noGroups": "No groups yet"
+  "noGroups": "No groups yet",
+  "hidden": "Not on the home page"
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
   "language": "Magyar",
-  "noGroups": "Még nincsenek csoportok"
+  "noGroups": "Még nincsenek csoportok",
+  "hidden": "Nem látszik a kezdőlapon"
 }
 </i18n>

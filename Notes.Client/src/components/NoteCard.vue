@@ -11,15 +11,18 @@
       <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1">{{ note.title }}</v-card-title>
       <v-spacer v-else />
 
-      <span
-        v-if="note.pinned"
-        :aria-label="t('pinned')"
-        class="note-card__pin d-flex align-center justify-center"
-        role="img"
-        :title="t('pinned')"
-      >
-        <v-icon icon="mdi-pin" size="small" />
-      </span>
+      <Tooltip v-if="note.pinned" location="bottom" :text="t('pinned')">
+        <template #activator="{ props: tooltipProps }">
+          <span
+            :aria-label="t('pinned')"
+            class="note-card__pin d-flex align-center justify-center"
+            role="img"
+            v-bind="tooltipProps"
+          >
+            <v-icon icon="mdi-pin" size="small" />
+          </span>
+        </template>
+      </Tooltip>
 
       <Tooltip location="bottom" :text="t('edit')">
         <template #activator="{ props: tooltipProps }">
