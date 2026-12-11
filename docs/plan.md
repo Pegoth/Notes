@@ -1398,10 +1398,10 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 - `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9). Verified in P9: it fires for both. Chromium only counts a history entry for Back when a user gesture created it, so `CanGoBack()` stays false after a scripted `pushState` (for example one sent over CDP); test Back with real taps.
 - Periodic job frequency when the app is in a rarely-used standby bucket (P10). Measure it with `dumpsys jobscheduler`; the in-app snapshot still updates the widgets immediately.
 - VS Code debugging of non-MAUI Android projects (P9). Verified in P9: the .NET MAUI extension debugs `Notes.Droid` (§4.6).
-- SQLite3MC's linux-x64 library (`libsqlite3mc.so`) on the `aspnet` image (P7.2). The publish output contains it, but a container run with `DATABASE_KEY` was not tested yet.
+- SQLite3MC's linux-x64 library (`libsqlite3mc.so`) on the `aspnet` image (P7.2). The publish output contains it. Verified 2026-12-11: the Unraid container runs with `DATABASE_KEY`, and the downloaded `notes.db` doesn't open without the key.
 
 **Open items for the user**
-- Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2).
+- Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2). Done 2026-12-11: the key is set in the Unraid template.
 - Creating and backing up the release keystore (P10). Done 2026-12-11: the user created it and added the CI secrets, and the first `android.yml` run produced a signed APK.
 - The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy).
 - Creating the GitHub repo and granting it access to the `LogWrapper` package (P1). Done: the `v1.0.0` image build restored it on 2026-12-11.
