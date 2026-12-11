@@ -10,7 +10,7 @@
         <!-- Permanent: never change it after the first install -->
         <ApplicationId>link.pegoth.notes</ApplicationId>
         <ApplicationVersion>1</ApplicationVersion>
-        <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
         <!-- Debug loads the Vite dev server through adb reverse; override with -p:NotesServerUrl=... -->
         <NotesServerUrl Condition="'$(NotesServerUrl)'=='' And '$(Configuration)'=='Debug'">http://localhost:9853</NotesServerUrl>
         <NotesServerUrl Condition="'$(NotesServerUrl)'==''">https://notes.pegoth.link</NotesServerUrl>

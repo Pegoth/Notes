@@ -19,12 +19,17 @@ namespace Notes.Droid;
           ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout)]
 public sealed class SettingsActivity : Activity
 {
+    private const int LocalNetworkRequest = 1;
+
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     private AppSettings settings   = null!;
     private EditText    urlField   = null!;
     private TextView    status     = null!;
     private Button      saveButton = null!;
+
+    // Completed with whether the local network permission was granted
+    private TaskCompletionSource<bool>? localNetworkAnswer;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -70,6 +75,13 @@ public sealed class SettingsActivity : Activity
         ShowStatus(GetString(ResourceConstant.String.checking));
         try
         {
+            // On Android 17 the check would only time out without it
+            if (await LocalNetwork.MustRequestAsync(this, url) && !await RequestLocalNetworkAsync())
+            {
+                ShowStatus(GetString(ResourceConstant.String.local_network_denied));
+                return;
+            }
+
             if (await Http.GetFromJsonAsync($"{url}/api/Info", NotesJsonContext.Default.InfoResponse) is not { ProtocolVersion: > 0 })
             {
                 ShowStatus(GetString(ResourceConstant.String.not_notes));
@@ -98,6 +110,20 @@ public sealed class SettingsActivity : Activity
             await settings.ChangeServerUrlAsync(url);
 
         Finish();
+    }
+
+    private Task<bool> RequestLocalNetworkAsync()
+    {
+        localNetworkAnswer = new();
+        LocalNetwork.Request(this, LocalNetworkRequest);
+        return localNetworkAnswer.Task;
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == LocalNetworkRequest)
+            localNetworkAnswer?.TrySetResult(LocalNetwork.IsAllowed(this));
     }
 
     private void ShowStatus(string text)
