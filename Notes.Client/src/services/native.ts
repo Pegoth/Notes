@@ -283,12 +283,13 @@ async function publishSnapshot() {
     pending: notesStore.unsyncedCount > 0,
     data: {
       revision,
-      groups: notesStore.liveGroups.map(group => ({ id: group.id, name: group.name })),
+      groups: notesStore.liveGroups.map(group => ({ id: group.id, name: group.name, hiddenFromHome: group.hiddenFromHome })),
       notes: notesStore.liveNotes.map(note => ({
         id: note.id,
         groupId: note.groupId,
         type: note.type,
         title: note.title,
+        pinned: note.pinned,
         text: note.type === "Text" ? note.text : null,
         items: note.type === "Checklist" ? note.items : null
       }))

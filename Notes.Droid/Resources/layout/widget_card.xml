@@ -15,17 +15,34 @@
         android:layout_marginHorizontal="16dp"
         android:background="@color/widget_divider" />
 
-    <TextView
-        android:id="@+id/card_title"
+    <!-- The title and the pin; gone when the note has neither -->
+    <LinearLayout
+        android:id="@+id/card_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:ellipsize="end"
-        android:maxLines="2"
-        android:paddingHorizontal="16dp"
-        android:textColor="@color/widget_text"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical|end"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp">
+
+        <TextView
+            android:id="@+id/card_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/widget_text"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/card_pin"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginStart="8dp"
+            android:src="@drawable/ic_widget_pin" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/card_text"

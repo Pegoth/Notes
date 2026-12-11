@@ -69,7 +69,16 @@ export class FakeSyncServer {
         return { id: change.id, status: "Applied" }
       }
 
-      const group: GroupData = { id: change.id, name: change.name, revision: nextRevision(), createdAt: now, updatedAt: now, deleted: false }
+      const group: GroupData = {
+        id: change.id,
+        name: change.name,
+        sortKey: change.sortKey,
+        hiddenFromHome: change.hiddenFromHome,
+        revision: nextRevision(),
+        createdAt: now,
+        updatedAt: now,
+        deleted: false
+      }
       this.groups.set(group.id, group)
       return { id: change.id, status: "Applied", group }
     }
@@ -88,8 +97,8 @@ export class FakeSyncServer {
           }
         }
       }
-    } else if (existing.deleted || existing.name !== change.name) {
-      Object.assign(existing, { deleted: false, name: change.name, revision: nextRevision(), updatedAt: now })
+    } else if (existing.deleted || existing.name !== change.name || existing.sortKey !== change.sortKey || existing.hiddenFromHome !== change.hiddenFromHome) {
+      Object.assign(existing, { deleted: false, name: change.name, sortKey: change.sortKey, hiddenFromHome: change.hiddenFromHome, revision: nextRevision(), updatedAt: now })
     }
 
     return { id: change.id, status: "Applied", group: existing }
@@ -109,7 +118,8 @@ export class FakeSyncServer {
       title: change.title,
       text: change.text ?? null,
       items: change.items ?? null,
-      sortKey: change.sortKey
+      sortKey: change.sortKey,
+      pinned: change.pinned
     }
 
     const existing = this.notes.get(change.id)

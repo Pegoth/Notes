@@ -15,12 +15,14 @@ public static class SyncMaps
     public static Expression<Func<GroupDbo, GroupData>> GetGroupMap()
         => g => new()
         {
-            Id        = g.Id,
-            Name      = g.Name,
-            Revision  = g.Revision,
-            CreatedAt = g.CreatedAt,
-            UpdatedAt = g.UpdatedAt,
-            Deleted   = g.DeletedAt != null
+            Id             = g.Id,
+            Name           = g.Name,
+            SortKey        = g.SortKey,
+            HiddenFromHome = g.HiddenFromHome,
+            Revision       = g.Revision,
+            CreatedAt      = g.CreatedAt,
+            UpdatedAt      = g.UpdatedAt,
+            Deleted        = g.DeletedAt != null
         };
 
     public static GroupData ToData(GroupDbo group)
@@ -39,6 +41,7 @@ public static class SyncMaps
             Text      = note.Text,
             Items     = ToItemData(note),
             SortKey   = note.SortKey,
+            Pinned    = note.Pinned,
             Revision  = note.Revision,
             CreatedAt = note.CreatedAt,
             UpdatedAt = note.UpdatedAt,

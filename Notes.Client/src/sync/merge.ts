@@ -12,6 +12,9 @@ export const MAX_TITLE_LENGTH = 500
 export interface GroupFields {
   deleted: boolean
   name: string
+  sortKey: string
+  // The group's notes are left out of the home page and the All widget
+  hiddenFromHome: boolean
 }
 
 /**
@@ -25,6 +28,8 @@ export interface NoteFields {
   text: string | null
   items: ChecklistItemData[] | null
   sortKey: string
+  // Listed before the other notes
+  pinned: boolean
 }
 
 export interface NoteMergeResult {
@@ -40,7 +45,7 @@ type NoteContent = Pick<NoteFields, "type" | "text" | "items">
  * Two deleted groups are equal whatever their content, because a tombstone has none.
  */
 export function groupsEqual(a: GroupFields, b: GroupFields): boolean {
-  return a.deleted || b.deleted ? a.deleted === b.deleted : a.name === b.name
+  return a.deleted || b.deleted ? a.deleted === b.deleted : a.name === b.name && a.sortKey === b.sortKey && a.hiddenFromHome === b.hiddenFromHome
 }
 
 /**
@@ -51,7 +56,7 @@ export function notesEqual(a: NoteFields, b: NoteFields): boolean {
     return a.deleted === b.deleted
   }
 
-  return a.groupId === b.groupId && a.title === b.title && a.sortKey === b.sortKey && contentEqual(a, b)
+  return a.groupId === b.groupId && a.title === b.title && a.sortKey === b.sortKey && a.pinned === b.pinned && contentEqual(a, b)
 }
 
 function contentEqual(a: NoteContent, b: NoteContent) {
@@ -77,7 +82,12 @@ export function mergeGroup(base: GroupFields | null, local: GroupFields, server:
     return local
   }
 
-  return { deleted: false, name: pick(base?.name, local.name, server.name) }
+  return {
+    deleted: false,
+    name: pick(base?.name, local.name, server.name),
+    sortKey: pick(base?.sortKey, local.sortKey, server.sortKey),
+    hiddenFromHome: pick(base?.hiddenFromHome, local.hiddenFromHome, server.hiddenFromHome)
+  }
 }
 
 /**
@@ -110,6 +120,7 @@ export function mergeNote(base: NoteFields | null, local: NoteFields, server: No
       groupId: pick(common?.groupId, local.groupId, server.groupId),
       title: pick(common?.title, local.title, server.title),
       sortKey: pick(common?.sortKey, local.sortKey, server.sortKey),
+      pinned: pick(common?.pinned, local.pinned, server.pinned),
       ...content
     },
     conflict: false

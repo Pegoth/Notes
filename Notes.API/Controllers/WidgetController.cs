@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,7 +25,7 @@ namespace Notes.API.Controllers;
 public class WidgetController(NotesDbContext db) : ControllerBase
 {
     /// <summary>
-    ///     Returns the live groups (alphabetically) and live notes (in their manual order). The ETag is the user's sync revision, so a matching
+    ///     Returns the live groups and live notes in their manual order, pinned notes first. The ETag is the user's sync revision, so a matching
     ///     <c>If-None-Match</c> gets 304 without a body.
     /// </summary>
     [HttpGet]
@@ -57,7 +56,6 @@ public class WidgetController(NotesDbContext db) : ControllerBase
 
         var groups = await db.Groups
                              .Where(g => g.UserId == userId && g.DeletedAt == null)
-                             .Select(GetGroupMap())
                              .ToListAsync(cancellationToken);
 
         var notes = await db.Notes
@@ -68,13 +66,14 @@ public class WidgetController(NotesDbContext db) : ControllerBase
         return Ok(new WidgetResponse
         {
             Revision = revision.Value,
-            Groups = groups.OrderBy(g => g.Name, StringComparer.InvariantCultureIgnoreCase)
-                           .ThenBy(g => g.Name, StringComparer.Ordinal)
-                           .ThenBy(g => g.Id)
-                           .ToArray(),
 
             // The sort keys are base62, so they compare ordinally
-            Notes = notes.OrderBy(n => n.SortKey, StringComparer.Ordinal)
+            Groups = groups.OrderBy(g => g.SortKey, StringComparer.Ordinal)
+                           .ThenBy(g => g.Id)
+                           .Select(ToGroupData)
+                           .ToArray(),
+            Notes = notes.OrderByDescending(n => n.Pinned)
+                         .ThenBy(n => n.SortKey, StringComparer.Ordinal)
                          .ThenBy(n => n.Id)
                          .Select(ToNoteData)
                          .ToArray()
@@ -88,14 +87,16 @@ public class WidgetController(NotesDbContext db) : ControllerBase
             GroupId = note.GroupId,
             Type    = note.Type,
             Title   = note.Title,
+            Pinned  = note.Pinned,
             Text    = note.Text,
             Items   = SyncMaps.ToItemData(note)
         };
 
-    private static Expression<Func<GroupDbo, WidgetGroupData>> GetGroupMap()
-        => g => new()
+    private static WidgetGroupData ToGroupData(GroupDbo group)
+        => new()
         {
-            Id   = g.Id,
-            Name = g.Name
+            Id             = group.Id,
+            Name           = group.Name,
+            HiddenFromHome = group.HiddenFromHome
         };
 }

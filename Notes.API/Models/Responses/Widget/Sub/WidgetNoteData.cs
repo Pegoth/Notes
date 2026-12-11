@@ -13,6 +13,8 @@ public class WidgetNoteData
 
     public required string Title { get; set; }
 
+    public required bool Pinned { get; set; }
+
     /// <summary>
     ///     The content of text notes. Null for checklists.
     /// </summary>

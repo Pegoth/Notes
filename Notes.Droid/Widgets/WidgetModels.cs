@@ -19,6 +19,9 @@ public sealed class WidgetGroupData
     public required Guid Id { get; set; }
 
     public required string Name { get; set; }
+
+    // Not on the All widget; missing in caches written before 1.1
+    public bool HiddenFromHome { get; set; }
 }
 
 public sealed class WidgetNoteData
@@ -30,6 +33,9 @@ public sealed class WidgetNoteData
     public required NoteType Type { get; set; }
 
     public required string Title { get; set; }
+
+    // Listed first, with a pin; missing in caches written before 1.1
+    public bool Pinned { get; set; }
 
     // Text notes
     public string? Text { get; set; }

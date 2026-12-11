@@ -27,6 +27,8 @@ public class NoteData
 
     public required string SortKey { get; set; }
 
+    public required bool Pinned { get; set; }
+
     public required long Revision { get; set; }
 
     public required DateTime CreatedAt { get; set; }

@@ -8,6 +8,7 @@
       :dragging="item.id === draggedId"
       :item="item"
       @drag-start="startDrag"
+      @indent="indent"
       @merge="merge"
       @move-focus="moveFocus"
       @remove="remove"
@@ -49,12 +50,14 @@
     countItems,
     findItem,
     flattenVisible,
+    indentItem,
     insertItemAfter,
     itemsEqual,
     MAX_CHECKLIST_ITEMS,
     mergeItem,
     moveItem,
     newItem,
+    outdentItem,
     removeItem,
     setItemText,
     splitItem,
@@ -73,7 +76,11 @@
   const emit = defineEmits<{
     // Every change is a new tree; the given one is never changed
     "update:items": [items: ChecklistItemData[]]
+    // Shift+Tab on a root entry: the focus goes back to the note's title
+    "focus-title": []
   }>()
+
+  defineExpose({ focusFirst })
 
   const { t } = useI18n()
   const root = useTemplateRef("root")
@@ -114,10 +121,14 @@
     update(toggleItemCollapsed(tree.value, id))
   }
 
+  function textareaOf(id: string) {
+    return root.value?.querySelector<HTMLTextAreaElement>(`[data-entry-id="${CSS.escape(id)}"] textarea`)
+  }
+
   // Focuses an entry's text once it is rendered, with the caret at its start, its end or the given offset
   async function focusEntry(id: string, at: "start" | "end" | number) {
     await nextTick()
-    const textarea = root.value?.querySelector<HTMLTextAreaElement>(`[data-entry-id="${CSS.escape(id)}"] textarea`)
+    const textarea = textareaOf(id)
     if (!textarea) {
       return
     }
@@ -135,6 +146,38 @@
 
     addAlert({ type: "warning", message: t("tooMany", { n: MAX_CHECKLIST_ITEMS }) })
     return false
+  }
+
+  // Tab from the title: focuses the first entry, or adds one to an empty checklist, as "Add entry" does
+  function focusFirst() {
+    const first = rows.value[0]
+    if (first) {
+      void focusEntry(first.item.id, "start")
+    } else {
+      add()
+    }
+  }
+
+  // Tab and Shift+Tab: indents or unindents the entry (see indentItem and outdentItem). Shift+Tab on a root entry goes to the title instead.
+  async function indent(id: string, direction: "in" | "out", start: number, end: number) {
+    if (direction === "out" && rows.value.find(row => row.item.id === id)?.depth === 0) {
+      emit("focus-title")
+      return
+    }
+
+    const moved = direction === "in" ? indentItem(tree.value, id) : outdentItem(tree.value, id)
+    if (!moved) {
+      return
+    }
+
+    // The shown rows keep their order, so the textarea normally keeps the focus and the selection; restore them if it didn't
+    update(moved)
+    await nextTick()
+    const textarea = textareaOf(id)
+    if (textarea && document.activeElement !== textarea) {
+      textarea.focus()
+      textarea.setSelectionRange(start, end)
+    }
   }
 
   // "Add entry": appends an empty entry and focuses it

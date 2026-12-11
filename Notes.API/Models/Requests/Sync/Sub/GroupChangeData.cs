@@ -21,4 +21,14 @@ public class GroupChangeData
     ///     1 to 100 characters, not blank, without control characters. Ignored for deletes.
     /// </summary>
     public required string Name { get; set; }
+
+    /// <summary>
+    ///     1 to 256 base62 characters (<c>[0-9A-Za-z]</c>), compared ordinally. Ignored for deletes.
+    /// </summary>
+    public required string SortKey { get; set; }
+
+    /// <summary>
+    ///     The group's notes are left out of the home page and the All widget.
+    /// </summary>
+    public required bool HiddenFromHome { get; set; }
 }

@@ -4,18 +4,18 @@ import { MAX_CHECKLIST_ITEMS } from "@/utils/checklistTree.ts"
 import { conflictCopy, type GroupFields, MAX_TITLE_LENGTH, mergeGroup, mergeNote, type NoteFields } from "./merge.ts"
 
 function text(value: string, fields: Partial<NoteFields> = {}): NoteFields {
-  return { deleted: false, groupId: null, type: "Text", title: "Title", text: value, items: null, sortKey: "a0", ...fields }
+  return { deleted: false, groupId: null, type: "Text", title: "Title", text: value, items: null, sortKey: "a0", pinned: false, ...fields }
 }
 
 function checklist(items: ChecklistItemData[], fields: Partial<NoteFields> = {}): NoteFields {
-  return { deleted: false, groupId: null, type: "Checklist", title: "Title", text: null, items, sortKey: "a0", ...fields }
+  return { deleted: false, groupId: null, type: "Checklist", title: "Title", text: null, items, sortKey: "a0", pinned: false, ...fields }
 }
 
 function item(id: string, fields: Partial<ChecklistItemData> = {}): ChecklistItemData {
   return { id, text: id, checked: false, collapsed: false, children: [], ...fields }
 }
 
-const tombstone: NoteFields = { deleted: true, groupId: null, type: "Text", title: "", text: null, items: null, sortKey: "a0" }
+const tombstone: NoteFields = { deleted: true, groupId: null, type: "Text", title: "", text: null, items: null, sortKey: "a0", pinned: false }
 
 describe("mergeNote", () => {
   const base = text("a\nb\nc")
@@ -45,8 +45,8 @@ describe("mergeNote", () => {
 
   describe("fields", () => {
     it("takes each changed field from its side", () => {
-      const result = mergeNote(base, text("a\nb\nc", { title: "Local" }), text("a\nb\nc", { sortKey: "a5", groupId: "g" }))
-      expect(result).toEqual({ fields: text("a\nb\nc", { title: "Local", sortKey: "a5", groupId: "g" }), conflict: false })
+      const result = mergeNote(base, text("a\nb\nc", { title: "Local" }), text("a\nb\nc", { sortKey: "a5", groupId: "g", pinned: true }))
+      expect(result).toEqual({ fields: text("a\nb\nc", { title: "Local", sortKey: "a5", groupId: "g", pinned: true }), conflict: false })
     })
 
     it.each([
@@ -55,6 +55,11 @@ describe("mergeNote", () => {
       ["sortKey", { sortKey: "a1" }, { sortKey: "a2" }]
     ])("lets local win when both changed %s", (_, local: Partial<NoteFields>, server: Partial<NoteFields>) => {
       expect(mergeNote(base, text("a\nb\nc", local), text("a\nb\nc", server)).fields).toMatchObject(local)
+    })
+
+    it("keeps a local unpin next to a server edit", () => {
+      const pinned = text("a", { pinned: true })
+      expect(mergeNote(pinned, text("a"), text("a", { pinned: true, title: "Server" })).fields).toEqual(text("a", { title: "Server" }))
     })
 
     it("moves a note out of a group only when local did", () => {
@@ -137,7 +142,7 @@ describe("conflictCopy", () => {
 })
 
 describe("mergeGroup", () => {
-  const group = (name: string, deleted = false): GroupFields => ({ name, deleted })
+  const group = (name: string, deleted = false, fields: Partial<GroupFields> = {}): GroupFields => ({ name, deleted, sortKey: "a0", hiddenFromHome: false, ...fields })
   const base = group("Base")
 
   it.each([
@@ -148,7 +153,10 @@ describe("mergeGroup", () => {
     ["deleted on both sides", base, group("Base", true), group("", true), group("", true)],
     ["local delete, server rename", base, group("Base", true), group("S"), group("S")],
     ["server delete, local rename", base, group("L"), group("", true), group("L")],
-    ["no base", null, group("L"), group("S"), group("L")]
+    ["no base", null, group("L"), group("S"), group("L")],
+    ["local move, server hide", base, group("Base", false, { sortKey: "b" }), group("Base", false, { hiddenFromHome: true }), group("Base", false, { sortKey: "b", hiddenFromHome: true })],
+    ["both moved", base, group("Base", false, { sortKey: "b" }), group("Base", false, { sortKey: "c" }), group("Base", false, { sortKey: "b" })],
+    ["local show, server rename", group("Base", false, { hiddenFromHome: true }), base, group("S", false, { hiddenFromHome: true }), group("S")]
   ])("%s", (_, b, local, server, expected) => {
     expect(mergeGroup(b, local, server)).toEqual(expected)
   })

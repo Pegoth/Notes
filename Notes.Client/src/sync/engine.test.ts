@@ -1,7 +1,7 @@
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
-import { addGroup, addNote, editNote, MetaKeys, NotesDatabase, removeGroup, removeNote } from "@/db/database.ts"
+import { addGroup, addNote, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeGroup, removeNote } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
 import { SyncEngine, type SyncEngineState } from "./engine.ts"
@@ -337,5 +337,62 @@ describe("SyncEngine", () => {
     a.client.pull = () => Promise.reject(new ApiError("Server error", 500, "Unknown"))
     expect(await a.engine.syncNow()).toBe(false)
     expect(a.states.at(-1)).toEqual({ status: "error", errorCode: "Unknown" })
+  })
+
+  it("converges when two devices add a group at the same place", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+
+    const fromA = await addGroup(a.db, "A")
+    const fromB = await addGroup(b.db, "B")
+    expect((await a.db.groups.get(fromA))!.sortKey).toBe((await b.db.groups.get(fromB))!.sortKey)
+
+    await a.engine.run()
+    await b.engine.run()
+    await a.engine.run()
+
+    const order = async(db: NotesDatabase) => (await db.groups.toArray()).toSorted(compareByKey).map(group => [group.id, group.sortKey, group.dirty])
+    const onA = await order(a.db)
+    expect(onA).toEqual(await order(b.db))
+    expect(new Set(onA.map(([, key]) => key)).size).toBe(2)
+    expect(onA.every(([id, key, dirty]) => dirty === 0 && server.groups.get(id as string)!.sortKey === key)).toBe(true)
+  })
+
+  it("repairs a tie among pinned notes but not a key shared across the sections", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const pinned = await addNote(a.db, { type: "Text", title: "Pinned", pinned: true, sortKey: "a0" })
+    const tied = await addNote(a.db, { type: "Text", title: "Tied", pinned: true, sortKey: "a0" })
+    const other = await addNote(a.db, { type: "Text", title: "Other", pinned: false, sortKey: "a0" })
+    const otherVersion = (await a.db.notes.get(other))!.localVersion
+    await a.engine.run()
+    await a.engine.run()
+
+    const keys = await Promise.all([pinned, tied, other].map(async id => (await a.db.notes.get(id))!))
+    expect(new Set(keys.slice(0, 2).map(note => note.sortKey)).size).toBe(2)
+    expect(keys[2]).toMatchObject({ sortKey: "a0", localVersion: otherVersion })
+    expect(keys.every(note => note.dirty === 0 && server.notes.get(note.id)!.sortKey === note.sortKey)).toBe(true)
+  })
+
+  it("keeps a conflict copy of a pinned note among the pinned notes", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const first = await addNote(a.db, { type: "Text", title: "T", text: "a\nb\nc", pinned: true, sortKey: "a0" })
+    const other = await addNote(a.db, { type: "Text", title: "Other", pinned: false, sortKey: "a1" })
+    const last = await addNote(a.db, { type: "Text", title: "Last", pinned: true, sortKey: "a2" })
+    await a.engine.run()
+    await b.engine.run()
+
+    await editNote(a.db, first, { text: "a\nX\nc" })
+    await editNote(b.db, first, { text: "a\nY\nc" })
+    await a.engine.run()
+    await b.engine.run()
+
+    const shown = (await live(b.db)).toSorted((x: NoteRecord, y: NoteRecord) => Number(y.pinned) - Number(x.pinned) || compareByKey(x, y))
+    const copy = shown[1]!
+    expect(shown.map(note => note.id)).toEqual([first, copy.id, last, other])
+    expect(copy).toMatchObject({ title: "T (conflict copy)", pinned: true })
   })
 })

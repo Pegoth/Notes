@@ -330,6 +330,9 @@ try
     DatabaseEncryption.Prepare(dbLocation, dbKey, app.Logger);
     await using var db = await dbFactory.CreateDbContextAsync();
     await db.Database.MigrateAsync();
+
+    if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
+        app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
 }
 catch (Exception ex)
 {

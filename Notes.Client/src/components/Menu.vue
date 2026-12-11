@@ -40,6 +40,7 @@
         <v-list-item
           v-for="group in groups"
           :key="group.id"
+          :append-icon="group.hiddenFromHome ? 'mdi-eye-off-outline' : undefined"
           link
           prepend-icon="mdi-folder-outline"
           :title="group.name"

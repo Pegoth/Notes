@@ -7,13 +7,23 @@ namespace Notes.API.Tests.Infrastructure;
 /// </summary>
 public static class Changes
 {
-    public static object Group(Guid id, string name, long? baseRevision = null, bool deleted = false)
+    public static object Group
+    (
+        Guid   id,
+        string name,
+        long?  baseRevision   = null,
+        bool   deleted        = false,
+        string sortKey        = "a",
+        bool   hiddenFromHome = false
+    )
         => new
         {
             id,
             baseRevision,
             deleted,
-            name
+            name,
+            sortKey,
+            hiddenFromHome
         };
 
     public static object Note
@@ -25,7 +35,8 @@ public static class Changes
         Guid?    groupId      = null,
         string   sortKey      = "a",
         bool     deleted      = false,
-        NoteType type         = NoteType.Text
+        NoteType type         = NoteType.Text,
+        bool     pinned       = false
     )
         => new
         {
@@ -37,10 +48,19 @@ public static class Changes
             title,
             text,
             items = (object[]?) null,
-            sortKey
+            sortKey,
+            pinned
         };
 
-    public static object Checklist(Guid id, object[] items, long? baseRevision = null, string title = "List", string sortKey = "a")
+    public static object Checklist
+    (
+        Guid     id,
+        object[] items,
+        long?    baseRevision = null,
+        string   title        = "List",
+        string   sortKey      = "a",
+        bool     pinned       = false
+    )
         => new
         {
             id,
@@ -51,7 +71,8 @@ public static class Changes
             title,
             text = (string?) null,
             items,
-            sortKey
+            sortKey,
+            pinned
         };
 
     public static object Item(Guid id, string text, bool isChecked = false, bool collapsed = false, params object[] children)

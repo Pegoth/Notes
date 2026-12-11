@@ -40,7 +40,7 @@ It must follow the house conventions for solution layout, code style, look and f
   - Text that cannot be merged produces a "conflict copy" note, so no data is lost.
 - **Groups:**
   - A note has at most one group.
-  - The menu lists groups alphabetically.
+  - Groups have a manual order, set in Settings (P11; until then the menu listed them alphabetically). A group can be hidden from the home page.
   - Groups are managed in Settings and can also be created inline from the editor.
   - Deleting a group keeps its notes.
 - **Ordering and ids:** manual order uses fractional-index sort keys, and ids are UUIDv7 generated on the client.
@@ -348,8 +348,8 @@ API `launchSettings.json`:
 |---|---|---|
 | Users | Id (uint identity), UserName ≤64, NormalizedUserName (`Trim().ToUpperInvariant()`), PasswordHash, IsAdmin, SyncRevision (long, 0), PurgedRevision (long, 0), CreatedAt, PasswordChangedAt? | UNIQUE NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (`Web`\|`App`\|`Device`), TokenHash BLOB(32), DeviceName? ≤100, UserAgent? ≤512, IpAddress? ≤64, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | UNIQUE TokenHash; IX UserId, ParentSessionId, ExpiresAt; FK UserId and ParentSessionId, both CASCADE |
-| Groups | Id (Guid), UserId, Name 1–100, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision); FK UserId CASCADE |
-| Notes | Id (Guid), UserId, GroupId?, Type (`Text`\|`Checklist`), Title ≤500 (default ''), Text? ≤100k (null for checklists), SortKey ≤256 base62, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision), IX GroupId; FK UserId CASCADE; FK GroupId SET NULL |
+| Groups | Id (Guid), UserId, Name 1–100, SortKey ≤256 base62, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision); FK UserId CASCADE |
+| Notes | Id (Guid), UserId, GroupId?, Type (`Text`\|`Checklist`), Title ≤500 (default ''), Text? ≤100k (null for checklists), SortKey ≤256 base62, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision), IX GroupId; FK UserId CASCADE; FK GroupId SET NULL |
 | NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (0-based among siblings), Text ≤2000, Checked, Collapsed | PK (NoteId, Id); FK NoteId CASCADE; FK (NoteId, ParentId) → (NoteId, Id) NO ACTION, with its index |
 | StateStorage | Key (PK), Value? | |
 
@@ -359,8 +359,12 @@ API `launchSettings.json`:
   - The sync and widget DTOs still carry trees (`ChecklistItemData`), so the client didn't change. `SyncMaps.ToItemData(note)` builds the tree from the loaded `NoteDbo.Entries` (by `ParentId`, ordered by `Position`); it is null for text notes and tombstones. `SyncMaps.ToEntries` flattens a validated tree, parents first.
   - The parent FK is `ClientNoAction`: deleting a note cascades through `NoteId`, and a push removes every entry that left the tree itself. With an EF-side cascade, the change tracker could delete an entry that was moved out of a removed parent before it saw the move. EF orders the inserts, updates and deletes across the self-reference (new parents first, moved children before their old parent's delete).
   - The `NoteEntries` migration copies the old JSON into rows with SQLite's `json_tree` (the JSON had camelCase names and lowercase Guids; EF stores Guids in uppercase), then drops `Items` with `ALTER TABLE ... DROP COLUMN`. EF's own `DropColumn` rebuilds the table with foreign keys turned off outside the transaction; the in-place drop keeps the migration in one transaction. Its `Down` doesn't restore the checklists.
+- **Group order, hidden groups and pins** (P11):
+  - Groups have a manual order with the same sort keys as notes. `HiddenFromHome` keeps a group's notes off the home page and the All widget. `Pinned` notes come first wherever notes are listed.
+  - The `GroupOrderAndPins` migration adds the three columns (`SortKey` with the default `''`). At startup, after the migrations, `GroupKeyBackfill` keys every group whose key is empty, tombstones included: per user in alphabetical order (`StringComparer.InvariantCultureIgnoreCase`, then ordinal, then id), so accented names sort like the old menu did, which SQLite's `NOCASE` wouldn't. The keys are the fractional-indexing integer keys `a0`…`az`, `b00`…`bzz`, `c000`…, the ones the client would create.
+  - The migration's `Down` drops the columns with `ALTER TABLE ... DROP COLUMN`.
 - Checklist limits: at most 2000 items, depth at most 8, item text at most 2000 characters, ids unique within the note.
-- **Tombstones:** deleting a note or group sets `DeletedAt` and clears its content (Title becomes '', Text becomes NULL, and a note's entries are deleted).
+- **Tombstones:** deleting a note or group sets `DeletedAt` and clears its content (Title becomes '', Text becomes NULL, and a note's entries are deleted). The placement stays: a note's type, sort key and `Pinned`, a group's sort key and `HiddenFromHome`.
 - Enums are stored as INTEGER.
 
 ### 2.5 Sessions, auth, CSRF
@@ -449,16 +453,17 @@ Every error body is `ErrorResponse { code, message? }`, including the bodiless 4
 `MeResponse.freshUntil` (added in P3) is when the session's reauthentication window ends, or null if the session was never reauthenticated. Login sets it too, because a password login counts as a reauthentication. The client uses it to colour the Admin menu item.
 
 **Entity and change DTOs**
-- `GroupData {id, name, revision, createdAt, updatedAt, deleted}`
-- `NoteData {id, groupId?, type, title, text?, items?: ChecklistItemData[], sortKey, revision, createdAt, updatedAt, deleted}`
+- `GroupData {id, name, sortKey, hiddenFromHome, revision, createdAt, updatedAt, deleted}`
+- `NoteData {id, groupId?, type, title, text?, items?: ChecklistItemData[], sortKey, pinned, revision, createdAt, updatedAt, deleted}`
 - `ChecklistItemData {id, text, checked, collapsed, children}`
-- `GroupChangeData {id, baseRevision?, deleted, name}`
-- `NoteChangeData {id, baseRevision?, deleted, groupId?, type, title, text?, items?, sortKey}`. These carry the full state, not a diff.
+- `GroupChangeData {id, baseRevision?, deleted, name, sortKey, hiddenFromHome}`
+- `NoteChangeData {id, baseRevision?, deleted, groupId?, type, title, text?, items?, sortKey, pinned}`. These carry the full state, not a diff.
+- `sortKey`, `hiddenFromHome` and `pinned` came in P11. They are required, so a push without them fails with 400; protocol 2 (§2.7) keeps the cached 1.0 SPAs from sending such pushes.
 
 **Result and widget DTOs**
 - `*SyncResultData {id, status: Applied|Conflict|Rejected, group?|note? (the full server entity), error?, message?}`
-- `WidgetGroupData {id, name}`
-- `WidgetNoteData {id, groupId?, type, title, text?, items?}`. Only live notes, already sorted. The items include `collapsed`.
+- `WidgetGroupData {id, name, hiddenFromHome}`
+- `WidgetNoteData {id, groupId?, type, title, pinned, text?, items?}`. Only live notes, already sorted (pinned first). The items include `collapsed`.
 
 ### 2.7 Sync rules (server)
 The server is a plain optimistic-concurrency store. All merge policy lives in the client.
@@ -483,15 +488,15 @@ The server is a plain optimistic-concurrency store. All merge policy lives in th
 - Applied results always return the full server entity.
 - When a group is tombstoned, its live notes get `GroupId = null` and the same revision.
 - A note that references a missing or tombstoned group is applied with `groupId = null`.
-- `sortKey` must match `^[0-9A-Za-z]{1,256}$`. The server never generates sort keys. Wherever the server orders notes, it sorts in memory with `StringComparer.Ordinal`, then by id.
+- `sortKey` must match `^[0-9A-Za-z]{1,256}$`. The server never generates sort keys. Groups (since P11) follow the same rule. Wherever the server orders notes or groups, it sorts in memory with `StringComparer.Ordinal`, then by id; notes put the pinned ones first. The one exception is `GroupKeyBackfill` (§2.4), which gives the groups of older databases their first keys.
 
-**Widget endpoint:** `ETag` is `"<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` returns 304. Otherwise it returns live groups (alphabetical) and live notes sorted by key.
+**Widget endpoint:** `ETag` is `"<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` returns 304. Otherwise it returns live groups and live notes in their manual order, pinned notes first.
 
 **Details settled in P4**
 - **Validation:**
   - A malformed body fails the whole push with 400 `InvalidRequest`: bad JSON, a missing required property, a null array or a null change.
   - Everything else is checked per change and gives `Rejected` with `error: Invalid` and the reason in `message`. The change DTOs carry `[ValidateNever]`, so MVC's implicit `[Required]` (which also rejects empty strings) doesn't apply to them.
-  - Rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, and is stored as sent (not trimmed); a title is at most 500 characters and may be empty; a text note needs `text` (at most 100 000 characters, may be empty) and no `items`; a checklist needs `items` and no `text`; the checklist limits from §2.4 apply, with root entries at depth 1, and an entry id isn't `Guid.Empty`; the sort key matches `^[0-9A-Za-z]{1,256}$`.
+  - Rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, and is stored as sent (not trimmed); a group sort key follows the note rule (P11); a title is at most 500 characters and may be empty; a text note needs `text` (at most 100 000 characters, may be empty) and no `items`; a checklist needs `items` and no `text`; the checklist limits from §2.4 apply, with root entries at depth 1, and an entry id isn't `Guid.Empty`; the sort key matches `^[0-9A-Za-z]{1,256}$`.
   - A null checklist entry or a null `children` list rejects only that change (`Invalid`); it isn't a malformed body.
   - Deletes are checked for the id only.
 - **Limits:** more than 200 changes (groups and notes together) gives 413 `TooManyChanges`. The 200-change cap doesn't bound the body size, so Kestrel's 30 MB request limit still applies; P5 may also split batches by size.
@@ -500,7 +505,7 @@ The server is a plain optimistic-concurrency store. All merge policy lives in th
   - Rejected results never carry an entity.
   - An Applied delete of a row the server doesn't have carries no entity either. The client drops the record.
 - **No-op changes:** an update identical to the server row, or a delete of a tombstone, is Applied without a new revision when its base revision matches. With an outdated base it is a Conflict like any other change; the client resolves it (§3.7 echo detection, §3.8 "deleted on both sides").
-- **Tombstones:** a note tombstone also clears `GroupId`; type and sort key stay. An update based on a tombstone's revision brings it back (edit beats delete).
+- **Tombstones:** a note tombstone also clears `GroupId`; type, sort key and `pinned` stay. A group tombstone keeps its sort key and `hiddenFromHome`. An update based on a tombstone's revision brings it back (edit beats delete).
 - **Group delete:**
   - The notes moved out of the group keep their `UpdatedAt`; only `GroupId` and `Revision` change.
   - A note change in the same push whose base is the note's revision from before the move still applies, instead of conflicting with the move.
@@ -509,8 +514,12 @@ The server is a plain optimistic-concurrency store. All merge policy lives in th
 - **Pull:**
   - EF's `BeginTransactionAsync` is `BEGIN IMMEDIATE` on SQLite, so the deferred snapshot uses `DatabaseFacade.BeginDeferredTransactionAsync` (`Utils/Extensions.cs`, `SqliteConnection.BeginTransaction(deferred: true)`). The widget endpoint uses it too.
   - `since` defaults to 0; a negative value gives 400 `InvalidRequest`. Rows are ordered by revision.
-- **Widget:** groups are sorted with `StringComparer.InvariantCultureIgnoreCase`, then ordinally, then by id. `If-None-Match: *` also gives 304. A 304 repeats the ETag and `Cache-Control`.
+- **Widget:** groups are sorted by key, then by id (alphabetically until P11). `If-None-Match: *` also gives 304. A 304 repeats the ETag and `Cache-Control`.
 - **Error codes:** `TooManyChanges` (413), and `IdConflict` and `Invalid`, which appear only as sync result errors. All three have `errors.<code>` strings.
+
+**Details settled in P11**
+- `ClientProtocol.Current` and `Minimum` are both 2. A 1.0 SPA still cached by a service worker sends `X-Notes-Client: 1`, gets 426 and updates itself (§3.10), instead of pushing notes without `pinned`, which would unpin them. Device-token requests send no header, and the app's widget code ignores fields it doesn't know.
+- An update that changes only `sortKey`, `hiddenFromHome` or `pinned` is a change like any other (new revision); identical values are a no-op.
 
 ### 2.8 Maintenance service
 - A `BackgroundService` exposed through an interface (singleton and hosted). It reacts to config changes through `IOptionsMonitor`, and stores its last run in `StateStorage` (`StateKeys.LastMaintenance`) so a restart doesn't run it again early.
@@ -632,7 +641,7 @@ builder.Build().Run();
 - Contents: `v-list nav` with `d-flex flex-column h-100`:
   - **Notes**: `mdi-note-multiple-outline`, links to `/`.
   - **Groups**: a header-only `v-list-group` with icon `mdi-folder-multiple-outline`; its open state is persisted through `v-model:opened` on the `v-list`, which needs `open-strategy="multiple"` (the default `list` strategy closes groups when a link item becomes active).
-    - One child per group, alphabetical, with icon `mdi-folder-outline`, linking to `/groups/<id>`.
+    - One child per group, in the manual order (alphabetical until P11), with icon `mdi-folder-outline`, linking to `/groups/<id>`. A group hidden from the home page has an `mdi-eye-off-outline` mark at the end.
     - A disabled "No groups yet" item when there are none.
   - `v-spacer`, `v-divider`.
   - **Settings**: `mdi-cog-outline`, links to `/settings`; it sits at the bottom.
@@ -659,13 +668,13 @@ builder.Build().Run();
   - On success: open the per-user DB, run the first sync, then redirect.
 - **`index.vue`:**
   - Toolbar at the top right (P7.1): a compact **View** select (Card or Continuous, §3.4), then **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile.
-  - Then `NotesGrid` showing all live notes.
+  - Then the notes: the pinned ones first in their own `NotesGrid`, then the rest (§3.4). The home page leaves out the notes of groups hidden from it (P11).
 - **`groups/[id].vue`:** the same view, filtered to one group.
   - The title is the group name.
   - New notes default to this group.
   - An unknown or deleted group redirects to `/`.
 - **`settings.vue`** sections, in this order (Groups first since P7.1):
-  - **Groups** (`#groups`): add, rename, delete (confirm dialog; notes are kept).
+  - **Groups** (`#groups`): add (at the end), rename, delete (confirm dialog; notes are kept). Since P11 also a drag handle to reorder them and an eye button that hides a group from the home page and the All widget ("not on the home page" in its subtitle).
   - **Account:** change username and password.
   - **Sessions:** kind icon, device, last seen, a "current" badge, revoke, and "Log out everywhere".
   - **Sync and storage:** unsynced count, last sync, `storage.persist` status, "Sync now".
@@ -680,21 +689,25 @@ builder.Build().Run();
 - Row-major CSS grid, so reading order matches the manual order: `repeat(auto-fill, minmax(260px, 1fr))` with a 16 px gap.
 - **View modes** (P7.1), chosen with the toolbar's View select and kept per device in the persisted app store (`appStore.notesView`, like the theme and the language):
   - **Card** (the default): cards are capped at about 360 px tall, and their content scrolls inside them (thin scrollbar). Nothing is cut off.
+    - On touch screens (`pointer: coarse`, P11) the scrollbar is always shown: a 4 px `::-webkit-scrollbar`. Chromium ignores those rules while `scrollbar-width` is set, so it is `auto` there.
   - **Continuous:** one full-width column (`minmax(0, 1fr)`); every card is shown whole (`NoteCard` `full`: no height cap, no title clamp).
 - Dragging works the same in both modes.
+- **Pinned notes** (P11) come first, in their own `NotesGrid` (16 px above the others), each section with its own `VueDraggable`, so a drag stays within its section.
+- **Pull down to sync** (P11): on touch screens Vuetify's `VPullToRefresh` wraps the notes and runs `syncStore.syncNow()`, like the sync button. The scroll area has `overscroll-behavior-y: contain`, so the browser doesn't reload the page instead. Details below.
 
 **Card content**
 - A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. The row is there even without a title.
+- A pinned note has an `mdi-pin` marker (label "Pinned") before Edit (P11).
 - The content:
   - text notes: `pre-wrap`;
   - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden.
 - A group chip (home page only).
 - A drag handle (`mdi-drag`).
-- The card itself has no click handler (since P7.1), so its text can be selected.
+- **Opening by a click** (P11): at 600 px and wider (`!xs`, where the editor isn't fullscreen) a click on the card opens the editor too, with a pointer cursor; below 600 px only Edit does. A click that ends a text selection, or lands on a control (`a`, `button`, `input`, `textarea`, `[role=button]`) or on an entry's text, doesn't open it. It is a plain `click` listener: `@click` on `v-card` would make the card a link, with a ripple over text being selected. From P7.1 to P11 the card had no click handler at all.
 
 **Interactive checklist preview** (`ChecklistPreview`, shared with nothing else; text is never editable here)
 - Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
-- Clicking an entry's text (which fills the rest of its row) toggles it the same way, unless text is selected (`getSelection()`), so selecting to copy doesn't tick it. This is only on the cards; the editor's rows are unchanged.
+- Clicking an entry's text toggles it the same way (since P11 the text is only as wide as itself, `flex: 0 1 auto`, so the rest of the row opens the editor like the rest of the card), unless text is selected (`getSelection()`), so selecting to copy doesn't tick it. This is only on the cards; the editor's rows are unchanged.
 - Entries with children have a chevron (`mdi-chevron-right`/`mdi-chevron-down`) that toggles the synced `collapsed` flag.
 - Both controls have a touch target of at least 40 px.
 - **Rendering cost:** rows have `content-visibility: auto`, and the preview renders 100 rows at a time: an IntersectionObserver sentinel after the last row (200 px root margin) adds the next 100. This works the same inside a card's scroll area and in the page. A 2000-entry card added about 380 ms to the notes page on `publish:local` without it, and about 40 ms with it.
@@ -708,12 +721,15 @@ builder.Build().Run();
 - Reordering uses `vue-draggable-plus` with a handle, `animation: 150` and `delayOnTouchOnly`. On drop, the new key is `keyBetween(prev, next)` of the neighbours in the **displayed** list, so reordering inside a group view also moves the note in the global order. The record is updated locally and synced.
 - **New notes:**
   - The editor holds a draft until the first non-empty input.
-  - It is then inserted with `keyBetween(null, firstKey)`, putting it at the top.
+  - It is then inserted with `keyBetween(null, firstKey)` of the unpinned notes, putting it at the top of them, below the pinned ones (P11).
   - Its group is the current group page, if any.
 - **`sync/keys.ts`:**
   - `keyBetween()` never throws; on equal or bad neighbours it skips to the next distinct key.
   - `repairTies()` runs after each pull. Within each run of equal keys it keeps the smallest id and re-keys the rest deterministically, so devices converge.
   - Comparisons are always ordinal string comparisons, with the id as tie-break.
+- **Sections** (P11): pinned and other notes are ordered apart. A drop passes `keyForDrop` the section's own notes in the global order; pinning or unpinning keeps the key, so a note keeps its place relative to the others it meets; `repairTies` repairs ties within each section only, because a key repeated across them never decides anything.
+- **Groups** (P11) use the same keys: a new group goes after the last one (`keyBetween(last, null)`), a drag in Settings uses `keyForDrop` over the live groups, and `repairTies` covers them too.
+- **Pull to sync, details** (P11): `VPullToRefresh` looks for its scroll parents once, when it mounts, and only pulls while the first one is at the top. So it wraps the whole content of the notes scroll area, which is `overflow-y: scroll` on touch screens (an element only counts as a scroll parent while it can scroll), and has `min-height: 100%`. It also reacts to mouse drags, so it is disabled unless the pointer is coarse; it is disabled during a note drag (`NotesGrid` reports start and end); and a touch that starts in a card whose content is scrolled down stops there (`touchstart` doesn't propagate), so scrolling that card back up doesn't pull.
 
 ### 3.5 Note editor (`NoteEditorDialog`)
 **Opening and closing**
@@ -725,10 +741,25 @@ builder.Build().Run();
 - Toolbar, in this order (since P7.1):
   - a plain title field;
   - a group select (no group, the existing groups, and "New group…" inline); on phones it sits in the toolbar's extension row;
-  - a type menu (Text or Checklist), with a wider gap (`me-sm-4`) before the next button on wider screens;
+  - a type menu (Text or Checklist);
+  - **Pin** (`mdi-pin-outline`/`mdi-pin`, tooltip Pin or Unpin; P11), once the note is saved, like Delete. The wider gap on wider screens (`me-sm-4`) follows the last of the type menu and Pin;
   - **Delete** (`ConfirmDialog`);
   - **Close**.
 - Body: a `v-textarea auto-grow` for text notes, or `ChecklistEditor` for checklists.
+
+**Focus** (P11)
+- New notes of both types start in the title.
+
+| Where | Key | Result |
+|---|---|---|
+| Title | Tab | Text: the body. Checklist: the first entry; an empty checklist gets its first entry, as with "Add entry". The toolbar buttons are skipped. |
+| Title | Shift+Tab | The Close button, so the toolbar stays reachable; from there Shift+Tab goes on as usual. |
+| Text body | Shift+Tab | The title. |
+| Checklist entry | Tab / Shift+Tab | Indent / unindent (§3.6); Shift+Tab on a root entry goes to the title. |
+
+- Ctrl, Alt and Meta with Tab, and keys of a composition, are left alone.
+- The dialog's focus trap (Vuetify's `focusTrap`, a `keydown` listener on the document) ignores `defaultPrevented` and would move the focus again, so a handled Tab also stops propagating.
+- The Close button is found by its class (`note-editor__close`) inside the card: a template ref on a button inside `Tooltip`'s activator slot is never set.
 
 **Autosave**
 - Every input does a field-level read-modify-write in a Dexie transaction: `localVersion++` and `dirty = 1`. Sync is debounced by 1.5 s.
@@ -779,6 +810,8 @@ builder.Build().Run();
 | Ctrl/Alt/Shift+Enter | Insert a newline at the caret with `setRangeText("\n")`. |
 | Backspace at the start of an entry (nothing selected), no Ctrl/Alt/Shift | Merge the entry into the row shown before it (its parent, or the last shown entry of the previous sibling's subtree): append its text to that row's text, remove it, and put the caret where the two texts meet. An empty entry is simply removed. Do nothing when the entry has children, when it is the first row, or when the joined text would be longer than 2000 characters. |
 | ArrowUp / ArrowDown on the first / last line | Move focus to the previous / next row. |
+| Tab, no Ctrl/Alt/Meta (P11) | Indent: the entry becomes the last child of its previous sibling, which is expanded if collapsed. Nothing happens on a first sibling or past depth 8. |
+| Shift+Tab (P11) | Unindent: the entry moves right after its parent, and the siblings after it become its last children, so no row moves on screen (it is expanded when it gets children that way). On a root entry, the focus goes to the title. |
 
 Android keyboards send keyCode 229, so also handle `beforeinput` events of type `insertParagraph` and `insertLineBreak` (Enter) and `deleteContentBackward` (Backspace).
 
@@ -809,6 +842,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - Enter splits the entry (`splitItem`). The first part keeps the children, the checked state and the collapse flag; the new part is unchecked. At 2000 entries it shows a warning and changes nothing.
   - ArrowUp and ArrowDown count wrapped lines (`utils/caret.ts` measures a hidden copy of the textarea). The caret lands at the end of the previous entry or the start of the next.
   - Backspace at the start merges (`mergeItem`). The row it merges into keeps its checked state, collapse flag and children, also when it is a collapsed entry whose children are hidden.
+- **Tab and Shift+Tab** (P11): `indentItem` and `outdentItem` return undefined when there is nothing to do. The shown rows keep their order, so the textarea keeps the focus and the selection; the editor restores both if it lost them.
 - **Remove button:** `removeItem` deletes the whole subtree. One `ConfirmDialog` in `ChecklistEditor` serves every row, so the rows don't each carry a dialog; when the entry has descendants, it says how many go too. The focus is left alone.
 - **Drag:**
   - It starts after 4 px of movement, so a click on the handle does nothing.
@@ -856,6 +890,11 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - `Rejected` sets `syncError` and is not retried until the next local edit.
 - **Logout:** try one last sync, warn if changes are still unsynced, then delete the DB and the session store and tell the native side to clear the device token and widgets.
 
+**Details settled in P11**
+- Dexie `version(2)` (the stores are unchanged) fills the new fields into every record and into each of its field sets (`base`, `sent.payload`, `sent.unconfirmed`, `pendingServer`): `pinned: false` on notes, `hiddenFromHome: false` on groups, and group keys in the alphabetical order the menu used until then (the same collator, then the ordinal name, then the id). It also deletes the cursor: the server didn't raise the revisions of its rows when the migration added the columns, so only a full pull brings the server's own group keys.
+- `addNote` keys a new note before the first **unpinned** note, so it lands at the top of the normal notes, under the pinned ones. `addGroup` keys a new group after the last one. `renameGroup` became `editGroup(db, id, changes)` for the name, the key and `hiddenFromHome`.
+- `repairTies()` also repairs group keys. Notes are repaired per section (pinned and other notes apart), because the two sections are ordered separately and a key may repeat across them; re-keying such a pair would only push needless changes.
+
 ### 3.8 Merge rules (`sync/merge.ts` and friends; pure functions covered by vitest)
 **Shortcuts:** if local equals server, keep it; if local equals base, take server; if server equals base, take local.
 
@@ -864,7 +903,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 **Field rules**
 | Field | Rule |
 |---|---|
-| Title, checklist entry text, `groupId`, `sortKey`, `checked`, `collapsed` | The local value wins if it changed relative to base; otherwise take the server value. |
+| Title, checklist entry text, `groupId`, `sortKey`, `pinned`, `checked`, `collapsed`; a group's name, `sortKey` and `hiddenFromHome` | The local value wins if it changed relative to base; otherwise take the server value. |
 | Plain text | `node-diff3` `diff3Merge(localLines, baseLines, serverLines, { excludeFalseConflicts: true })` on arrays split by newline. Any conflict block → conflict copy. |
 | Type | If one side changed the type while the other changed the content → conflict copy. |
 
@@ -914,8 +953,8 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - Checklists flatten to `id → {parentId, pre-order index, text, checked, collapsed}`. An entry is "edited" when one of those three fields changed. An entry deleted on one side and edited on the other is kept, and so are its surviving children.
   - An entry counts as locally moved when its parent changed or its order among siblings that stayed changed (it is outside the longest increasing run of base positions).
   - Entries deeper than 8 levels move up to become siblings after their depth-8 ancestor. More than 2000 entries after merging is a conflict.
-  - Groups: edit beats delete; the name follows the field rule.
-  - The conflict copy keeps the local version. Its title is cut so the suffix fits in 500 characters; an empty title becomes the suffix without its leading space. Its key goes between the original and the next live note.
+  - Groups: edit beats delete; the name follows the field rule (since P11 also the key and `hiddenFromHome`).
+  - The conflict copy keeps the local version. Its title is cut so the suffix fits in 500 characters; an empty title becomes the suffix without its leading space. Its key goes between the original and the next live note. Since P11 the copy keeps the local `pinned`, and "the next live note" is the next one of the copy's own section (pinned or not).
 - **UI added in P5:**
   - `SyncStatus` (first in the app bar's append slot): syncing, offline with the pending count, error, rejected count, pending count, or synced. Clicking it syncs now.
   - Settings **Sync** card (`#sync`, `SettingsSync.vue`): waiting count, rejected count (only when there are some), last synced, "Sync now". P8 added the `storage.persist` status and its "Ask to keep" button (§3.10).
@@ -925,7 +964,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - **Not in P5:** the widget snapshot (step 6) comes with P10 and the native logout calls with P9.
 
 ### 3.9 API client (`services/api.ts`)
-- One axios instance with `baseURL: "/api"` and the `X-Notes-Client: <PROTOCOL_VERSION>` header.
+- One axios instance with `baseURL: "/api"` and the `X-Notes-Client: <PROTOCOL_VERSION>` header. `PROTOCOL_VERSION` is 2 since P11 (§2.7 "Details settled in P11"), so a cached 1.0 page gets 426 and updates.
 - Wrapped as hand-written `useApi()` groups: `authApi`, `accountApi`, `syncApi`, `adminApi`, `infoApi`.
 - **Error interceptor:**
   - `ErrorResponse.code` → a localized alert (`errors.<code>`).
@@ -1138,6 +1177,12 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 **Lifecycle:** `OnUpdate` only renders from the cache and makes sure the job is scheduled; it never touches the network.
 
+**Details settled in P11**
+- The widgets show notes in the order of the data: the server's `GET /api/Widget` and the app's snapshot both list pinned notes first, then by key, and groups by their manual order. Neither the renderer nor the configure activities sort, so the group list of `GroupWidgetConfigureActivity` follows the manual order.
+- The All widget leaves out the notes of groups with `hiddenFromHome`, like the home page. The Group widget and the Single widget (and its configure list) still show them.
+- A pinned note's card has a pin icon (`ic_widget_pin`, tinted with the muted text colour through `setColorFilter`) at the end of its title row. The row (`card_header`) is shown when the note has a title or is pinned, so an untitled pinned note gets the icon alone. Its content description is `widget_pinned`.
+- `WidgetNoteData.Pinned` and `WidgetGroupData.HiddenFromHome` aren't `required`: caches written before 1.1 still read, with both false.
+
 ### 4.5 Background refresh
 **Cache:** `FilesDir/widget-cache.json` holds `{source: App|Server, pending, revision, data}`. Writes go to a temp file followed by `File.Move(overwrite: true)`, under a process-wide `SemaphoreSlim`.
 
@@ -1327,6 +1372,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 | P8 | PWA and offline | VitePWA config, manifest and icons, `ReloadPrompt`, `storage.persist`, 426 handling, `publish:local` | Serve from :9851, go offline in Playwright (`setOffline`) and reload: the shell and data render and edits work; back online they push; a new build shows the reload prompt; Cache Storage holds no `/api` responses |
 | P9 | Android shell | Toolchain (§4.6, confirm first); `Notes.Droid` project, `MainActivity`, `SettingsActivity`, `AppSettings`, bridge, insets, back handling, error view, icons; SPA `native.ts` and the Settings "Android app" section | `-t:Run` on a device or emulator; login survives `adb shell am force-stop`; with the URL on :9851, an airplane-mode cold start works offline and syncs on reconnect; the keyboard doesn't cover the editor; Back closes the dialog and then exits; `chrome://inspect` works |
 | P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |
+| P11 | Pins, group order and hidden groups, editing and input (added after 1.0.1) | `Pinned`, group `SortKey` and `HiddenFromHome` with the `GroupOrderAndPins` migration and `GroupKeyBackfill` (§2.4), protocol 2 (§2.7); Dexie v2 (§3.7); pinned and normal sections, the pin button, a card click opening the editor from 600 px, ticking only by the entry text or box, the coarse-pointer card scrollbar, pull to sync (§3.4, §3.5); the editor's Tab and Shift+Tab focus rules, the title focused for new notes, checklist indent and unindent (§3.5, §3.6); group order and hiding in Settings (§3.3); the widget pin icon and the All widget leaving out hidden groups (§4.4); version 1.1.0 | `dotnet test`: the new fields round-trip and count as changes, the backfill is alphabetical per user, protocol 1 → 426; vitest: merge tables, the Dexie upgrade, per-section tie repair, `indentItem`/`outdentItem`; Playwright at 1280 and 390×844: pinning, drags staying in their section, card clicks, the focus table, indent and unindent, hidden and reordered groups in a second profile; emulator: the card scrollbar, pull to sync in the app, the widgets |
 
 ## 7. Progress tracking (required by the pre-plan)
 **CLAUDE.md** sections:

@@ -247,6 +247,72 @@ export function mergeItem(items: readonly ChecklistItemData[], id: string, intoI
   return without(mapItem(items, intoId, item => ({ ...item, text: item.text + text }))!, id)
 }
 
+interface Place {
+  // The entry's parent; null at the root
+  parentId: string | null
+  siblings: readonly ChecklistItemData[]
+  index: number
+}
+
+// Where the entry with the id is; undefined when it isn't in the tree
+function locate(items: readonly ChecklistItemData[], id: string, parentId: string | null = null): Place | undefined {
+  const index = items.findIndex(item => item.id === id)
+  if (index !== -1) {
+    return { parentId, siblings: items, index }
+  }
+
+  for (const item of items) {
+    const place = locate(item.children, id, item.id)
+    if (place) {
+      return place
+    }
+  }
+
+  return undefined
+}
+
+// The tree with the children of `parentId` (null: the root entries) replaced
+function withSiblings(items: readonly ChecklistItemData[], parentId: string | null, siblings: ChecklistItemData[]): ChecklistItemData[] {
+  return parentId === null ? siblings : mapItem(items, parentId, parent => ({ ...parent, children: siblings }))!
+}
+
+/**
+ * Indents an entry, as Tab does: it becomes the last child of its previous sibling, which is expanded so the entry stays in sight.
+ * @returns undefined, and nothing to do, when the entry is the first of its siblings, the tree would get too deep, or the id isn't in the tree.
+ */
+export function indentItem(items: readonly ChecklistItemData[], id: string): ChecklistItemData[] | undefined {
+  const place = locate(items, id)
+  if (!place || place.index === 0) {
+    return undefined
+  }
+
+  const { parentId, siblings, index } = place
+  const previous = siblings[index - 1]!
+  const parent = { ...previous, collapsed: false, children: [...previous.children, siblings[index]!] }
+  const result = withSiblings(items, parentId, siblings.toSpliced(index - 1, 2, parent))
+  return treeDepth(result) <= MAX_CHECKLIST_DEPTH ? result : undefined
+}
+
+/**
+ * Unindents an entry, as Shift+Tab does: it becomes the next sibling of its parent, and the siblings that came after it become its last children, so no row
+ * moves on screen. It is expanded when it gets children that way.
+ * @returns undefined, and nothing to do, when the entry is at the root or the id isn't in the tree.
+ */
+export function outdentItem(items: readonly ChecklistItemData[], id: string): ChecklistItemData[] | undefined {
+  const place = locate(items, id)
+  const parentPlace = place?.parentId ? locate(items, place.parentId) : undefined
+  if (!place || !parentPlace) {
+    return undefined
+  }
+
+  const { siblings, index } = place
+  const entry = siblings[index]!
+  const following = siblings.slice(index + 1)
+  const moved = following.length > 0 ? { ...entry, collapsed: false, children: [...entry.children, ...following] } : entry
+  const parent = { ...parentPlace.siblings[parentPlace.index]!, children: siblings.slice(0, index) }
+  return withSiblings(items, parentPlace.parentId, parentPlace.siblings.toSpliced(parentPlace.index, 1, parent, moved))
+}
+
 /**
  * Where a dragged entry goes: under `parentId` (null: the root), right after its child `afterId` (null: as the first child).
  */

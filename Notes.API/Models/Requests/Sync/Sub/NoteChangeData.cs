@@ -46,4 +46,9 @@ public class NoteChangeData
     ///     1 to 256 base62 characters (<c>[0-9A-Za-z]</c>), compared ordinally.
     /// </summary>
     public required string SortKey { get; set; }
+
+    /// <summary>
+    ///     Pinned notes are listed before the others.
+    /// </summary>
+    public required bool Pinned { get; set; }
 }

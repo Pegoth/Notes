@@ -108,8 +108,15 @@ export class SyncEngine {
     this.options = options
     this.groups = {
       table: options.db.groups,
-      fields: ({ deleted, name }) => ({ deleted, name }),
-      change: record => ({ id: record.id, baseRevision: record.serverRevision, deleted: record.deleted, name: record.name }),
+      fields: ({ deleted, name, sortKey, hiddenFromHome }) => ({ deleted, name, sortKey, hiddenFromHome }),
+      change: record => ({
+        id: record.id,
+        baseRevision: record.serverRevision,
+        deleted: record.deleted,
+        name: record.name,
+        sortKey: record.sortKey,
+        hiddenFromHome: record.hiddenFromHome
+      }),
       equal: groupsEqual,
       merge: (base, local, server) => ({ fields: mergeGroup(base, local, server), conflict: false }),
       fullPullOnRevive: true
@@ -123,11 +130,12 @@ export class SyncEngine {
         title: source.title,
         text: source.text ?? null,
         items: source.items ?? null,
-        sortKey: source.sortKey
+        sortKey: source.sortKey,
+        pinned: source.pinned
       }),
       change: record => record.deleted
         // The server checks only the id of a delete
-        ? { id: record.id, baseRevision: record.serverRevision, deleted: true, groupId: null, type: record.type, title: "", text: null, items: null, sortKey: record.sortKey }
+        ? { id: record.id, baseRevision: record.serverRevision, deleted: true, groupId: null, type: record.type, title: "", text: null, items: null, sortKey: record.sortKey, pinned: record.pinned }
         : {
             id: record.id,
             baseRevision: record.serverRevision,
@@ -137,7 +145,8 @@ export class SyncEngine {
             title: record.title,
             text: record.text,
             items: record.items,
-            sortKey: record.sortKey
+            sortKey: record.sortKey,
+            pinned: record.pinned
           },
       equal: notesEqual,
       merge: mergeNote,
@@ -564,6 +573,7 @@ export class SyncEngine {
           text: null,
           items: null,
           sortKey: note.sortKey,
+          pinned: note.pinned,
           revision: note.serverRevision ?? 0,
           createdAt: note.createdAt,
           updatedAt: note.updatedAt,
@@ -577,22 +587,29 @@ export class SyncEngine {
   }
 
   /**
-   * Gives every live note a distinct, valid sort key (keys.ts). The re-keyed notes are pushed like local edits.
+   * Gives every live note and group a distinct, valid sort key (keys.ts). Pinned and other notes are ordered apart, so a key may repeat across the two. The re-keyed records are pushed like local edits.
    */
   private async repairTies(): Promise<boolean> {
     const { db } = this.options
-    const notes = await db.notes.filter(note => !note.deleted).toArray()
-    const changes = repairTies(notes)
-    for (const note of notes) {
-      const sortKey = changes.get(note.id)
+    const notes = await this.repairTable(db.notes, note => note.pinned)
+    const groups = await this.repairTable(db.groups)
+    return notes || groups
+  }
+
+  // sectionOf: the records ordered together
+  private async repairTable<T extends { id: string, sortKey: string, deleted: boolean, localVersion: number, dirty: 0 | 1 }>(table: Table<T, string>, sectionOf: (record: T) => unknown = () => undefined) {
+    const records = await table.filter(record => !record.deleted).toArray()
+    const changes = new Map([...Map.groupBy(records, sectionOf).values()].flatMap(section => [...repairTies(section)]))
+    for (const record of records) {
+      const sortKey = changes.get(record.id)
       if (sortKey === undefined) {
         continue
       }
 
-      note.sortKey = sortKey
-      note.localVersion++
-      note.dirty = 1
-      await db.notes.put(note)
+      record.sortKey = sortKey
+      record.localVersion++
+      record.dirty = 1
+      await table.put(record)
     }
 
     return changes.size > 0
@@ -666,9 +683,10 @@ export class SyncEngine {
     }
   }
 
+  // The copy goes right after the original's key, among the notes of its own part (pinned or not)
   private async addConflictCopy(local: NoteFields, original: NoteRecord) {
     const { db } = this.options
-    const following = (await db.notes.filter(note => !note.deleted && note.id !== original.id).toArray())
+    const following = (await db.notes.filter(note => !note.deleted && note.id !== original.id && note.pinned === local.pinned).toArray())
       .filter(note => compareByKey(note, original) > 0)
       .toSorted(compareByKey)
       .map(note => note.sortKey)

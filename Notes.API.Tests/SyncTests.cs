@@ -1,13 +1,18 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Notes.API.Models.Responses.Sync.Enums;
 using Notes.API.Tests.Infrastructure;
 using Notes.API.Utils;
+using Notes.Persistence;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Tests;
 
 public class SyncTests
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     [Theory]
     [InlineData("""{"groups": [], "notes": [null]}""")]
     [InlineData("""{"groups": null, "notes": []}""")]
@@ -22,6 +27,32 @@ public class SyncTests
         var response = await client.PushJson(json);
 
         await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+    }
+
+    [Fact]
+    public async Task GroupKeyBackfill_KeysOldGroupsAlphabeticallyPerUser()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        var names = new[] { "beta", "Élelmiszer", "Alpha", "Utazás", "zebra", "Ügyek" };
+        var ids   = names.ToDictionary(n => n, _ => Guid.CreateVersion7());
+        await client.Push([.. names.Select(n => Changes.Group(ids[n], n, sortKey: "x"))]);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NotesDbContext>();
+            await db.Groups.ExecuteUpdateAsync(s => s.SetProperty(g => g.SortKey, ""), Ct);
+            Assert.Equal(names.Length, await GroupKeyBackfill.RunAsync(db, Ct));
+            Assert.Equal(0, await GroupKeyBackfill.RunAsync(db, Ct));
+        }
+
+        var groups = (await client.Pull(0)).Groups.OrderBy(g => g.SortKey, StringComparer.Ordinal).ToList();
+        Assert.Equal(["Alpha", "beta", "Élelmiszer", "Ügyek", "Utazás", "zebra"], groups.Select(g => g.Name));
+        Assert.Equal(["a0", "a1", "a2", "a3", "a4", "a5"], groups.Select(g => g.SortKey));
+
+        // Past the one-digit keys
+        Assert.Equal(["az", "b00", "b01", "bzz", "c000"], new[] { 61, 62, 63, 62 + 3843, 62 + 3844 }.Select(GroupKeyBackfill.GetKey));
     }
 
     [Fact]
@@ -289,7 +320,10 @@ public class SyncTests
                                            Changes.Group(Guid.CreateVersion7(), " "),
                                            Changes.Group(Guid.CreateVersion7(), new('x', 101)),
                                            Changes.Group(Guid.CreateVersion7(), "Line\nbreak"),
-                                           Changes.Group(Guid.Empty, "Empty id")
+                                           Changes.Group(Guid.Empty, "Empty id"),
+                                           Changes.Group(Guid.CreateVersion7(), "Bad key", sortKey: "a-b"),
+                                           Changes.Group(Guid.CreateVersion7(), "No key", sortKey: ""),
+                                           Changes.Group(Guid.CreateVersion7(), "Long key", sortKey: new('z', 257))
                                        ],
                                        [
                                            // Empty title and text are fine
@@ -311,7 +345,7 @@ public class SyncTests
                                        ]);
 
         // A null entry or children list inside a checklist rejects only that change, unlike a null change
-        Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 4)], result.Groups.Select(r => r.Status));
+        Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 7)], result.Groups.Select(r => r.Status));
         Assert.Equal([SyncResultStatus.Applied, .. Enumerable.Repeat(SyncResultStatus.Rejected, 14)], result.Notes.Select(r => r.Status));
         Assert.All(result.Groups.Skip(1), r => Assert.Equal(ErrorCodes.Invalid, r.Error));
         Assert.All(result.Notes.Skip(1), r => Assert.Equal(ErrorCodes.Invalid, r.Error));
@@ -363,6 +397,44 @@ public class SyncTests
                        Assert.Equal(SyncResultStatus.Applied, n.Status);
                        Assert.Null(n.Note?.GroupId);
                    });
+    }
+
+    [Fact]
+    public async Task Push_PinAndGroupPlacement_RoundTripAndCountAsChanges()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        var groupId = Guid.CreateVersion7();
+        var noteId  = Guid.CreateVersion7();
+
+        var created = await client.Push([Changes.Group(groupId, "Work", sortKey: "b", hiddenFromHome: true)], [Changes.Note(noteId, pinned: true)]);
+
+        Assert.Equal("b", created.Groups[0].Group?.SortKey);
+        Assert.True(created.Groups[0].Group?.HiddenFromHome);
+        Assert.True(created.Notes[0].Note?.Pinned);
+        var pulled = await client.Pull(0);
+        Assert.Equal(("b", true), (pulled.Groups[0].SortKey, pulled.Groups[0].HiddenFromHome));
+        Assert.True(pulled.Notes[0].Pinned);
+
+        // Each field alone is a change
+        var moved   = await client.Push([Changes.Group(groupId, "Work", 1, sortKey: "c", hiddenFromHome: true)]);
+        var shown   = await client.Push([Changes.Group(groupId, "Work", 2, sortKey: "c")]);
+        var unpined = await client.Push(notes: [Changes.Note(noteId, 1)]);
+        Assert.Equal((2L, "c"), (moved.Groups[0].Group?.Revision, moved.Groups[0].Group?.SortKey));
+        Assert.Equal((3L, false), (shown.Groups[0].Group?.Revision, shown.Groups[0].Group?.HiddenFromHome));
+        Assert.Equal((4L, false), (unpined.Notes[0].Note?.Revision, unpined.Notes[0].Note?.Pinned));
+
+        // The same state again changes nothing
+        var same = await client.Push([Changes.Group(groupId, "Work", 3, sortKey: "c")], [Changes.Note(noteId, 4)]);
+        Assert.Equal(3, same.Groups[0].Group?.Revision);
+        Assert.Equal(4, same.Notes[0].Note?.Revision);
+        Assert.Equal(4, (await client.Pull(0)).Cursor);
+
+        // A delete needs no valid key, and the tombstone keeps the placement
+        var deleted = await client.Push([Changes.Group(groupId, "", 3, true, "")]);
+        Assert.Equal(SyncResultStatus.Applied, deleted.Groups[0].Status);
+        Assert.Equal("c", deleted.Groups[0].Group?.SortKey);
     }
 
     [Fact]

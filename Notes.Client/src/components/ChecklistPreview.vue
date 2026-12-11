@@ -112,9 +112,10 @@
     height: 1px;
   }
 
+  /* As wide as its text: the rest of the row belongs to the card, which opens the editor on wider screens */
   .checklist-preview__text {
     cursor: pointer;
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
     padding-block: calc((var(--checklist-control-size) - 1.5em) / 2);
