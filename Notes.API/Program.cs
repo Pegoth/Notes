@@ -61,8 +61,12 @@ if (string.IsNullOrEmpty(dbFolder))
 if (!Directory.Exists(dbFolder))
     Directory.CreateDirectory(dbFolder);
 
+// Encryption at rest: set only in the container's environment, never in a settings file, and never logged
+var dbKey              = builder.Configuration.GetValue<string?>("DATABASE_KEY");
+var dbConnectionString = DatabaseEncryption.GetConnectionString(dbLocation, dbKey);
+
 builder.Services
-       .AddDbContextFactory<NotesDbContext>(opt => opt.UseSqlite($"Data Source={dbLocation}", o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
+       .AddDbContextFactory<NotesDbContext>(opt => opt.UseSqlite(dbConnectionString, o => o.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery)));
 
 // Setup distributed tracing
 builder.Services
@@ -319,16 +323,17 @@ app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<MaintenanceConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<ForwardedHeadersConfig>>().Value.Validate();
 
-// Apply DB migrations
+// Check the database file against DATABASE_KEY, then apply DB migrations
 var dbFactory = app.Services.GetRequiredService<IDbContextFactory<NotesDbContext>>();
 try
 {
+    DatabaseEncryption.Prepare(dbLocation, dbKey, app.Logger);
     await using var db = await dbFactory.CreateDbContextAsync();
     await db.Database.MigrateAsync();
 }
 catch (Exception ex)
 {
-    app.Logger.LogCritical(ex, "Failed to apply database migrations.");
+    app.Logger.LogCritical(ex, "Failed to open or migrate the database.");
     throw;
 }
 

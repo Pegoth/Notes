@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using Notes.API.Models.Responses.Sync.Sub;
 using Notes.Persistence.Models;
+using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Utils;
 
@@ -10,7 +11,6 @@ namespace Notes.API.Utils;
 public static class SyncMaps
 {
     private static readonly Func<GroupDbo, GroupData> GroupMap = GetGroupMap().Compile();
-    private static readonly Func<NoteDbo, NoteData>   NoteMap  = GetNoteMap().Compile();
 
     public static Expression<Func<GroupDbo, GroupData>> GetGroupMap()
         => g => new()
@@ -23,59 +23,78 @@ public static class SyncMaps
             Deleted   = g.DeletedAt != null
         };
 
-    public static Expression<Func<NoteDbo, NoteData>> GetNoteMap()
-        => n => new()
-        {
-            Id        = n.Id,
-            GroupId   = n.GroupId,
-            Type      = n.Type,
-            Title     = n.Title,
-            Text      = n.Text,
-            Items     = ToItemData(n.Items),
-            SortKey   = n.SortKey,
-            Revision  = n.Revision,
-            CreatedAt = n.CreatedAt,
-            UpdatedAt = n.UpdatedAt,
-            Deleted   = n.DeletedAt != null
-        };
-
     public static GroupData ToData(GroupDbo group)
         => GroupMap(group);
 
+    /// <summary>
+    ///     Maps a note whose <see cref="NoteDbo.Entries" /> are loaded.
+    /// </summary>
     public static NoteData ToData(NoteDbo note)
-        => NoteMap(note);
-
-    public static List<ChecklistItemData>? ToItemData(List<ChecklistItem>? items)
-        => items is null
-               ? null
-               : ToItemTree(items);
+        => new()
+        {
+            Id        = note.Id,
+            GroupId   = note.GroupId,
+            Type      = note.Type,
+            Title     = note.Title,
+            Text      = note.Text,
+            Items     = ToItemData(note),
+            SortKey   = note.SortKey,
+            Revision  = note.Revision,
+            CreatedAt = note.CreatedAt,
+            UpdatedAt = note.UpdatedAt,
+            Deleted   = note.DeletedAt != null
+        };
 
     /// <summary>
-    ///     Copies a validated checklist tree into the database model.
+    ///     The checklist tree of a note whose <see cref="NoteDbo.Entries" /> are loaded. Null for text notes and tombstones.
     /// </summary>
-    public static List<ChecklistItem> ToItems(List<ChecklistItemData> items)
+    public static List<ChecklistItemData>? ToItemData(NoteDbo note)
+        => note.Type is NoteType.Checklist && note.DeletedAt is null
+               ? ToItemTree(note.Entries.ToLookup(e => e.ParentId), null)
+               : null;
+
+    /// <summary>
+    ///     Flattens a validated checklist tree into the entry rows of a note, parents before their children.
+    /// </summary>
+    public static List<NoteEntryDbo> ToEntries(Guid noteId, IReadOnlyList<ChecklistItemData> items)
+    {
+        var entries = new List<NoteEntryDbo>();
+        AddEntries(entries, noteId, null, items);
+        return entries;
+    }
+
+    private static List<ChecklistItemData> ToItemTree(ILookup<Guid?, NoteEntryDbo> children, Guid? parentId)
         =>
         [
-            .. items.Select(i => new ChecklistItem
-            {
-                Id        = i.Id,
-                Text      = i.Text,
-                Checked   = i.Checked,
-                Collapsed = i.Collapsed,
-                Children  = ToItems(i.Children)
-            })
+            .. children[parentId]
+              .OrderBy(e => e.Position)
+              .Select(e => new ChecklistItemData
+               {
+                   Id        = e.Id,
+                   Text      = e.Text,
+                   Checked   = e.Checked,
+                   Collapsed = e.Collapsed,
+                   Children  = ToItemTree(children, e.Id)
+               })
         ];
 
-    private static List<ChecklistItemData> ToItemTree(List<ChecklistItem> items)
-        =>
-        [
-            .. items.Select(i => new ChecklistItemData
+    private static void AddEntries(List<NoteEntryDbo> entries, Guid noteId, Guid? parentId, IReadOnlyList<ChecklistItemData> items)
+    {
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            entries.Add(new()
             {
-                Id        = i.Id,
-                Text      = i.Text,
-                Checked   = i.Checked,
-                Collapsed = i.Collapsed,
-                Children  = ToItemTree(i.Children)
-            })
-        ];
+                NoteId    = noteId,
+                Id        = item.Id,
+                ParentId  = parentId,
+                Position  = i,
+                Text      = item.Text,
+                Checked   = item.Checked,
+                Collapsed = item.Collapsed
+            });
+
+            AddEntries(entries, noteId, item.Id, item.Children);
+        }
+    }
 }

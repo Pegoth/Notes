@@ -15,7 +15,9 @@ namespace Notes.API.Tests.Infrastructure;
 ///     The API in the Development environment, on its own temporary SQLite file, with a <see cref="TestClock" />.
 ///     The admin is seeded from appsettings.Development.json.
 /// </summary>
-public sealed class NotesApiFactory : WebApplicationFactory<Program>
+/// <param name="databaseKey">The DATABASE_KEY, or null for a plain database.</param>
+/// <param name="directory">A folder for the database that outlives the factory (the caller deletes it), to restart the API on the same file.</param>
+public sealed class NotesApiFactory(string? databaseKey = null, string? directory = null) : WebApplicationFactory<Program>
 {
     public const string AdminUserName = "admin";
     public const string AdminPassword = "admin";
@@ -25,13 +27,16 @@ public sealed class NotesApiFactory : WebApplicationFactory<Program>
 
     public string DatabasePath => Path.Combine(_directory, "notes.db");
 
-    private readonly string _directory = Path.Combine(Path.GetTempPath(), "Notes.API.Tests", Guid.NewGuid().ToString("N"));
+    private readonly string _directory = directory ?? NewDirectory();
 
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
 
         SqliteConnection.ClearAllPools();
+        if (directory is not null)
+            return;
+
         try
         {
             Directory.Delete(_directory, true);
@@ -42,10 +47,19 @@ public sealed class NotesApiFactory : WebApplicationFactory<Program>
         }
     }
 
+    /// <summary>
+    ///     A new folder path under the temporary folder. It isn't created.
+    /// </summary>
+    public static string NewDirectory()
+        => Path.Combine(Path.GetTempPath(), "Notes.API.Tests", Guid.NewGuid().ToString("N"));
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(Environments.Development);
         builder.UseSetting("Database", DatabasePath);
+        if (databaseKey is not null)
+            builder.UseSetting("DATABASE_KEY", databaseKey);
+
         builder.UseSetting("LogSettings:LogLevel", "Warning");
         builder.UseSetting("OTEL_SDK_DISABLED", "true");
         builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));

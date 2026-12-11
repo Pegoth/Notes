@@ -8,7 +8,6 @@ using Notes.API.Models.Responses.Sync.Enums;
 using Notes.API.Models.Responses.Sync.Sub;
 using Notes.API.Utils;
 using Notes.Persistence;
-using Notes.Persistence.Converters;
 using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
 
@@ -21,8 +20,6 @@ public class SyncService
     ILogger<SyncService> logger
 ) : ISyncService
 {
-    private static readonly ChecklistItemsComparer ItemsComparer = new();
-
     public async Task<SyncPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("sync.pull");
@@ -58,12 +55,15 @@ public class SyncService
             notes  = notes.Where(n => n.Revision > since);
         }
 
+        // Split queries load the entries in a second query of the same snapshot
+        var noteRows = await notes.Include(n => n.Entries).OrderBy(n => n.Revision).ToListAsync(cancellationToken);
+
         var response = new SyncPullResponse
         {
             Cursor = user.SyncRevision,
             Full   = full,
             Groups = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
-            Notes  = await notes.OrderBy(n => n.Revision).Select(SyncMaps.GetNoteMap()).ToArrayAsync(cancellationToken)
+            Notes  = noteRows.Select(SyncMaps.ToData).ToArray()
         };
 
         activity?.SetTag("user.id", userId);
@@ -307,8 +307,11 @@ public class SyncService
     private async Task<NoteSyncResultData[]> PushNotes(PushState push, NoteChangeData[] changes, CancellationToken cancellationToken)
     {
         var ids = changes.Select(c => c.Id).Distinct().ToList();
+
+        // The results are built before saving, so the entries must be loaded and kept current
         var existing = await db.Notes
                                .AsTracking()
+                               .Include(n => n.Entries)
                                .Where(n => ids.Contains(n.Id))
                                .ToDictionaryAsync(n => n.Id, cancellationToken);
 
@@ -369,8 +372,8 @@ public class SyncService
                 note.GroupId   = null;
                 note.Title     = "";
                 note.Text      = null;
-                note.Items     = null;
                 note.DeletedAt = push.Now;
+                note.Entries.Clear();
                 note.UpdatedAt = push.Now;
                 note.Revision  = push.GetRevision();
             }
@@ -390,11 +393,37 @@ public class SyncService
         note.Type      = change.Type;
         note.Title     = change.Title;
         note.Text      = change.Text;
-        note.Items     = GetItems(change);
         note.SortKey   = change.SortKey;
         note.DeletedAt = null;
         note.UpdatedAt = push.Now;
         note.Revision  = push.GetRevision();
+        SetEntries(note, change);
+    }
+
+    /// <summary>
+    ///     Brings the note's entry rows in line with the change: updates the rows that stay, adds the new ones, then removes the rest. Removed rows are orphans of a
+    ///     required relationship, so EF deletes them.
+    /// </summary>
+    private static void SetEntries(NoteDbo note, NoteChangeData change)
+    {
+        var stored = note.Entries.ToDictionary(e => e.Id);
+        foreach (var row in GetEntries(note.Id, change))
+        {
+            if (!stored.Remove(row.Id, out var entry))
+            {
+                note.Entries.Add(row);
+                continue;
+            }
+
+            entry.ParentId  = row.ParentId;
+            entry.Position  = row.Position;
+            entry.Text      = row.Text;
+            entry.Checked   = row.Checked;
+            entry.Collapsed = row.Collapsed;
+        }
+
+        foreach (var entry in stored.Values)
+            note.Entries.Remove(entry);
     }
 
     private static bool HasChanged(NoteDbo note, NoteChangeData change, HashSet<Guid> liveGroupIds)
@@ -403,7 +432,25 @@ public class SyncService
         || note.Title != change.Title
         || note.Text != change.Text
         || note.SortKey != change.SortKey
-        || !ItemsComparer.Equals(note.Items, GetItems(change));
+        || HaveEntriesChanged(note, change);
+
+    /// <summary>
+    ///     Compares every field of the rows, so the parent and position also cover the order and the nesting.
+    /// </summary>
+    private static bool HaveEntriesChanged(NoteDbo note, NoteChangeData change)
+    {
+        var rows = GetEntries(note.Id, change);
+        if (rows.Count != note.Entries.Count)
+            return true;
+
+        var stored = note.Entries.ToDictionary(e => e.Id);
+        return rows.Any(r => !stored.TryGetValue(r.Id, out var e)
+                          || e.ParentId != r.ParentId
+                          || e.Position != r.Position
+                          || e.Text != r.Text
+                          || e.Checked != r.Checked
+                          || e.Collapsed != r.Collapsed);
+    }
 
     /// <summary>
     ///     The change's group, or null when it is missing, deleted or someone else's.
@@ -413,10 +460,10 @@ public class SyncService
                ? groupId
                : null;
 
-    private static List<ChecklistItem>? GetItems(NoteChangeData change)
+    private static List<NoteEntryDbo> GetEntries(Guid noteId, NoteChangeData change)
         => change.Items is null
-               ? null
-               : SyncMaps.ToItems(change.Items);
+               ? []
+               : SyncMaps.ToEntries(noteId, change.Items);
 
     private static string? ValidateNote(NoteChangeData change)
     {

@@ -1,6 +1,5 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
-using Notes.Persistence.Converters;
 using Notes.Persistence.Models;
 
 namespace Notes.Persistence.Configurations;
@@ -16,9 +15,6 @@ public class NoteConfiguration : IEntityTypeConfiguration<NoteDbo>
         });
 
         builder.Property(n => n.Title).HasDefaultValue("");
-
-        builder.Property(n => n.Items)
-               .HasConversion<ChecklistItemsConverter, ChecklistItemsComparer>();
 
         builder.HasOne(n => n.User)
                .WithMany(u => u.Notes)

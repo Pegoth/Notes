@@ -240,7 +240,10 @@ Use these versions, or the latest patch release at implementation time.
 - `PasswordHasher<T>` comes from the shared framework.
 - Add `public partial class Program;` so tests can use `WebApplicationFactory`.
 
-**`Notes.Persistence`:** `Microsoft.EntityFrameworkCore.Sqlite` 11.0.1, plus `.Design` and `.Tools` 11.0.1 with `PrivateAssets` = all.
+**`Notes.Persistence`:** `Microsoft.EntityFrameworkCore.Sqlite.Core` 11.0.1 and `SQLite3MC.PCLRaw.bundle` 2.8.0 (P7.2), plus `Microsoft.EntityFrameworkCore.Design` and `.Tools` 11.0.1 with `PrivateAssets` = all.
+- SQLite3MC (SQLite3 Multiple Ciphers, MIT) is the SQLite build that can encrypt the file (§2.3 `DATABASE_KEY`). It reads and writes plain files the same way, so Development, the tests and `dev.db` use it too.
+- `Microsoft.EntityFrameworkCore.Sqlite` would bring in `SQLitePCLRaw.bundle_e_sqlite3`, plain SQLite without encryption; SQLitePCLRaw 3.0 dropped its free encryption bundles. Two bundles must never be mixed: `dotnet list package --include-transitive` shows only `SQLite3MC.PCLRaw.bundle` and `SQLitePCLRaw.core`.
+- The bundle ships native libraries for linux-x64 (the `aspnet` image) and win-x64, and provides `SQLitePCLRaw.batteries_v2`, so Microsoft.Data.Sqlite initializes it without an explicit `Batteries_V2.Init()`.
 
 **`Notes.Aspire`** (Microsoft.NET.Sdk, Exe, with a `UserSecretsId`)
 - Packages: `Aspire.Hosting.AppHost`, `Aspire.Hosting.Dotnet` and `Aspire.Hosting.JavaScript` 17.0.1.
@@ -256,7 +259,7 @@ Use these versions, or the latest patch release at implementation time.
 2. `Configure<AuthConfig>("Auth")`, `Configure<MaintenanceConfig>("Maintenance")` and `Configure<ForwardedHeadersConfig>("ForwardedHeaders")`.
 3. **Database:**
    - `Database` is required and must end in `.db`; create its folder if it doesn't exist.
-   - Register with `AddDbContextFactory<NotesDbContext>(o => o.UseSqlite($"Data Source={path}", s => s.UseQuerySplittingBehavior(SplitQuery)))`.
+   - Register with `AddDbContextFactory<NotesDbContext>(o => o.UseSqlite(connectionString, s => s.UseQuerySplittingBehavior(SplitQuery)))`. `DatabaseEncryption.GetConnectionString` builds the connection string: the plain path without `DATABASE_KEY`, otherwise `file:<path>?cipher=sqlcipher&legacy=4` plus `Password=<key>` (§2.3).
 4. **OpenTelemetry:**
    - Resource name: `builder.Environment.ApplicationName`.
    - Metrics: AspNetCore, Http, Runtime.
@@ -294,17 +297,19 @@ Use these versions, or the latest patch release at implementation time.
 13. **Middleware (part 2):** `ClientHeaderMiddleware` (§2.5), then `UseAuthentication()`, `UseRateLimiter()`, `UseAuthorization()` and `MapControllers()`.
 14. **Startup tasks:**
     - Validate all configs.
-    - Apply migrations with `MigrateAsync`; on failure, log critical and rethrow.
+    - `DatabaseEncryption.Prepare` checks an existing file against `DATABASE_KEY` and encrypts a plain file once a key is set (§2.3).
+    - Apply migrations with `MigrateAsync`; on failure (of this or the previous step), log critical and rethrow.
     - Seed an admin from `DEFAULT_USER`/`DEFAULT_PASS`, only when the `Users` table is empty.
     - `Run()`.
 
 ### 2.3 Configuration
-No secrets are required.
+The only secret is the optional `DATABASE_KEY`.
 
 | Key | Default and notes |
 |---|---|
 | `Database` | Required, `*.db`. Dev: `../dev.db`. Docker: `/data/notes.db`. |
 | `DEFAULT_USER` / `DEFAULT_PASS` | Seeds an admin when there are no users. Dev: `admin` / `admin`. |
+| `DATABASE_KEY` | Optional (P7.2): encrypts the database file. Empty means a plain file (Development, the tests, `dev.db`). Set only in the container's environment (the Unraid template, §5); never in `appsettings*.json`, the Dockerfile or the repo, and never logged. |
 | `Auth:CookieName` | `__Host-notes_session`. Dev: `notes_session`, because Chromium rejects `__Host-` on localhost. |
 | `Auth:WebSessionDays` / `AppSessionDays` / `DeviceSessionDays` | 30 / 180 / 365, all sliding. |
 | `Auth:ReauthenticationMinutes` | 10 (the admin "fresh" window). Dev: 1, so the re-prompt can be tested. |
@@ -314,6 +319,20 @@ No secrets are required.
 | `Maintenance:IntervalInMinutes` / `KeepDeletedForDays` / `Disable` | 60 / 90 / false. Dev: `Disable: true`. |
 | `OpenTelemetry:Endpoint` / `Protocol` | Optional. |
 | `LogSettings` | `{ "LogLevel": "Information", "Sinks": "Console" }`. Dev: `Trace`. |
+
+**Encryption at rest (`DATABASE_KEY`, P7.2; `Utils/DatabaseEncryption.cs`)**
+- **Scheme:** the SQLCipher 4 scheme (`cipher=sqlcipher&legacy=4` in a `file:` URI), instead of SQLite3MC's default ChaCha20. DB Browser for SQLite (its SQLCipher edition, SQLCipher 4 defaults) and the `sqlcipher` command line can then open the file with the key. The WAL file is encrypted too.
+- **Startup check** (`Prepare`, before `MigrateAsync`), for an existing, non-empty file:
+  - Without a key, the file must open plain.
+  - With a key, a file that opens with it is done. A file that opens only without it is plain, so it is converted:
+    1. `PRAGMA journal_mode = DELETE`: a rekey needs a rollback journal, and leaving WAL moves its content into the file.
+    2. Copy the file to `<file>.plain-backup`.
+    3. `PRAGMA rekey = <key>`. Pragmas take no parameters, so the key is quoted with `SELECT quote($key)`.
+    4. Reopen with the key, `PRAGMA journal_mode = WAL`; `PRAGMA quick_check` must return `ok` and `sqlite_master` must be readable. Only then is the backup deleted; on failure it is kept and startup stops.
+  - A file that opens neither way stops startup with "wrong or missing DATABASE_KEY". Wrong keys show up as `SQLITE_NOTADB` when `sqlite_master` is read; the key pragma itself always succeeds.
+  - These checks use unpooled connections, so no idle connection blocks the journal-mode switch.
+- **What it protects:** a stolen `notes.db` or backup. It doesn't protect against anyone who controls the running server or can read the container's environment (`docker inspect`). The key must be backed up apart from the data: without it the database is lost.
+- **Tests** (`EncryptionTests`): a new keyed database isn't `SQLite format 3` and opens only with the key and the SQLCipher settings; a plain database is converted on a keyed restart, keeps its notes and loses the backup; a wrong or missing key stops startup and leaves the file as it was.
 
 API `launchSettings.json`:
 - `https` profile: `https://localhost:9852;http://localhost:9851`.
@@ -331,13 +350,18 @@ API `launchSettings.json`:
 | Users | Id (uint identity), UserName ≤64, NormalizedUserName (`Trim().ToUpperInvariant()`), PasswordHash, IsAdmin, SyncRevision (long, 0), PurgedRevision (long, 0), CreatedAt, PasswordChangedAt? | UNIQUE NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (`Web`\|`App`\|`Device`), TokenHash BLOB(32), DeviceName? ≤100, UserAgent? ≤512, IpAddress? ≤64, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | UNIQUE TokenHash; IX UserId, ParentSessionId, ExpiresAt; FK UserId and ParentSessionId, both CASCADE |
 | Groups | Id (Guid), UserId, Name 1–100, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision); FK UserId CASCADE |
-| Notes | Id (Guid), UserId, GroupId?, Type (`Text`\|`Checklist`), Title ≤500 (default ''), Text? ≤100k (null for checklists), Items? (JSON tree; null for text notes), SortKey ≤256 base62, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision), IX GroupId; FK UserId CASCADE; FK GroupId SET NULL |
+| Notes | Id (Guid), UserId, GroupId?, Type (`Text`\|`Checklist`), Title ≤500 (default ''), Text? ≤100k (null for checklists), SortKey ≤256 base62, Revision, CreatedAt, UpdatedAt, DeletedAt? | IX (UserId, Revision), IX GroupId; FK UserId CASCADE; FK GroupId SET NULL |
+| NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (0-based among siblings), Text ≤2000, Checked, Collapsed | PK (NoteId, Id); FK NoteId CASCADE; FK (NoteId, ParentId) → (NoteId, Id) NO ACTION, with its index |
 | StateStorage | Key (PK), Value? | |
 
 **Notes and limits**
-- `Items` is stored as `List<ChecklistItem>`, where `ChecklistItem` is `{ Guid Id, string Text, bool Checked, bool Collapsed, List<ChecklistItem> Children }`. `Collapsed` is only meaningful on entries with children. It uses a System.Text.Json value converter and a JSON-based `ValueComparer`.
+- **Checklist entries** (P7.2; until then a JSON `Items` column on Notes):
+  - One row per entry. An entry id is unique only within its note, because a conflict copy keeps the entry ids. `Collapsed` is only meaningful on entries with children.
+  - The sync and widget DTOs still carry trees (`ChecklistItemData`), so the client didn't change. `SyncMaps.ToItemData(note)` builds the tree from the loaded `NoteDbo.Entries` (by `ParentId`, ordered by `Position`); it is null for text notes and tombstones. `SyncMaps.ToEntries` flattens a validated tree, parents first.
+  - The parent FK is `ClientNoAction`: deleting a note cascades through `NoteId`, and a push removes every entry that left the tree itself. With an EF-side cascade, the change tracker could delete an entry that was moved out of a removed parent before it saw the move. EF orders the inserts, updates and deletes across the self-reference (new parents first, moved children before their old parent's delete).
+  - The `NoteEntries` migration copies the old JSON into rows with SQLite's `json_tree` (the JSON had camelCase names and lowercase Guids; EF stores Guids in uppercase), then drops `Items` with `ALTER TABLE ... DROP COLUMN`. EF's own `DropColumn` rebuilds the table with foreign keys turned off outside the transaction; the in-place drop keeps the migration in one transaction. Its `Down` doesn't restore the checklists.
 - Checklist limits: at most 2000 items, depth at most 8, item text at most 2000 characters, ids unique within the note.
-- **Tombstones:** deleting a note or group sets `DeletedAt` and clears its content (Title becomes '', Text and Items become NULL).
+- **Tombstones:** deleting a note or group sets `DeletedAt` and clears its content (Title becomes '', Text becomes NULL, and a note's entries are deleted).
 - Enums are stored as INTEGER.
 
 ### 2.5 Sessions, auth, CSRF
@@ -635,16 +659,16 @@ builder.Build().Run();
   - Inside the app, it sends `kind: App` and the device name from the bridge.
   - On success: open the per-user DB, run the first sync, then redirect.
 - **`index.vue`:**
-  - Toolbar at the top: **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile.
+  - Toolbar at the top right (P7.1): a compact **View** select (Card or Continuous, §3.4), then **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile.
   - Then `NotesGrid` showing all live notes.
 - **`groups/[id].vue`:** the same view, filtered to one group.
   - The title is the group name.
   - New notes default to this group.
   - An unknown or deleted group redirects to `/`.
-- **`settings.vue`** sections:
+- **`settings.vue`** sections, in this order (Groups first since P7.1):
+  - **Groups** (`#groups`): add, rename, delete (confirm dialog; notes are kept).
   - **Account:** change username and password.
   - **Sessions:** kind icon, device, last seen, a "current" badge, revoke, and "Log out everywhere".
-  - **Groups** (`#groups`): add, rename, delete (confirm dialog; notes are kept).
   - **Sync and storage:** unsynced count, last sync, `storage.persist` status, "Sync now".
   - **Android app** (only when the bridge is present): widget refresh interval (off, 15 min, 30 min, 1 h, 2 h, 6 h) and a server-URL button that opens the native settings.
   - **About:** server version and protocol, and the client version, protocol and build time (the version comes from `package.json`; both are injected through Vite `define` as `VITE_APP_VERSION` and `VITE_BUILD_TIME`).
@@ -655,21 +679,31 @@ builder.Build().Run();
 ### 3.4 Notes grid and ordering
 **Layout**
 - Row-major CSS grid, so reading order matches the manual order: `repeat(auto-fill, minmax(260px, 1fr))` with a 16 px gap.
-- Cards are capped at about 360 px tall with a fade.
+- **View modes** (P7.1), chosen with the toolbar's View select and kept per device in the persisted app store (`appStore.notesView`, like the theme and the language):
+  - **Card** (the default): cards are capped at about 360 px tall, and their content scrolls inside them (thin scrollbar). Nothing is cut off.
+  - **Continuous:** one full-width column (`minmax(0, 1fr)`); every card is shown whole (`NoteCard` `full`: no height cap, no title clamp).
+- Dragging works the same in both modes.
 
 **Card content**
-- The title.
+- A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. The row is there even without a title.
 - The content:
-  - text notes: `pre-wrap` and clamped;
-  - checklists: the first ~12 *visible* entries, indented by depth, with checked entries muted and struck through, plus "+N more". Children of collapsed entries are hidden.
+  - text notes: `pre-wrap`;
+  - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden.
 - A group chip (home page only).
 - A drag handle (`mdi-drag`).
-- Clicking the card outside its controls pushes `?note=<id>`.
+- The card itself has no click handler (since P7.1), so its text can be selected.
 
 **Interactive checklist preview** (`ChecklistPreview`, shared with nothing else; text is never editable here)
 - Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
+- Clicking an entry's text (which fills the rest of its row) toggles it the same way, unless text is selected (`getSelection()`), so selecting to copy doesn't tick it. This is only on the cards; the editor's rows are unchanged.
 - Entries with children have a chevron (`mdi-chevron-right`/`mdi-chevron-down`) that toggles the synced `collapsed` flag.
-- Both controls use `@click.stop`, so they don't open the dialog, and have a touch target of at least 40 px.
+- Both controls have a touch target of at least 40 px.
+- **Rendering cost:** rows have `content-visibility: auto`, and the preview renders 100 rows at a time: an IntersectionObserver sentinel after the last row (200 px root margin) adds the next 100. This works the same inside a card's scroll area and in the page. A 2000-entry card added about 380 ms to the notes page on `publish:local` without it, and about 40 ms with it.
+
+**Cancelling a drag** (P7.1)
+- Esc during a note drag puts the note back; so does releasing it outside the grid.
+- Sortable (bundled by vue-draggable-plus) ends a native drag the same way for `drop` and `dragend`, and puts that event in its events' `originalEvent`. A `dragend` there means the browser cancelled the drag, so `NotesGrid` restores its list from the props and writes no key.
+- Touch drags (Sortable's fallback mode) have no Esc.
 
 **Reordering and keys**
 - Reordering uses `vue-draggable-plus` with a handle, `animation: 150` and `delayOnTouchOnly`. On drop, the new key is `keyBetween(prev, next)` of the neighbours in the **displayed** list, so reordering inside a group view also moves the note in the global order. The record is updated locally and synced.
@@ -689,10 +723,10 @@ builder.Build().Run();
 - On a cold start with `?note=`, first `replace("/")` and then push the query, so Back closes the dialog first.
 
 **Layout**
-- Toolbar:
+- Toolbar, in this order (since P7.1):
   - a plain title field;
-  - a type menu (Text or Checklist);
-  - a group select (no group, the existing groups, and "New group…" inline);
+  - a group select (no group, the existing groups, and "New group…" inline); on phones it sits in the toolbar's extension row;
+  - a type menu (Text or Checklist), with a wider gap (`me-sm-4`) before the next button on wider screens;
   - **Delete** (`ConfirmDialog`);
   - **Close**.
 - Body: a `v-textarea auto-grow` for text notes, or `ChecklistEditor` for checklists.
@@ -705,9 +739,13 @@ builder.Build().Run();
 - A note is empty when its title is blank and it has blank text or no checklist entry with text.
 - A new empty note is discarded on close. An existing note that becomes empty is kept.
 
-**Type conversion** (lossless except item ids)
-- Checklist → text: one line per entry, two spaces per depth level, and an `[x] ` prefix for checked entries.
-- Text → checklist: the inverse.
+**Type conversion** (lossless except item ids and the collapsed flag; rules from P7.1)
+- **Checklist → text:** every entry is `indent + marker + its first line`, where the indent is two spaces per depth level and the marker is `[x] ` or `[ ] `. Each further line of a multi-line entry follows as `indent + 4 spaces + line`, so it lines up under the text; empty further lines get the same padding.
+- **Text → checklist,** line by line:
+  - A line indented at least 4 spaces past the previous entry's own line continues that entry: a newline plus the line without those spaces. This holds even when it starts with a marker.
+  - Any other line starts an entry. Its depth is `min(floor(spaces / 2), previous depth + 1, 7)`, and indentation beyond that stays in its text. A leading `[x] ` marks it checked and `[ ] ` unchecked; either is stripped. A line without a marker is unchecked.
+  - Text written in the older format (markers only on checked entries) and hand-written lists still convert as before, except that a line indented 4 or more spaces past the previous entry now continues it.
+- The limits count entries (2000) and each joined entry's text (2000 characters).
 
 **Remote changes** to the open note are kept in `pendingServer` and merged when the editor closes. If `localVersion` changes from outside (another tab), the editor model reloads.
 
@@ -719,8 +757,8 @@ builder.Build().Run();
   - The editor's `v-dialog` has `close-on-back="false"`: Vuetify's default cancels the Back navigation to close the overlay itself, which fights the route.
 - **Editor writes:** each input is a field-level `updateNote`. A change from elsewhere is shown only when no write of the editor is pending and the record's `localVersion` isn't older than the editor's last write; then the fields that differ from what the editor last wrote are taken over.
 - **Drop key** (`keyForDrop` in `sync/keys.ts`): the note goes right after its new previous neighbour in the *global* order (or right before its next one when it becomes first), so a move on a group page lands between its displayed neighbours without tying with a note outside the group.
-- **Cards** show at most 10 visible checklist entries; "+N more" is in the card footer, outside the faded content.
-- **Type conversion** (`utils/noteContent.ts`, `checklistTree.ts`): text → checklist turns every line into an entry, including empty lines; a line is at most one level deeper than the one before and at most 8 deep, and indentation beyond that stays in its text. A conversion that would break the server limits (2000 entries, 2000 characters an entry, 100 000 characters of text) is refused with a warning. A multi-line entry becomes several entries.
+- **Cards** showed at most 10 visible checklist entries with "+N more" until P7.1; now they show every entry and scroll (§3.4).
+- **Type conversion** (`utils/noteContent.ts`, `checklistTree.ts`): text → checklist turns every line into an entry, including empty lines, except the continuation lines of multi-line entries (P7.1, see "Type conversion" above). A conversion that would break the server limits (2000 entries, 2000 characters an entry, 100 000 characters of text) is refused with a warning.
 
 ### 3.6 Checklist editor (`ChecklistEditor`, `ChecklistRow`)
 **Rows**
@@ -779,7 +817,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - A drop right below a collapsed entry, one level deeper, makes the entry its first child (where the indicator showed it).
   - Where the dragged subtree can't fit within the depth limit, there is no indicator and the drop does nothing.
   - Esc is caught before the dialog sees it, so it cancels the drag without closing the dialog.
-- **Card preview:** with a fine pointer the controls are 28 px; with a coarse pointer (touch) they are 40 px, and a card shows 7 entries instead of 10. Only when a shown entry has children do all its rows keep room for a chevron.
+- **Card preview:** with a fine pointer the controls are 28 px; with a coarse pointer (touch) they are 40 px. Until P7.1 a card showed 10 entries (7 on touch); now it shows all of them (§3.4). Only when a shown entry has children do all its rows keep room for a chevron.
 
 ### 3.7 Local store and sync engine
 **Database:** Dexie, one database per user (`notes-<userId>`).
@@ -1141,7 +1179,7 @@ dotnet build Notes.Droid/Notes.Droid.csproj -t:InstallAndroidDependencies -f net
 - **client-build:** `oven/bun:1`. Copy `package.json` and `bun.lock`, run `bun install --frozen-lockfile`, copy the client, then `bun build-only`.
 - **publish:** `dotnet publish /p:UseAppHost=false`.
 - **final:** copy the publish output, copy the client `dist` into `./wwwroot`, and `ENTRYPOINT ["dotnet", "Notes.API.dll"]`.
-- **At runtime:** `Database=/data/notes.db`, a volume at `/data`, `DEFAULT_USER`/`DEFAULT_PASS`, and `ForwardedHeaders__*` when running behind a proxy.
+- **At runtime:** `Database=/data/notes.db`, a volume at `/data`, `DEFAULT_USER`/`DEFAULT_PASS`, `DATABASE_KEY` (optional, §2.3), and `ForwardedHeaders__*` when running behind a proxy. The Dockerfile sets only `Database`; `DATABASE_KEY` never goes in it.
 
 **Deployment: Unraid + SWAG at `https://notes.pegoth.link`**
 - **Container on Unraid:**
@@ -1151,6 +1189,7 @@ dotnet build Notes.Droid/Notes.Droid.csproj -t:InstallAndroidDependencies -f net
   - Environment:
     - `Database=/data/notes.db`;
     - `DEFAULT_USER` / `DEFAULT_PASS`, for the first start only;
+    - `DATABASE_KEY=<a long random passphrase>`, as a masked variable of the container template (P7.2). On the first start with it, an existing plain `notes.db` is encrypted in place (the log says so); keep the key in a password manager, apart from the appdata backups, because the database can't be opened without it;
     - `ForwardedHeaders__KnownIPNetworks__0=<that network's subnet>`, found with `docker network inspect proxynet`.
   - The app listens on plain http 8080 inside the network; TLS ends at SWAG.
 - **SWAG** is configured manually on the server by the user; the repo contains no proxy config. What the app expects from it:
@@ -1218,6 +1257,8 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 | P5 | Client data layer | `db/`, `sync/` (engine, merge, textMerge, checklistMerge, keys), `stores/notes`, `stores/sync`, `SyncStatus` | `bun run test`: merge truth tables, tie-repair convergence, lost-response echo, edit during an in-flight push, full resync keeps dirty rows, Rejected not retried; two browser profiles sync through the real API |
 | P6 | Notes UI | `index.vue`, `groups/[id].vue`, `NotesGrid`, `NoteCard`, `NoteEditorDialog` (text notes, autosave, group select, delete, type conversion), groups drawer and Settings groups section | Playwright at desktop and 390×844: new note at the top, drag reorder persists after reload and in a second profile, group filter, deleting a group keeps its notes, Back closes the dialog, empty new note discarded, conflicting edit from a PowerShell session → merge or conflict copy |
 | P7 | Checklist editor | `checklistTree.ts`, `ChecklistEditor`, `ChecklistRow`, `useTreeDrag`, keyboard rules, synced `collapsed` flag, interactive `ChecklistPreview` on cards (tick and collapse) | vitest for tree operations and `collapsed` merging; Playwright key flows (Enter splitting an entry, Shift/Ctrl/Alt+Enter, Backspace merging entries), the remove button with its confirmation, drag to a child and to the root, cascade check in the editor **and on a card** (without opening the dialog), collapse on a card shows up in a second profile, touch emulation |
+| P7.1 | Notes UI changes (added after P7) | Multi-line entries in the checklist ↔ text conversion (§3.5), editor toolbar order, Settings order, top-right notes toolbar with the Card/Continuous view select, scrolling cards without "+N more", the Edit button, ticking by the entry text, Esc cancelling a note drag, batched preview rendering (§3.3–§3.5) | vitest for the conversion; Playwright at 1280 and 390×844: toolbar, both view modes (kept after reload), scrolling cards, Edit button, text ticking (not while selecting), editor toolbar, Settings order, reorder saves, a CDP `dragCancel` puts the note back, the conversion round trip in the editor; preview render time with a 2000-entry card on `publish:local` |
+| P7.2 | Checklist entries table and encryption at rest (added after P7) | `NoteEntries` table and its migration from the JSON column (§2.4), `SyncService`/`WidgetController` on rows; SQLite3MC, `DATABASE_KEY` and the startup conversion (§2.3) | `dotnet test`: reshaped trees round-trip, unchanged checklists keep their revision, shared entry ids in a conflict copy, delete/purge/user deletion leave no rows, the migration from JSON, `EncryptionTests`; `dev.db` migrates with identical pulled trees; `generate:api` unchanged; a keyed run on a copy of `dev.db` converts it, serves the same trees and never logs the key |
 | P8 | PWA and offline | VitePWA config, manifest and icons, `ReloadPrompt`, `storage.persist`, 426 handling, `publish:local` | Serve from :9851, go offline in Playwright (`setOffline`) and reload: the shell and data render and edits work; back online they push; a new build shows the reload prompt; Cache Storage holds no `/api` responses |
 | P9 | Android shell | Toolchain (§4.6, confirm first); `Notes.Droid` project, `MainActivity`, `SettingsActivity`, `AppSettings`, bridge, insets, back handling, error view, icons; SPA `native.ts` and the Settings "Android app" section | `-t:Run` on a device or emulator; login survives `adb shell am force-stop`; with the URL on :9851, an airplane-mode cold start works offline and syncs on reconnect; the keyboard doesn't cover the editor; Back closes the dialog and then exits; `chrome://inspect` works |
 | P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |
@@ -1275,6 +1316,7 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 
 **Deployment**
 - Locally: `docker build` with the NuGet build args, then run with a `/data` volume.
+- With `DATABASE_KEY` and a copy of a plain database in the volume: the log reports the conversion, the app works, `notes.db` no longer starts with `SQLite format 3`, and DB Browser for SQLite (SQLCipher 4 settings) opens a copy with the key.
 - Then on Unraid behind SWAG, at `https://notes.pegoth.link`, check that:
   - the SPA, `sw.js` (no-cache) and `/api/Info` are served;
   - the cookie is `__Host-notes_session` with `Secure`;
@@ -1291,8 +1333,10 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 - `DoUpdateVisitedHistory` firing for `pushState` and `replaceState`, which drives the back callback registration (P9).
 - Periodic job frequency when the app is in a rarely-used standby bucket (P10). Measure it with `dumpsys jobscheduler`; the in-app snapshot still updates the widgets immediately.
 - VS Code debugging of non-MAUI Android projects (P9).
+- SQLite3MC's linux-x64 library (`libsqlite3mc.so`) on the `aspnet` image (P7.2). The publish output contains it, but a container run with `DATABASE_KEY` was not tested yet.
 
 **Open items for the user**
+- Choosing `DATABASE_KEY` for the Unraid template and backing it up apart from the data (P7.2).
 - Creating and backing up the release keystore (P10).
 - The Docker network subnet for `ForwardedHeaders__KnownIPNetworks__0`, and adding `notes` to SWAG's certificate and DNS (at first deploy).
 - Creating the GitHub repo and granting it access to the `LogWrapper` package (P1).

@@ -15,7 +15,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210120705_Initial";
+    public override string LastMigrationId => "20261211000534_NoteEntries";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -73,9 +73,6 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("GroupId")
                     .HasColumnType("TEXT");
 
-                b.Property<string>("Items")
-                    .HasColumnType("TEXT");
-
                 b.Property<long>("Revision")
                     .HasColumnType("INTEGER");
 
@@ -112,6 +109,38 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId", "Revision");
 
                 b.ToTable("Notes");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.NoteEntryDbo", b =>
+            {
+                b.Property<Guid>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Checked")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Collapsed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid?>("ParentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Position")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("NoteId", "Id");
+
+                b.HasIndex("NoteId", "ParentId");
+
+                b.ToTable("NoteEntries");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
@@ -265,6 +294,22 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.NoteEntryDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.NoteDbo", "Note")
+                    .WithMany("Entries")
+                    .HasForeignKey("NoteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Notes.Persistence.Models.NoteEntryDbo", null)
+                    .WithMany()
+                    .HasForeignKey("NoteId", "ParentId")
+                    .OnDelete(DeleteBehavior.ClientNoAction);
+
+                b.Navigation("Note");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.SessionDbo", "ParentSession")
@@ -286,6 +331,11 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
                 b.Navigation("Notes");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.NoteDbo", b =>
+            {
+                b.Navigation("Entries");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>

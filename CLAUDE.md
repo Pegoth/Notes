@@ -31,7 +31,7 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 | P6 Notes UI | Done 2026-12-10 |
 | P7 Checklist editor | Done 2026-12-10 |
 | P7.1 Notes UI changes | Done 2026-12-11 |
-| P7.2 Checklist entries table and encryption at rest | Not started |
+| P7.2 Checklist entries table and encryption at rest | Done 2026-12-11 |
 | P8 PWA and offline | Not started |
 | P9 Android shell | Not started |
 | P10 Widgets and Android CI | Not started |
@@ -39,10 +39,11 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 **Open questions:**
 - Unverified: whether the deploy workflow can restore `LogWrapper` without extra package access. The user's Watched repo needed no setup, so it probably works; check the first `master` build.
 - The user will change the GitHub default branch (currently `dev`) later.
+- Unverified: the Docker image with `DATABASE_KEY`. Docker Desktop was off and the NuGet build arguments weren't available in P7.2. The publish output contains `runtimes/linux-x64/native/libsqlite3mc.so`, and a local keyed run converted a copy of `dev.db`. Check the first container start with a key (plan §8 "Deployment").
 
-**Next step:** P7.2 (the `NoteEntries` table replacing the `Items` JSON column, then encryption at rest with SQLite3MC and `DATABASE_KEY`). If a new session's first message asks to continue, that is the go-ahead for P7.2. P7.1 and P7.2 were added after P7 at the user's request. Their plan is kept outside the repo, at `C:\Users\black\.claude\plans\pasted-content-id-7c80-do-not-rustling-mist-of-9f95cf2d-ab97-4a5a-8afd-63d7f1241efc.md`, and `docs/plan.md` stays untouched until the end of P7.2, when that plan's "Fold-in" section is applied to it. `DATABASE_KEY` must never go in `appsettings*.json`, the Dockerfile or the repo, and must never be logged.
+P7.1 and P7.2 were added after P7 at the user's request; their decisions are folded into `docs/plan.md` (§6 rows P7.1 and P7.2).
 
-**After P7.2:** P8 (PWA and offline). If a new session's first message asks to continue once P7.2 is done, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
+**Next step:** P8 (PWA and offline). If a new session's first message asks to continue, that is the go-ahead for P8. The rules are in plan §3.10, the 426 rules in §3.9 (its "Details settled in P3" covers what P3 already does in `services/api.ts`), and the checks in the P8 row of §6. Before anything else, verify the plan §9 risk "`vite-plugin-pwa` 2 with Vite 8's Rolldown build" and record the outcome here. Where P8 plugs in:
 - `vite-plugin-pwa` isn't installed yet; `bun run publish:local` already exists.
 - `App.vue` gets `ReloadPrompt` next to `AlertHolder` and `ReauthDialog` (plan §3.2).
 - `SettingsSync.vue` gets the `storage.persist` status (plan §3.8 "UI added in P5").
@@ -102,7 +103,11 @@ The plan is implemented in phases P1–P10 (`docs/plan.md` §6).
 - `textToChecklist` treats a line as a continuation of the previous entry when it is indented at least 4 spaces past that entry's own line (its actual leading spaces, not 2·depth). This keeps over-indented hand-written lines converting as before.
 - `ChecklistPreview` renders 100 rows at a time and adds more when an IntersectionObserver sentinel comes into view. A 2000-entry card otherwise added about 380 ms to the notes page on `publish:local`; now about 40 ms.
 - When Vite re-optimizes dependencies in `bun dev`, the reloaded page can log "onScopeDispose() is called when there is no active effect scope" and "Missing ref owner context". A clean reload doesn't; they aren't app errors.
-
+- A SQLite command line is at `E:\Programs\platform-tools\sqlite3` (3.44, on the Git Bash path). Copy `dev.db` with `sqlite3 dev.db ".backup '<file>'"`: a plain file copy misses what is still in `dev.db-wal`. A `-readonly` open is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes.
+- Checking a fresh full pull in the browser: the Playwright profile's IndexedDB keeps its old copy and only pulls changes, so use `browser.newContext()` in `browser_run_code_unsafe` and log in there. Close that context afterwards.
+- Windows PowerShell 5.1 wraps arrays parsed by `ConvertFrom-Json` as `{"value": [...], "Count": n}` when they are serialized again. Run `Remove-TypeData System.Array` first when comparing JSON in PowerShell.
+- Git Bash turns MSBuild's `/p:Name=value` into a path; write `-p:Name=value`.
+- Wrong or missing database keys only show when a table is read (`SQLITE_NOTADB`, 26); `PRAGMA key` itself always succeeds. `DatabaseEncryption` uses unpooled connections, because an idle pooled connection blocks the `journal_mode` switch the rekey needs.
 ## Commands
 
 **.NET (repo root)**
@@ -135,6 +140,10 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 
 - `Database` is the SQLite file path and must end in `.db`. In Development it is `../dev.db`, the repo-root `dev.db`; in Docker it is `/data/notes.db`.
 - `DEFAULT_USER` / `DEFAULT_PASS` seed an admin when the `Users` table is empty. Development uses `admin` / `admin`.
+- `DATABASE_KEY` (optional) encrypts the database file with SQLite3MC in the SQLCipher 4 format; empty means a plain file (Development, the tests, `dev.db`). On startup `DatabaseEncryption.Prepare` encrypts a plain file in place once a key is set, and stops with "wrong or missing DATABASE_KEY" when the file opens neither way (plan §2.3).
+  - Set it only in the Unraid container template. Never put it in `appsettings*.json`, the Dockerfile or the repo, and never log it.
+  - The key must be backed up apart from the data: without it the database is lost.
+  - The SQLite build is `SQLite3MC.PCLRaw.bundle` with `Microsoft.EntityFrameworkCore.Sqlite.Core`. Never add `Microsoft.EntityFrameworkCore.Sqlite` or another SQLitePCLRaw bundle: two bundles must not be mixed.
 - `Auth` holds the cookie name, session lifetimes, the reauthentication window, the session cache and login lockout settings (plan §2.3). Development uses the cookie name `notes_session` and a 1-minute reauthentication window.
 - `ForwardedHeaders:KnownProxies` / `KnownIPNetworks` list the trusted reverse proxies. In production this is the Docker network shared with SWAG.
 - `Maintenance` has `IntervalInMinutes`, `KeepDeletedForDays` and `Disable`. It is disabled in Development.
@@ -156,7 +165,8 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - Controllers that need a user derive from `Controllers/Base/ControllerWithUserBase`, which carries `[Authorize]` and provides `UserId`, `SessionId`, `SessionKind` and `Error(status, code, message)`. Error codes are constants in `Utils/ErrorCodes.cs`.
 - Sync (plan §2.7):
   - `ISyncService` (scoped) runs pulls in a deferred transaction and pushes in an immediate one; `SyncController` only checks the batch size and null changes. The limits are constants on `SyncService`.
-  - `Utils/SyncMaps.cs` holds the sync projections of groups and notes and the checklist tree conversions. `WidgetController` has its own projections, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
+  - `Utils/SyncMaps.cs` holds the sync projections of groups and notes and the checklist conversions: `ToItemData(note)` builds the tree from the loaded `NoteDbo.Entries`, `ToEntries` flattens a tree into rows. `WidgetController` has its own note projection, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
+  - Checklist entries are rows of `NoteEntries` (plan §2.4), keyed `(NoteId, Id)`, with `ParentId` and `Position`. Load them with `.Include(n => n.Entries)` wherever a note is mapped, including tracked notes a push changes: the push results are built before `SaveChanges`. `SyncService.SetEntries` updates rows in place, adds new ones, then removes the rest from `note.Entries` (EF deletes the orphans).
   - `WidgetController` (Device policy) serves `GET /api/Widget` with the sync revision as its ETag.
   - `MaintenanceService` also purges old tombstones and raises `PurgedRevision`.
   - Tests build change bodies with `Infrastructure/Changes.cs` and call `Push`/`Pull`/`CreateUser` from `TestExtensions`.
@@ -171,7 +181,8 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
 - Queries are **NoTracking by default**. Use `.AsTracking()` for entities you modify, or `ExecuteUpdateAsync`/`ExecuteDeleteAsync`.
 - `MultipleCollectionIncludeWarning` throws, and split queries are on globally.
 - Every `DateTime` is stored as a fixed-width UTC ISO string: a convention in `ConfigureConventions` applies `DateTimeStringConverter`. Always store UTC.
-- `NoteDbo.Items` (the checklist tree) is a JSON column (`ChecklistItemsConverter` with a JSON-based comparer).
+- The `NoteEntries` parent FK `(NoteId, ParentId)` is `ClientNoAction`: an EF-side cascade could delete an entry that was moved out of a removed parent before the change tracker saw the move. EF orders the commands across the self-reference itself; `ChecklistEntryTests` covers the reshapes.
+- EF's SQLite `DropColumn` rebuilds the table with `PRAGMA foreign_keys = 0`, outside the migration's transaction (EF warns at startup). For a plain column use `migrationBuilder.Sql("ALTER TABLE ... DROP COLUMN ...")` instead, as the `NoteEntries` migration does.
 - `StateStorage` is a key/value table; use `GetStateValue`/`SetStateValue`. `SetStateValue` does not save.
 
 **Client**
@@ -191,7 +202,7 @@ Steps 1 and 3 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\
   - `NotesView` (toolbar, `NotesGrid`, `NoteEditorDialog`) is shared by `index.vue` and `groups/[id].vue`.
   - The editor follows the `note` query through `composables/useNoteDialog.ts` (`open`, `openNew`, `close`); use it rather than pushing the query by hand, so Back keeps closing the dialog.
   - `NotesGrid` keeps a local copy of the list for the drag library and computes the dropped note's key with `keyForDrop`.
-  - P7.1 (not yet in `docs/plan.md`): the view mode (`card` or `continuous`) is `appStore.notesView`, persisted per device. Continuous is one full-width column of `NoteCard`s with `full`. Cards scroll instead of cutting off, open the editor only through their Edit button, and clicking a checklist entry's text on a card ticks it (not while text is selected). The editor toolbar order is title, group, type, Delete, Close; Settings shows Groups first.
+  - P7.1 (plan §3.4, §3.5): the view mode (`card` or `continuous`) is `appStore.notesView`, persisted per device. Continuous is one full-width column of `NoteCard`s with `full`. Cards scroll instead of cutting off, open the editor only through their Edit button, and clicking a checklist entry's text on a card ticks it (not while text is selected). The editor toolbar order is title, group, type, Delete, Close; Settings shows Groups first.
   - Checklist ↔ text conversion writes `[ ] `/`[x] ` before every entry and indents an entry's further lines 4 spaces past its marker, so multi-line entries survive the round trip.
 - Checklists (plan §3.6 and its "Details settled in P7"):
   - `utils/checklistTree.ts` holds every tree operation. They never change their input: each returns a new tree that shares the untouched subtrees. Its vitest tables freeze their fixtures to check that.

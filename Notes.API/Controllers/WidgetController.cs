@@ -61,20 +61,8 @@ public class WidgetController(NotesDbContext db) : ControllerBase
                              .ToListAsync(cancellationToken);
 
         var notes = await db.Notes
+                            .Include(n => n.Entries)
                             .Where(n => n.UserId == userId && n.DeletedAt == null)
-                            .Select(n => new
-                             {
-                                 n.SortKey,
-                                 Note = new WidgetNoteData
-                                 {
-                                     Id      = n.Id,
-                                     GroupId = n.GroupId,
-                                     Type    = n.Type,
-                                     Title   = n.Title,
-                                     Text    = n.Text,
-                                     Items   = SyncMaps.ToItemData(n.Items)
-                                 }
-                             })
                             .ToListAsync(cancellationToken);
 
         return Ok(new WidgetResponse
@@ -87,11 +75,22 @@ public class WidgetController(NotesDbContext db) : ControllerBase
 
             // The sort keys are base62, so they compare ordinally
             Notes = notes.OrderBy(n => n.SortKey, StringComparer.Ordinal)
-                         .ThenBy(n => n.Note.Id)
-                         .Select(n => n.Note)
+                         .ThenBy(n => n.Id)
+                         .Select(ToNoteData)
                          .ToArray()
         });
     }
+
+    private static WidgetNoteData ToNoteData(NoteDbo note)
+        => new()
+        {
+            Id      = note.Id,
+            GroupId = note.GroupId,
+            Type    = note.Type,
+            Title   = note.Title,
+            Text    = note.Text,
+            Items   = SyncMaps.ToItemData(note)
+        };
 
     private static Expression<Func<GroupDbo, WidgetGroupData>> GetGroupMap()
         => g => new()

@@ -43,6 +43,8 @@ public class NotesDbContext : DbContext
 
     public DbSet<NoteDbo> Notes { get; set; } = null!;
 
+    public DbSet<NoteEntryDbo> NoteEntries { get; set; } = null!;
+
     public DbSet<StateStorageDbo> StateStorage { get; set; } = null!;
     #endregion
 
