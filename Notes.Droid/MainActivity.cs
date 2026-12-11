@@ -40,6 +40,8 @@ public sealed class MainActivity : Activity
 {
     public const string LogTag = "Notes";
 
+    private const int LocalNetworkRequest = 1;
+
     private AppSettings  settings     = null!;
     private NativeBridge bridge       = null!;
     private WebView      webView      = null!;
@@ -54,6 +56,12 @@ public sealed class MainActivity : Activity
 
     // The origin the WebView was loaded from; OnResume reloads when the settings changed it
     private string? loadedOrigin;
+
+    // Only the newest load may reach the WebView after it waited for the local network check
+    private int loadCount;
+
+    // The page that waits for the answer to the local network permission
+    private string? pendingUrl;
 
     #region Back
     /// <summary>
@@ -260,7 +268,44 @@ public sealed class MainActivity : Activity
     {
         hasLoadFailed        = false;
         errorView.Visibility = ViewStates.Gone;
-        webView.LoadUrl(url);
+        _                    = LoadAsync(url, ++loadCount);
+    }
+
+    // On Android 17 a server on the local network needs the permission first: without it the load only times out
+    private async Task LoadAsync(string url, int load)
+    {
+        var mustRequest = await LocalNetwork.MustRequestAsync(this, url);
+        if (load != loadCount)
+            return;
+
+        if (!mustRequest)
+        {
+            webView.LoadUrl(url);
+            return;
+        }
+
+        // While a request waits for its answer, the answer loads the newest page
+        if (pendingUrl is null)
+            LocalNetwork.Request(this, LocalNetworkRequest);
+
+        pendingUrl = url;
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != LocalNetworkRequest || pendingUrl is not {} url)
+            return;
+
+        pendingUrl = null;
+        if (LocalNetwork.IsAllowed(this))
+            Load(url);
+        else
+        {
+            Log.Warn(LogTag, "The local network permission was denied");
+            hasLoadFailed = true;
+            ShowError(ResourceConstant.String.local_network_text);
+        }
     }
 
     private void Retry()
@@ -280,7 +325,7 @@ public sealed class MainActivity : Activity
     {
         Log.Warn(LogTag, $"Main frame failed to load: {description}");
         hasLoadFailed = true;
-        ShowError();
+        ShowError(ResourceConstant.String.error_text);
     }
 
     private void OnLoadFinished()
@@ -297,11 +342,11 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void ShowError()
+    private void ShowError(int text)
     {
         // Set here, so they follow the app's language even after it changed
         FindViewById<TextView>(ResourceConstant.Id.error_title)!.SetText(ResourceConstant.String.error_title);
-        FindViewById<TextView>(ResourceConstant.Id.error_text)!.SetText(ResourceConstant.String.error_text);
+        FindViewById<TextView>(ResourceConstant.Id.error_text)!.SetText(text);
         FindViewById<Button>(ResourceConstant.Id.error_retry)!.SetText(ResourceConstant.String.retry);
         FindViewById<Button>(ResourceConstant.Id.error_settings)!.SetText(ResourceConstant.String.settings);
         errorView.Visibility = ViewStates.Visible;

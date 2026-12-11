@@ -4,6 +4,7 @@
     <string name="app_name">Jegyzetek</string>
     <string name="error_title">A Jegyzetek nem nyitható meg</string>
     <string name="error_text">A szerver nem válaszolt. Ellenőrizd a kapcsolatot vagy a szerver címét a beállításokban.</string>
+    <string name="local_network_text">A szerver a helyi hálózaton van, de a Jegyzetek nem érheti el. Koppints az Újra gombra, és engedélyezd, vagy engedélyezd az alkalmazás Android-beállításaiban.</string>
     <string name="retry">Újra</string>
     <string name="settings">Beállítások</string>
     <string name="settings_title">Szerver</string>
@@ -15,6 +16,7 @@
     <string name="cleartext_url">Titkosítatlan http csak localhost esetén használható. Használj https-t.</string>
     <string name="unreachable">A szerver nem válaszolt: %1$s</string>
     <string name="not_notes">Ez a szerver nem Jegyzetek szerver.</string>
+    <string name="local_network_denied">Ez a szerver a helyi hálózaton van, és a Jegyzetek csak akkor éri el, ha engedélyezed.</string>
     <!-- Widgetek (terv, 4.4) -->
     <string name="widget_all_label">Összes jegyzet</string>
     <string name="widget_group_label">Csoport</string>

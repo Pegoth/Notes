@@ -4,6 +4,7 @@
     <string name="app_name">Notes</string>
     <string name="error_title">Can\'t open Notes</string>
     <string name="error_text">The server didn\'t answer. Check the connection, or the server address in the settings.</string>
+    <string name="local_network_text">The server is on the local network, and Notes isn\'t allowed to reach it. Tap Retry and allow it, or allow it in the app\'s Android settings.</string>
     <string name="retry">Retry</string>
     <string name="settings">Settings</string>
     <string name="settings_title">Server</string>
@@ -15,6 +16,7 @@
     <string name="cleartext_url">Plain http works only for localhost. Use https.</string>
     <string name="unreachable">The server didn\'t answer: %1$s</string>
     <string name="not_notes">This server isn\'t a Notes server.</string>
+    <string name="local_network_denied">This server is on the local network, and Notes can reach it only if you allow it.</string>
     <!-- Widgets (plan §4.4) -->
     <string name="widget_all_label">All notes</string>
     <string name="widget_group_label">Group</string>
