@@ -17,6 +17,27 @@
     <string name="unreachable">The server didn\'t answer: %1$s</string>
     <string name="not_notes">This server isn\'t a Notes server.</string>
     <string name="local_network_denied">This server is on the local network, and Notes can reach it only if you allow it.</string>
+    <!-- Self-update (plan §4.7) -->
+    <string name="updates_title">Updates</string>
+    <string name="update_installed">Installed version: %1$s</string>
+    <string name="update_check_on_start">Check for updates when the app opens</string>
+    <string name="update_check_now">Check now</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">Notes is up to date.</string>
+    <string name="update_token_rejected">GitHub refused the update token: it is invalid or expired. Install the next version by hand.</string>
+    <string name="update_check_failed">Couldn\'t check for updates: %1$s</string>
+    <string name="update_title">Update available</string>
+    <string name="update_text">Notes %1$s is available (%2$s). You have %3$s.</string>
+    <string name="update_install">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading Notes %1$s…</string>
+    <string name="cancel">Cancel</string>
+    <string name="update_permission_title">Allow installing the update</string>
+    <string name="update_permission_text">On the next screen, allow Notes to install apps, then come back here.</string>
+    <string name="update_open_settings">Open settings</string>
+    <string name="update_permission_denied">Notes isn\'t allowed to install apps, so the update wasn\'t installed.</string>
+    <string name="update_failed">The update failed: %1$s</string>
+    <string name="update_cancelled">The update was cancelled.</string>
     <!-- Widgets (plan §4.4) -->
     <string name="widget_all_label">All notes</string>
     <string name="widget_group_label">Group</string>

@@ -10,10 +10,14 @@
         <!-- Permanent: never change it after the first install -->
         <ApplicationId>link.pegoth.notes</ApplicationId>
         <ApplicationVersion>1</ApplicationVersion>
-        <ApplicationDisplayVersion>1.3.0</ApplicationDisplayVersion>
+        <ApplicationDisplayVersion>1.4.0</ApplicationDisplayVersion>
         <!-- Debug loads the Vite dev server through adb reverse; override with -p:NotesServerUrl=... -->
         <NotesServerUrl Condition="'$(NotesServerUrl)'=='' And '$(Configuration)'=='Debug'">http://localhost:9853</NotesServerUrl>
         <NotesServerUrl Condition="'$(NotesServerUrl)'==''">https://notes.pegoth.link</NotesServerUrl>
+        <!-- The self-update (plan §4.7) reads the releases of this repository with UpdaterToken, which CI sets from the
+             UPDATER_TOKEN secret (an environment variable, so never on a command line). Without a token the updater is off. -->
+        <UpdateRepository Condition="'$(UpdateRepository)'==''">Pegoth/Notes</UpdateRepository>
+        <UpdateApiUrl Condition="'$(UpdateApiUrl)'==''">https://api.github.com</UpdateApiUrl>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)'=='Release'">
@@ -22,6 +26,9 @@
 
     <ItemGroup>
         <AssemblyMetadata Include="NotesServerUrl" Value="$(NotesServerUrl)" />
+        <AssemblyMetadata Include="UpdaterToken" Value="$(UpdaterToken)" />
+        <AssemblyMetadata Include="UpdateRepository" Value="$(UpdateRepository)" />
+        <AssemblyMetadata Include="UpdateApiUrl" Value="$(UpdateApiUrl)" />
         <PackageReference Include="Xamarin.AndroidX.WebKit" Version="1.18.0" />
     </ItemGroup>
 

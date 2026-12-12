@@ -17,6 +17,27 @@
     <string name="unreachable">A szerver nem válaszolt: %1$s</string>
     <string name="not_notes">Ez a szerver nem Jegyzetek szerver.</string>
     <string name="local_network_denied">Ez a szerver a helyi hálózaton van, és a Jegyzetek csak akkor éri el, ha engedélyezed.</string>
+    <!-- Önfrissítés (terv, 4.7) -->
+    <string name="updates_title">Frissítések</string>
+    <string name="update_installed">Telepített verzió: %1$s</string>
+    <string name="update_check_on_start">Frissítések keresése az alkalmazás megnyitásakor</string>
+    <string name="update_check_now">Keresés most</string>
+    <string name="update_checking">Frissítések keresése…</string>
+    <string name="update_up_to_date">A Jegyzetek naprakész.</string>
+    <string name="update_token_rejected">A GitHub elutasította a frissítési tokent: érvénytelen vagy lejárt. A következő verziót kézzel telepítsd.</string>
+    <string name="update_check_failed">Nem sikerült frissítést keresni: %1$s</string>
+    <string name="update_title">Frissítés érhető el</string>
+    <string name="update_text">Elérhető a Jegyzetek %1$s verziója (%2$s). A telepített verzió: %3$s.</string>
+    <string name="update_install">Frissítés</string>
+    <string name="update_later">Később</string>
+    <string name="update_downloading">A Jegyzetek %1$s letöltése…</string>
+    <string name="cancel">Mégse</string>
+    <string name="update_permission_title">A frissítés telepítésének engedélyezése</string>
+    <string name="update_permission_text">A következő képernyőn engedélyezd, hogy a Jegyzetek alkalmazásokat telepítsen, majd térj vissza ide.</string>
+    <string name="update_open_settings">Beállítások megnyitása</string>
+    <string name="update_permission_denied">A Jegyzetek nem telepíthet alkalmazásokat, ezért a frissítés nem települt.</string>
+    <string name="update_failed">A frissítés nem sikerült: %1$s</string>
+    <string name="update_cancelled">A frissítés megszakadt.</string>
     <!-- Widgetek (terv, 4.4) -->
     <string name="widget_all_label">Összes jegyzet</string>
     <string name="widget_group_label">Csoport</string>

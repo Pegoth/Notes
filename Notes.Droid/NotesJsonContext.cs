@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Notes.Droid.Bridge;
+using Notes.Droid.Update;
 using Notes.Droid.Widgets;
 
 namespace Notes.Droid;
@@ -13,4 +14,5 @@ namespace Notes.Droid;
 [JsonSerializable(typeof(InfoResponse))]
 [JsonSerializable(typeof(WidgetResponse))]
 [JsonSerializable(typeof(WidgetCacheData))]
+[JsonSerializable(typeof(List<GitHubRelease>))]
 public sealed partial class NotesJsonContext : JsonSerializerContext;
