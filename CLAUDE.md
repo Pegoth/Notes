@@ -60,7 +60,7 @@ P7.1 and P7.2 were added after P7 at the user's request, P11 after 1.0.1 and P12
 - Vuetify 4.4's `VPullToRefresh` syncs without a page reload, both in the app (emulator) and in a Playwright touch context (P11).
 - The format bar keeps the Android keyboard open (P12, emulator): a long-pressed word stays selected, and Bold wraps it in place.
 
-**Next step:** P12 (1.2.0) is on `dev`. Merging it into `master` and the tags `v1.2.0` and `android-v1.2.0` are up to the user. The server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11.
+**Next step:** none planned. P12 (1.2.0) was merged into `master` (`d531312`) and tagged `v1.2.0` and `android-v1.2.0` on 2026-12-12, at the user's request. The server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11.
 
 **Workflow** (requested by the user):
 - Run the formatting pass (see Commands) at the end of every task, not after individual changes.
