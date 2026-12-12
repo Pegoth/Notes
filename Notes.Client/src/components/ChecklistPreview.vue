@@ -26,8 +26,8 @@
         @click="toggleChecked(item.id)"
       />
 
-      <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers -->
-      <span class="checklist-preview__text" :class="{ 'text-decoration-line-through': item.checked }" @click="onTextClick(item.id)">{{ item.text }}</span>
+      <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. -->
+      <span class="checklist-preview__text" :class="{ 'text-decoration-line-through': item.checked }" @click="onTextClick(item.id)"><FormattedText v-if="hasFormatTags(item.text)" :text="item.text" /><template v-else>{{ item.text }}</template></span>
     </div>
 
     <!-- A new element for each batch, so the observer reports at once whether the end is still in view -->
@@ -40,6 +40,7 @@
   import { useIntersectionObserver } from "@vueuse/core"
   import { useNotesStore } from "@/stores/notes.ts"
   import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
+  import { hasFormatTags } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
@@ -110,6 +111,11 @@
 
   .checklist-preview__more {
     height: 1px;
+  }
+
+  /* Coloured text in a ticked entry is muted like the rest of it */
+  .text-medium-emphasis :deep(.formatted-text__colored) {
+    opacity: var(--v-medium-emphasis-opacity);
   }
 
   /* As wide as its text: the rest of the row belongs to the card, which opens the editor on wider screens */

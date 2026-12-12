@@ -1,0 +1,149 @@
+{
+  "colors": {
+    "red": { "light": "#D32F2F", "dark": "#E57373" },
+    "orange": { "light": "#E65100", "dark": "#FF9800" },
+    "yellow": { "light": "#8D6E00", "dark": "#FDD835" },
+    "green": { "light": "#2E7D32", "dark": "#66BB6A" },
+    "teal": { "light": "#00796B", "dark": "#26A69A" },
+    "blue": { "light": "#1976D2", "dark": "#42A5F5" },
+    "purple": { "light": "#9C27B0", "dark": "#BA68C8" },
+    "pink": { "light": "#D81B60", "dark": "#F06292" },
+    "brown": { "light": "#795548", "dark": "#A1887F" },
+    "grey": { "light": "#757575", "dark": "#9E9E9E" }
+  },
+  "sizes": [0.8, 1, 1.25, 1.5, 2],
+  "cases": [
+    { "name": "empty text", "input": "", "runs": [] },
+    { "name": "plain text", "input": "hello\nworld", "runs": [{ "text": "hello\nworld" }] },
+    { "name": "dollar and braces that aren't tags", "input": "costs $5 {ok} ${", "runs": [{ "text": "costs $5 {ok} ${" }] },
+    {
+      "name": "bold",
+      "input": "a ${b}bold${/b} c",
+      "runs": [{ "text": "a " }, { "text": "bold", "bold": true }, { "text": " c" }]
+    },
+    { "name": "full spelling", "input": "${bold}x${/bold}", "runs": [{ "text": "x", "bold": true }] },
+    { "name": "mixed spellings", "input": "${color:red}x${/c}", "runs": [{ "text": "x", "color": "red" }] },
+    { "name": "equals sign", "input": "${c=blue}x${/color}", "runs": [{ "text": "x", "color": "blue" }] },
+    {
+      "name": "names and colours ignore case",
+      "input": "${B}x${/b}${C:Red}y${/COLOR}",
+      "runs": [
+        { "text": "x", "bold": true },
+        { "text": "y", "color": "red" }
+      ]
+    },
+    {
+      "name": "italic and underline",
+      "input": "${i}a${/i}${italic}b${/italic}${u}c${/u}${underline}d${/underline}",
+      "runs": [
+        { "text": "ab", "italic": true },
+        { "text": "cd", "underline": true }
+      ]
+    },
+    {
+      "name": "sizes",
+      "input": "${s:0}a${/s}${size:1}b${/size}${s:2}c${/s}${s=4}d${/s}",
+      "runs": [
+        { "text": "a", "size": 0 },
+        { "text": "b", "size": 1 },
+        { "text": "c", "size": 2 },
+        { "text": "d", "size": 4 }
+      ]
+    },
+    {
+      "name": "power",
+      "input": "a${pow}2${/pow} b${power}n${/power}",
+      "runs": [
+        { "text": "a" },
+        { "text": "2", "scripts": ["power"] },
+        { "text": " b" },
+        { "text": "n", "scripts": ["power"] }
+      ]
+    },
+    {
+      "name": "subscript",
+      "input": "H${sub}2${/sub}O ${subscript}x${/subscript}",
+      "runs": [{ "text": "H" }, { "text": "2", "scripts": ["subscript"] }, { "text": "O " }, { "text": "x", "scripts": ["subscript"] }]
+    },
+    { "name": "two formats on the same text", "input": "${c:red}${b}x${/b}${/c}", "runs": [{ "text": "x", "bold": true, "color": "red" }] },
+    {
+      "name": "a format inside another",
+      "input": "${c:red}${b}this${/b} is red${/c}",
+      "runs": [
+        { "text": "this", "bold": true, "color": "red" },
+        { "text": " is red", "color": "red" }
+      ]
+    },
+    {
+      "name": "the same command nested",
+      "input": "${c:red}a${c:blue}b${/c}c${/c}",
+      "runs": [
+        { "text": "a", "color": "red" },
+        { "text": "b", "color": "blue" },
+        { "text": "c", "color": "red" }
+      ]
+    },
+    {
+      "name": "nested sizes don't compound",
+      "input": "${s:2}a${s:0}b${/s}c${/s}",
+      "runs": [
+        { "text": "a", "size": 2 },
+        { "text": "b", "size": 0 },
+        { "text": "c", "size": 2 }
+      ]
+    },
+    {
+      "name": "overlapping formats",
+      "input": "${b}a${i}b${/b}c${/i}",
+      "runs": [
+        { "text": "a", "bold": true },
+        { "text": "b", "bold": true, "italic": true },
+        { "text": "c", "italic": true }
+      ]
+    },
+    {
+      "name": "nested scripts stack up",
+      "input": "x${pow}a${pow}b${/pow}${/pow}${sub}c${pow}d${/pow}${/sub}",
+      "runs": [
+        { "text": "x" },
+        { "text": "a", "scripts": ["power"] },
+        { "text": "b", "scripts": ["power", "power"] },
+        { "text": "c", "scripts": ["subscript"] },
+        { "text": "d", "scripts": ["subscript", "power"] }
+      ]
+    },
+    {
+      "name": "overlapping scripts keep their order",
+      "input": "${pow}a${sub}b${/pow}c${/sub}",
+      "runs": [
+        { "text": "a", "scripts": ["power"] },
+        { "text": "b", "scripts": ["power", "subscript"] },
+        { "text": "c", "scripts": ["subscript"] }
+      ]
+    },
+    {
+      "name": "everything at once",
+      "input": "${u}${i}${s:3}${c:teal}${b}x${/b}${/c}${/s}${/i}${/u}",
+      "runs": [{ "text": "x", "bold": true, "italic": true, "underline": true, "color": "teal", "size": 3 }]
+    },
+    { "name": "across lines", "input": "${c:red}one\ntwo${/c}\nthree", "runs": [{ "text": "one\ntwo", "color": "red" }, { "text": "\nthree" }] },
+    { "name": "an unclosed tag stays as typed", "input": "${b}bold", "runs": [{ "text": "${b}bold" }] },
+    { "name": "a closing tag without an opening one stays as typed", "input": "x${/b}", "runs": [{ "text": "x${/b}" }] },
+    { "name": "an extra closing tag stays as typed", "input": "${b}x${/b}${/b}", "runs": [{ "text": "x", "bold": true }, { "text": "${/b}" }] },
+    { "name": "an extra opening tag stays as typed", "input": "${b}${b}x${/b}", "runs": [{ "text": "${b}" }, { "text": "x", "bold": true }] },
+    { "name": "an unknown command stays as typed", "input": "${x}a${/x}", "runs": [{ "text": "${x}a${/x}" }] },
+    { "name": "only the short and the full spelling work", "input": "${col:red}a${/col}${bo}b${/bo}", "runs": [{ "text": "${col:red}a${/col}${bo}b${/bo}" }] },
+    { "name": "a value where none belongs", "input": "${b:1}a${/b}", "runs": [{ "text": "${b:1}a${/b}" }] },
+    { "name": "a missing value", "input": "${c}a${/c}${s}b${/s}${c:}d${/c}", "runs": [{ "text": "${c}a${/c}${s}b${/s}${c:}d${/c}" }] },
+    { "name": "an unknown colour", "input": "${c:white}a${/c}", "runs": [{ "text": "${c:white}a${/c}" }] },
+    { "name": "invalid sizes", "input": "${s:5}a${/s}${s:-1}b${/s}${s:01}c${/s}${s:x}d${/s}", "runs": [{ "text": "${s:5}a${/s}${s:-1}b${/s}${s:01}c${/s}${s:x}d${/s}" }] },
+    { "name": "only ASCII letters and digits", "input": "${İ}a${/İ}${s:٢}b${/s}", "runs": [{ "text": "${İ}a${/İ}${s:٢}b${/s}" }] },
+    { "name": "spaces inside the braces", "input": "${ b }a${/b}${c: red}b${/c}", "runs": [{ "text": "${ b }a${/b}${c: red}b${/c}" }] },
+    { "name": "a closing tag with a value", "input": "${b}a${/b:1}", "runs": [{ "text": "${b}a${/b:1}" }] },
+    { "name": "an empty pair disappears", "input": "a${b}${/b}c", "runs": [{ "text": "ac" }] },
+    { "name": "neighbours with the same look are joined", "input": "${b}a${/b}${b}b${/b}", "runs": [{ "text": "ab", "bold": true }] },
+    { "name": "a dollar before a tag", "input": "$${b}x${/b}", "runs": [{ "text": "$" }, { "text": "x", "bold": true }] },
+    { "name": "braces inside a format", "input": "${b}{x}${/b}", "runs": [{ "text": "{x}", "bold": true }] },
+    { "name": "accented text", "input": "${b}árvíztűrő${/b} tükörfúrógép", "runs": [{ "text": "árvíztűrő", "bold": true }, { "text": " tükörfúrógép" }] }
+  ]
+}

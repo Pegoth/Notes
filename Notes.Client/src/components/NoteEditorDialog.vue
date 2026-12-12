@@ -117,11 +117,21 @@
         </template>
       </v-toolbar>
 
+      <NoteFormatBar v-model:preview="preview" @format="applyFormat" />
+
       <v-divider />
 
-      <v-card-text>
+      <!-- The format bar acts on the text field that had the focus last -->
+      <v-card-text class="note-editor__body" @focusin="onBodyFocus">
+        <template v-if="preview">
+          <div v-if="model.type === 'Text'" class="note-editor__preview text-body-1"><FormattedText :text="model.text ?? ''" /></div>
+          <ChecklistPreview v-else :items="model.items ?? []" :note-id="noteId ?? ''" />
+
+          <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis text-body-2 font-italic">{{ t("previewEmpty") }}</div>
+        </template>
+
         <v-textarea
-          v-if="model.type === 'Text'"
+          v-else-if="model.type === 'Text'"
           ref="bodyField"
           auto-grow
           hide-details
@@ -152,6 +162,7 @@
   import type { NoteRecord } from "@/db/database.ts"
   import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
+  import type { FormatCommand } from "@/utils/textFormat.ts"
   import { unrefElement, until } from "@vueuse/core"
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
@@ -160,7 +171,8 @@
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
-  import { itemsEqual } from "@/utils/checklistTree.ts"
+  import { itemsEqual, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
+  import { applyEdit, editedLength, toggleFormat } from "@/utils/formatEdit.ts"
   import { convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
 
   // The fields the editor changes
@@ -221,6 +233,10 @@
   const editorCard = useTemplateRef("editorCard")
   // Opening waits until a missing Back entry has been added
   const started = ref(false)
+  // The formatted note is shown instead of the text fields; every note opens in edit mode
+  const preview = ref(false)
+  // The text field the format bar acts on: the text or a checklist entry, whichever had the focus last
+  let formatTarget: HTMLTextAreaElement | undefined
   let session: Session | undefined
   let closeRequestedAt = 0
   // The missing note the editor synced for, so it gives up after one sync
@@ -310,6 +326,8 @@
     noteId.value = next.id
     isNew.value = next.isNew
     model.value = fieldsOf(next.synced)
+    preview.value = false
+    formatTarget = undefined
   }
 
   // Ends the open session: a new note left empty is discarded, and server changes kept while it was open are merged
@@ -491,10 +509,10 @@
     event.stopPropagation()
   }
 
-  // Tab goes from the title to the body, past the toolbar buttons; Shift+Tab to the Close button, so the toolbar stays reachable by keyboard
+  // Tab goes from the title to the body, past the toolbar buttons; Shift+Tab to the Close button, so the toolbar stays reachable by keyboard. In preview there is no body to go to.
   function onTitleKeydown(event: KeyboardEvent) {
     const direction = tabDirection(event)
-    if (!direction) {
+    if (!direction || (direction === "forward" && preview.value)) {
       return
     }
 
@@ -518,6 +536,37 @@
 
   function focusTitle() {
     titleField.value?.focus()
+  }
+
+  function onBodyFocus(event: FocusEvent) {
+    if (event.target instanceof HTMLTextAreaElement) {
+      formatTarget = event.target
+    }
+  }
+
+  // A format button: wraps the selection of the text field that had the focus last in the tags, or takes them off (plan §3.11)
+  function applyFormat(command: FormatCommand, value?: string) {
+    const fields = model.value
+    if (!fields || preview.value) {
+      return
+    }
+
+    // Before the first focus, a text note's buttons work on its text, where the caret starts; a checklist has no entry to choose yet
+    const textarea = formatTarget?.isConnected
+      ? formatTarget
+      : (fields.type === "Text" ? unrefElement(bodyField)?.querySelector("textarea") ?? undefined : undefined)
+
+    if (!textarea) {
+      return
+    }
+
+    const edit = toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
+    if (editedLength(textarea.value, edit) > (fields.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)) {
+      addAlert({ type: "warning", message: t("formatTooLong") })
+      return
+    }
+
+    applyEdit(textarea, edit)
   }
 
   function setGroup(value: string) {
@@ -585,6 +634,12 @@
     max-width: 200px;
     min-width: 160px;
   }
+
+  .note-editor__preview {
+    overflow-wrap: anywhere;
+    padding-block: 6px;
+    white-space: pre-wrap;
+  }
 </style>
 
 <i18n lang="json" locale="en">
@@ -603,6 +658,8 @@
   "deleteTitle": "Delete note",
   "deleteMessage": "Delete this note?",
   "tooLong": "This note is too long to convert.",
+  "formatTooLong": "The text would be too long with the format tags.",
+  "previewEmpty": "Nothing to show yet.",
   "notFound": "This note doesn't exist any more."
 }
 </i18n>
@@ -623,6 +680,8 @@
   "deleteTitle": "Jegyzet törlése",
   "deleteMessage": "Törli ezt a jegyzetet?",
   "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz.",
+  "formatTooLong": "A formázó címkékkel túl hosszú lenne a szöveg.",
+  "previewEmpty": "Még nincs mit megjeleníteni.",
   "notFound": "Ez a jegyzet már nem létezik."
 }
 </i18n>

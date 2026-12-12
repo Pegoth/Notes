@@ -699,13 +699,13 @@ builder.Build().Run();
 - A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. The row is there even without a title.
 - A pinned note has an `mdi-pin` marker (label "Pinned") before Edit (P11).
 - The content:
-  - text notes: `pre-wrap`;
-  - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden.
+  - text notes: `pre-wrap`, with their formats (P12, §3.11);
+  - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden. Entry texts show their formats too (P12).
 - A group chip (home page only).
 - A drag handle (`mdi-drag`).
 - **Opening by a click** (P11): at 600 px and wider (`!xs`, where the editor isn't fullscreen) a click on the card opens the editor too, with a pointer cursor; below 600 px only Edit does. A click that ends a text selection, or lands on a control (`a`, `button`, `input`, `textarea`, `[role=button]`) or on an entry's text, doesn't open it. It is a plain `click` listener: `@click` on `v-card` would make the card a link, with a ripple over text being selected. From P7.1 to P11 the card had no click handler at all.
 
-**Interactive checklist preview** (`ChecklistPreview`, shared with nothing else; text is never editable here)
+**Interactive checklist preview** (`ChecklistPreview`, also the editor's preview of a checklist since P12; text is never editable here)
 - Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
 - Clicking an entry's text toggles it the same way (since P11 the text is only as wide as itself, `flex: 0 1 auto`, so the rest of the row opens the editor like the rest of the card), unless text is selected (`getSelection()`), so selecting to copy doesn't tick it. This is only on the cards; the editor's rows are unchanged.
 - Entries with children have a chevron (`mdi-chevron-right`/`mdi-chevron-down`) that toggles the synced `collapsed` flag.
@@ -745,7 +745,8 @@ builder.Build().Run();
   - **Pin** (`mdi-pin-outline`/`mdi-pin`, tooltip Pin or Unpin; P11), once the note is saved, like Delete. The wider gap on wider screens (`me-sm-4`) follows the last of the type menu and Pin;
   - **Delete** (`ConfirmDialog`);
   - **Close**.
-- Body: a `v-textarea auto-grow` for text notes, or `ChecklistEditor` for checklists.
+- Under the toolbar, the format bar (P12, §3.11): the format buttons, then Preview and Help at the end.
+- Body: a `v-textarea auto-grow` for text notes, or `ChecklistEditor` for checklists; in preview, the formatted text or `ChecklistPreview` (P12).
 
 **Focus** (P11)
 - New notes of both types start in the title.
@@ -776,6 +777,7 @@ builder.Build().Run();
   - Any other line starts an entry. Its depth is `min(floor(spaces / 2), previous depth + 1, 7)`, and indentation beyond that stays in its text. A leading `[x] ` marks it checked and `[ ] ` unchecked; either is stripped. A line without a marker is unchecked.
   - Text written in the older format (markers only on checked entries) and hand-written lists still convert as before, except that a line indented 4 or more spaces past the previous entry now continues it.
 - The limits count entries (2000) and each joined entry's text (2000 characters).
+- Formats that run across entries are closed and reopened in each entry (P12, §3.11).
 
 **Remote changes** to the open note are kept in `pendingServer` and merged when the editor closes. If `localVersion` changes from outside (another tab), the editor model reloads.
 
@@ -797,7 +799,7 @@ builder.Build().Run();
   - a drag handle (`mdi-drag-vertical`);
   - a collapse chevron, only when the entry has children;
   - a checkbox;
-  - a one-row auto-grow textarea;
+  - a one-row auto-grow textarea, which shows format tags as typed (P12: Enter and Backspace split and join the raw text, tags included);
   - a remove button shown on hover or focus. It deletes the entry with all its descendants, after asking with `ConfirmDialog`. It deletes without asking when the entry has no text (or only whitespace) and no children, or when a modifier key is held, as everywhere.
 - An "Add entry" row sits at the end.
 
@@ -1015,6 +1017,53 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - 426 (completing §3.9): `updateOutdatedClient()` runs `registration.update()` and, when a new worker is installing or waiting, applies it as soon as it is installed, without the prompt. Without a controlling worker (dev, unsupported browsers) the P3 rule stays: a plain reload at most once a minute. When neither helps, `errors.ClientOutdated` is shown once per page load, because error alerts don't time out and background syncs keep getting 426.
 - `services/storage.ts`: the login page calls `navigator.storage.persist()` without awaiting it (Firefox asks the user; Chrome decides by itself and says no to a site that isn't installed or used often). The Settings Sync card shows "Storage on this device" as persistent, may be cleared, or unsupported (outside secure contexts), with an "Ask to keep" button in the card actions while it isn't persistent. That button is also the way in for users who logged in before P8.
 
+### 3.11 Text formatting (P12)
+**Syntax**
+- Formats are tags in a text note's text and in checklist entry texts: an opening tag `${name}` or `${name:value}` (`=` works too) and a closing tag `${/name}`. The tags are ordinary text, so the server, the database, the sync protocol and the merge code are unchanged.
+
+| Short | Full | Value | Effect |
+|---|---|---|---|
+| `c` | `color` | a colour name | text colour |
+| `b` | `bold` | – | bold |
+| `i` | `italic` | – | italic |
+| `u` | `underline` | – | underline |
+| `s` | `size` | `0`–`4` | 0.8×, 1× (normal), 1.25×, 1.5×, 2× |
+| `pow` | `power` | – | superscript: 0.75× and raised |
+| `sub` | `subscript` | – | subscript: 0.75× and lowered |
+
+- Only the short and the full spelling work, and either closes either (`${color:red}…${/c}`). Names and colour values ignore case, because phone keyboards capitalise.
+- **Colours:** red, orange, yellow, green, teal, blue, purple, pink, brown and grey, each with a shade for the light theme and one for the dark theme (the tables in `textFormat.ts` and `TextFormat.cs`). Their contrast on the cards is at least 4.5:1 in both themes, except orange on light (3.8:1). Yellow's light shade is a mustard (#8D6E00), because no Material yellow reads on white. There is no white or black.
+- A closing tag closes the latest open tag of its own command. So tags of different commands may overlap, and the same command nests: `${c:red}a${c:blue}b${/c}c${/c}` makes a and c red and b blue. The innermost colour and size win, sizes don't compound, and nested scripts do (each one is 0.75× again).
+- Tags may span lines.
+- **Shown as typed:** a tag without its partner, an unknown name, a missing, extra or invalid value (`${b:1}`, `${s:7}`, `${c:white}`), spaces inside the braces, and a closing tag with a value. There is no escape: a pair of tags is always a format.
+- Titles are never formatted.
+
+**Parsers**
+- `utils/textFormat.ts` (`parseFormatted`, `findFormatPairs`) and `Notes.Droid/Formatting/TextFormat.cs` (`Parse`, `Strip`, `SplitLines`) work the same way:
+  1. Find the tags with one regex.
+  2. Pair them with a stack per command; unpaired tags stay text.
+  3. Sweep the text with the active values into flat runs, and merge neighbours with the same style.
+- Both match names with `[A-Za-z]` and sizes with `[0-4]`, so the Unicode rules of JavaScript and .NET regexes can't make them differ.
+- Both are held to `utils/textFormat.cases.json` (input → runs, and the colour and size tables). vitest reads it; `Notes.API.Tests` compiles `TextFormat.cs` in as a linked file (a net11.0 project can't reference the Android one) and copies the JSON to its output. Add cases there, not to either test.
+
+**Display**
+- `FormattedText` renders the runs as spans (`v-text`, never `v-html`). The colour comes from `useTheme`, sizes are `em`, and a script is `position: relative` with a `top` offset (power −0.4, subscript +0.2 of the surrounding size), so it doesn't make its line taller.
+- On the cards it shows text notes and entry texts. `ChecklistPreview` uses it only for entries that contain `${`, so plain entries cost nothing more. Coloured text in a ticked entry is drawn at the muted opacity.
+- Formats in all 2000 entries of a card added about 10 ms to the notes page on `publish:local`.
+
+**Editor** (`NoteFormatBar`, `FormatHelpDialog`)
+- A format bar under the toolbar, for both note types: Bold, Italic, Underline, Colour (a menu of swatches with their names), Size (a menu of 0–4, each at its size), Superscript and Subscript, then Preview and Help at the end. The buttons are compact, have tooltips and use `mousedown.prevent`, so the textarea keeps the focus and the phone keyboard stays open.
+- **Target:** the body textarea that last had the focus (a `focusin` listener on the body: the text note's or a checklist row's), otherwise the text note's textarea.
+- **Toggling** (`utils/formatEdit.ts`, `toggleFormat`):
+  - It wraps the selection in the short tags and keeps the selection on the text inside them. With no selection it inserts an empty pair with the caret between the tags.
+  - A selection that a pair of that command already wraps exactly (its tags just outside the selection, or at its edges) is unwrapped.
+  - A colour or size with a different value only replaces the opening tag.
+- **Writing:** `applyEdit` uses `execCommand("insertText")` (or `"delete"`), so Ctrl+Z undoes it and its `input` event saves the change the usual way. It falls back to `setRangeText` plus an `input` event. A change that would pass the limit (100 000 characters for text, 2000 for an entry) shows a warning and does nothing.
+- **Preview** (eye ↔ pencil): a text note shows `FormattedText`, and a checklist shows `ChecklistPreview`, where ticking and collapsing work as on the cards. The format buttons are disabled, and Tab from the title moves on as usual. The editor always opens in edit mode.
+- **Help:** every command with both spellings and a rendered example, the colours, the sizes and the rules, in English and Hungarian. The table has two columns (the example sits under the name), so it fits a phone. The tags are built in the script, never in i18n messages, because vue-i18n reads braces as placeholders.
+
+**Text → checklist** (`textToChecklist`): a pair that is open across the end of an entry is closed at that end and reopened at the start of the next entry, with its original opening tag. Closing tags go in reverse order, so every entry is balanced. Empty entries are left alone, and unpaired tags stay as typed. If balancing makes an entry longer than 2000 characters, the conversion is refused. Checklist → text is unchanged.
+
 ---
 
 ## 4. Android app (`Notes.Droid`)
@@ -1182,6 +1231,17 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - The All widget leaves out the notes of groups with `hiddenFromHome`, like the home page. The Group widget and the Single widget (and its configure list) still show them.
 - A pinned note's card has a pin icon (`ic_widget_pin`, tinted with the muted text colour through `setColorFilter`) at the end of its title row. The row (`card_header`) is shown when the note has a title or is pinned, so an untitled pinned note gets the icon alone. Its content description is `widget_pinned`.
 - `WidgetNoteData.Pinned` and `WidgetGroupData.HiddenFromHome` aren't `required`: caches written before 1.1 still read, with both false.
+
+**Details settled in P12** (formats, §3.11)
+- `WidgetRenderer.AppendRuns` maps the runs to spans:
+  - `StyleSpan` (bold, italic or both) and `UnderlineSpan`;
+  - `ForegroundColorSpan` with the light or dark shade, by the widget's theme;
+  - `RelativeSizeSpan` for sizes other than 1;
+  - `SuperscriptSpan` or `SubscriptSpan`, each with `RelativeSizeSpan(0.75)`.
+- The caps (15 lines or 600 characters a card, the characters of an entry) count shown characters, so a cut never splits a tag. White space at the end of the shown text is dropped.
+- The Single widget parses the whole text before it cuts it into rows (`TextFormat.SplitLines`), so a format can run across rows.
+- In a ticked entry, the box and the hidden-entry count get the muted colour. Coloured runs keep their colour at the muted colour's alpha, and the rest gets the muted colour, so no two colour spans overlap. The whole entry is struck through.
+- `GetHeadline` strips the tags (`TextFormat.Strip`), so a title taken from the first line and the Single widget's configure list show plain text.
 
 ### 4.5 Background refresh
 **Cache:** `FilesDir/widget-cache.json` holds `{source: App|Server, pending, revision, data}`. Writes go to a temp file followed by `File.Move(overwrite: true)`, under a process-wide `SemaphoreSlim`.
@@ -1373,6 +1433,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 | P9 | Android shell | Toolchain (§4.6, confirm first); `Notes.Droid` project, `MainActivity`, `SettingsActivity`, `AppSettings`, bridge, insets, back handling, error view, icons; SPA `native.ts` and the Settings "Android app" section | `-t:Run` on a device or emulator; login survives `adb shell am force-stop`; with the URL on :9851, an airplane-mode cold start works offline and syncs on reconnect; the keyboard doesn't cover the editor; Back closes the dialog and then exits; `chrome://inspect` works |
 | P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |
 | P11 | Pins, group order and hidden groups, editing and input (added after 1.0.1) | `Pinned`, group `SortKey` and `HiddenFromHome` with the `GroupOrderAndPins` migration and `GroupKeyBackfill` (§2.4), protocol 2 (§2.7); Dexie v2 (§3.7); pinned and normal sections, the pin button, a card click opening the editor from 600 px, ticking only by the entry text or box, the coarse-pointer card scrollbar, pull to sync (§3.4, §3.5); the editor's Tab and Shift+Tab focus rules, the title focused for new notes, checklist indent and unindent (§3.5, §3.6); group order and hiding in Settings (§3.3); the widget pin icon and the All widget leaving out hidden groups (§4.4); version 1.1.0 | `dotnet test`: the new fields round-trip and count as changes, the backfill is alphabetical per user, protocol 1 → 426; vitest: merge tables, the Dexie upgrade, per-section tie repair, `indentItem`/`outdentItem`; Playwright at 1280 and 390×844: pinning, drags staying in their section, card clicks, the focus table, indent and unindent, hidden and reordered groups in a second profile; emulator: the card scrollbar, pull to sync in the app, the widgets |
+| P12 | Text formatting (added after 1.1.1) | The tag syntax and the TypeScript parser with shared cases (§3.11); formatted cards, the editor's format bar, preview and help (§3.4, §3.5, §3.11); formats balanced in text → checklist (§3.5, §3.11); the C# parser and formatted widgets (§4.4); version 1.2.0 | vitest: the shared cases, `toggleFormat`, the conversion; `dotnet test`: the shared cases in C#; Playwright at 1280 and 390×844 in both themes and languages: wrapping and unwrapping in a text note and an entry, Ctrl+Z, the menus, the preview with ticking, help, cards, the conversion; a formatted 2000-entry card on `publish:local`; emulator: the format bar with the keyboard open, the widgets |
 
 ## 7. Progress tracking (required by the pre-plan)
 **CLAUDE.md** sections:
