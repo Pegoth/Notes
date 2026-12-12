@@ -111,6 +111,44 @@ describe("checklistToText and textToChecklist", () => {
   })
 })
 
+describe("textToChecklist with text formats", () => {
+  function texts(items: ChecklistItemData[]): string[] {
+    return items.flatMap(item => [item.text, ...texts(item.children)])
+  }
+
+  it("closes a format at the end of each entry and opens it again in the next", () => {
+    expect(texts(textToChecklist("${c:red}a\n  [x] b${/c} c", idMaker())!)).toEqual(["${c:red}a${/c}", "${c:red}b${/c} c"])
+  })
+
+  it("keeps the spelling of the tags and closes them in reverse order", () => {
+    expect(texts(textToChecklist("${color=red}${B}a\nb${/bold}${/c}", idMaker())!))
+      .toEqual(["${color=red}${B}a${/bold}${/c}", "${color=red}${B}b${/bold}${/c}"])
+  })
+
+  it("keeps a format across the further lines of one entry", () => {
+    expect(texts(textToChecklist("${b}a\n    b\nc${/b}", idMaker())!)).toEqual(["${b}a\nb${/b}", "${b}c${/b}"])
+  })
+
+  it("leaves entries without text alone", () => {
+    expect(texts(textToChecklist("${i}a\n\nb${/i}", idMaker())!)).toEqual(["${i}a${/i}", "", "${i}b${/i}"])
+  })
+
+  it("leaves tags that don't pair up and formats within one line alone", () => {
+    expect(texts(textToChecklist("${b}a\n${i}b${/i}\nc${/u}", idMaker())!)).toEqual(["${b}a", "${i}b${/i}", "c${/u}"])
+  })
+
+  it("reads back an entry's balanced tags unchanged", () => {
+    const items = [entry("${c:red}a${/c}", [entry("${c:red}b${/c} c")])]
+    expect(shape(textToChecklist(checklistToText(items), idMaker())!)).toEqual(shape(items))
+  })
+
+  it("refuses an entry that the added tags make too long", () => {
+    const long = "x".repeat(MAX_ITEM_TEXT_LENGTH - 5)
+    expect(textToChecklist(`\${b}${long}\ny\${/b}`, idMaker())).toBeNull()
+    expect(textToChecklist(`\${b}${long.slice(4)}\ny\${/b}`, idMaker())).not.toBeNull()
+  })
+})
+
 describe("flattenVisible", () => {
   const tree = [entry("a", [entry("b", [entry("c")])], { collapsed: false }), entry("d", [entry("e")], { collapsed: true }), entry("f")]
 

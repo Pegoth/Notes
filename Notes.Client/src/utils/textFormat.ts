@@ -1,0 +1,258 @@
+/**
+ * Text formatting (plan §3.11): `${name}` or `${name:value}` (also `${name=value}`) opens a format and `${/name}` closes it.
+ * A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
+ * Notes.Droid/Formatting/TextFormat.cs is a port of this file: both are checked against textFormat.cases.json.
+ */
+
+export type FormatCommand = "color" | "bold" | "italic" | "underline" | "size" | "power" | "subscript"
+export type FormatScript = "power" | "subscript"
+
+// Each command's two spellings: the short one, which the editor's buttons write, and the full one
+export const FORMAT_NAMES: Readonly<Record<FormatCommand, readonly [string, string]>> = {
+  color: ["c", "color"],
+  bold: ["b", "bold"],
+  italic: ["i", "italic"],
+  underline: ["u", "underline"],
+  size: ["s", "size"],
+  power: ["pow", "power"],
+  subscript: ["sub", "subscript"]
+}
+
+// Readable on both themes: the light shade has at least 4.5:1 contrast on white (orange 3.8:1), the dark one on #212121 and #121212
+export const FORMAT_COLORS = {
+  red: { light: "#D32F2F", dark: "#E57373" },
+  orange: { light: "#E65100", dark: "#FF9800" },
+  yellow: { light: "#8D6E00", dark: "#FDD835" },
+  green: { light: "#2E7D32", dark: "#66BB6A" },
+  teal: { light: "#00796B", dark: "#26A69A" },
+  blue: { light: "#1976D2", dark: "#42A5F5" },
+  purple: { light: "#9C27B0", dark: "#BA68C8" },
+  pink: { light: "#D81B60", dark: "#F06292" },
+  brown: { light: "#795548", dark: "#A1887F" },
+  grey: { light: "#757575", dark: "#9E9E9E" }
+} as const satisfies Record<string, { light: string, dark: string }>
+
+export type FormatColor = keyof typeof FORMAT_COLORS
+
+// The size levels as a factor of the note's text size; level 1 is the normal size
+export const FORMAT_SIZES: readonly number[] = [0.8, 1, 1.25, 1.5, 2]
+
+// Superscripts and subscripts are drawn this much smaller than the text around them
+export const SCRIPT_SIZE = 0.75
+
+/**
+ * A piece of text with one look. Absent flags are off; an absent size is the normal size.
+ */
+export interface FormatRun {
+  text: string
+  bold?: true
+  italic?: true
+  underline?: true
+  color?: FormatColor
+  size?: number
+  // Superscripts and subscripts, outermost first
+  scripts?: FormatScript[]
+}
+
+interface Range {
+  start: number
+  end: number
+}
+
+/**
+ * An opening tag and the closing tag that pairs with it.
+ */
+export interface FormatPair {
+  command: FormatCommand
+  // The colour name or the size level, in lower case
+  value?: string
+  open: Range
+  close: Range
+}
+
+interface Tag extends Range {
+  command: FormatCommand
+  closing: boolean
+  value?: string
+}
+
+// Anything shaped like a tag; readTags drops the ones that aren't valid. Names are ASCII letters only, so the C# port matches the same tags.
+const TAG = /\$\{(\/?)([A-Z]+)(?:[:=]([^\s{}]*))?\}/gi
+
+const COMMANDS = new Map<string, FormatCommand>(Object.entries(FORMAT_NAMES).flatMap(([command, names]) => names.map(name => [name, command as FormatCommand])))
+
+// The value an opening tag of the command needs, in lower case; undefined when it isn't valid
+function readValue(command: FormatCommand, value: string): string | undefined {
+  const lower = value.toLowerCase()
+  if (command === "color") {
+    return Object.hasOwn(FORMAT_COLORS, lower) ? lower : undefined
+  }
+
+  // One of the FORMAT_SIZES levels
+  return /^[0-4]$/.test(value) ? value : undefined
+}
+
+function readTags(text: string): Tag[] {
+  const tags: Tag[] = []
+  for (const match of text.matchAll(TAG)) {
+    const [whole, slash, name, value] = match
+    const command = COMMANDS.get(name!.toLowerCase())
+    if (!command) {
+      continue
+    }
+
+    const tag: Tag = { start: match.index, end: match.index + whole.length, command, closing: slash === "/" }
+    if (tag.closing || (command !== "color" && command !== "size")) {
+      // Closing tags and the other commands take no value
+      if (value !== undefined) {
+        continue
+      }
+    } else {
+      tag.value = value === undefined ? undefined : readValue(command, value)
+      if (tag.value === undefined) {
+        continue
+      }
+    }
+
+    tags.push(tag)
+  }
+
+  return tags
+}
+
+/**
+ * Whether the text may hold format tags: false means it is plain text.
+ */
+export function hasFormatTags(text: string): boolean {
+  return text.includes("${")
+}
+
+/**
+ * The tags of the text that pair up, ordered by their opening tags.
+ */
+export function findFormatPairs(text: string): FormatPair[] {
+  if (!hasFormatTags(text)) {
+    return []
+  }
+
+  const open = new Map<FormatCommand, Tag[]>()
+  const pairs: FormatPair[] = []
+  for (const tag of readTags(text)) {
+    let stack = open.get(tag.command)
+    if (!tag.closing) {
+      if (!stack) {
+        open.set(tag.command, stack = [])
+      }
+
+      stack.push(tag)
+      continue
+    }
+
+    const opener = stack?.pop()
+    if (opener) {
+      pairs.push({ command: tag.command, value: opener.value, open: { start: opener.start, end: opener.end }, close: { start: tag.start, end: tag.end } })
+    }
+  }
+
+  return pairs.toSorted((a, b) => a.open.start - b.open.start)
+}
+
+// The look of text inside the given pairs, in the order they were opened: a later colour or size wins
+function styleOf(active: readonly FormatPair[]): Omit<FormatRun, "text"> {
+  const style: Omit<FormatRun, "text"> = {}
+  const scripts: FormatScript[] = []
+  for (const pair of active) {
+    switch (pair.command) {
+      case "bold": {
+        style.bold = true
+        break
+      }
+      case "italic": {
+        style.italic = true
+        break
+      }
+      case "underline": {
+        style.underline = true
+        break
+      }
+      case "color": {
+        style.color = pair.value as FormatColor
+        break
+      }
+      case "size": {
+        style.size = Number(pair.value)
+        break
+      }
+      default: {
+        scripts.push(pair.command)
+      }
+    }
+  }
+
+  if (scripts.length > 0) {
+    style.scripts = scripts
+  }
+
+  return style
+}
+
+function sameStyle(a: Omit<FormatRun, "text">, b: Omit<FormatRun, "text">) {
+  return a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.color === b.color && a.size === b.size &&
+    (a.scripts ?? []).join(",") === (b.scripts ?? []).join(",")
+}
+
+/**
+ * The text as runs of one look each, without the tags that pair up. Text without tags is one run; empty text has none.
+ */
+export function parseFormatted(text: string): FormatRun[] {
+  const pairs = findFormatPairs(text)
+  if (pairs.length === 0) {
+    return text === "" ? [] : [{ text }]
+  }
+
+  const tags = pairs
+    .flatMap(pair => [{ ...pair.open, pair, opening: true }, { ...pair.close, pair, opening: false }])
+    .toSorted((a, b) => a.start - b.start)
+
+  const runs: FormatRun[] = []
+  const active: FormatPair[] = []
+  function add(part: string) {
+    if (part === "") {
+      return
+    }
+
+    const style = styleOf(active)
+    const last = runs.at(-1)
+    if (last && sameStyle(last, style)) {
+      last.text += part
+    } else {
+      runs.push({ text: part, ...style })
+    }
+  }
+
+  let position = 0
+  for (const tag of tags) {
+    add(text.slice(position, tag.start))
+    if (tag.opening) {
+      active.push(tag.pair)
+    } else {
+      active.splice(active.lastIndexOf(tag.pair), 1)
+    }
+
+    position = tag.end
+  }
+
+  add(text.slice(position))
+  return runs
+}
+
+/**
+ * The opening tag the editor's buttons write: the short spelling, with the value after a colon.
+ */
+export function openingTag(command: FormatCommand, value?: string): string {
+  return `\${${FORMAT_NAMES[command][0]}${value === undefined ? "" : `:${value}`}}`
+}
+
+export function closingTag(command: FormatCommand): string {
+  return `\${/${FORMAT_NAMES[command][0]}}`
+}

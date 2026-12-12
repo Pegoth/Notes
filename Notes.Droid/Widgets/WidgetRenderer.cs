@@ -8,10 +8,12 @@ using Android.Util;
 using Android.Views;
 using Java.Lang;
 using Java.Util;
+using Notes.Droid.Formatting;
 using _Microsoft.Android.Resource.Designer;
 using Enum = System.Enum;
 using Exception = System.Exception;
 using Math = System.Math;
+using Object = Java.Lang.Object;
 
 namespace Notes.Droid.Widgets;
 
@@ -75,8 +77,10 @@ public static class WidgetRenderer
     private sealed class Colors(bool? isDark, bool isSystemDark)
     {
         // For colours inside spans, which can't follow the launcher's night mode
+        public bool IsDark => isDark ?? isSystemDark;
+
         public Palette Current
-            => isDark ?? isSystemDark
+            => IsDark
                    ? Dark
                    : Light;
 
@@ -324,18 +328,8 @@ public static class WidgetRenderer
                     lines += 1 + entry.Item.Text.Count(c => c == '\n');
                 }
             }
-            else
-            {
-                var text  = (note.Text ?? "").TrimEnd();
-                var lines = text.Split('\n');
-                var start = string.Join('\n', lines.Take(MaxCardLines));
-                if (start.Length > MaxCardChars)
-                    start = start[..MaxCardChars];
-
-                body.Append(start);
-                if (start.Length < text.Length)
-                    body.Append("…");
-            }
+            else if (AppendRuns(body, TrimEnd(TextFormat.Parse(note.Text ?? "")), MaxCardChars, MaxCardLines, false))
+                body.Append("…");
 
             if (body.Length() == 0)
             {
@@ -376,13 +370,17 @@ public static class WidgetRenderer
                     count++;
                 }
             else if (!string.IsNullOrEmpty(note.Text))
-                foreach (var line in note.Text.TrimEnd().Split('\n'))
+
+                // A format may run across lines, so the whole text is parsed before it is cut into rows
+                foreach (var line in TextFormat.SplitLines(TrimEnd(TextFormat.Parse(note.Text))))
                 {
                     if (IsFull())
                         return;
 
-                    totalChars += line.Length;
-                    items.AddItem(count, CreateRow(new(line), note.Id));
+                    var text = new SpannableStringBuilder();
+                    AppendRuns(text, line, int.MaxValue, int.MaxValue, false);
+                    totalChars += text.Length();
+                    items.AddItem(count, CreateRow(text, note.Id));
                     count++;
                 }
         }
@@ -412,43 +410,154 @@ public static class WidgetRenderer
         #region Checklists
         /// <summary>
         ///     One checklist entry: "☐ " or "☑ ", indented by its depth; a collapsed entry gets "▸ " and the number of entries it hides.
+        ///     A ticked entry is struck through and muted, its coloured text included.
         /// </summary>
         private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
         {
-            var start = builder.Length();
-            builder.Append(entry.Item.Checked
+            var start     = builder.Length();
+            var isChecked = entry.Item.Checked;
+            builder.Append(isChecked
                                ? "☑ "
                                : "☐ ");
 
             if (entry.Hidden > 0)
                 builder.Append("▸ ");
 
-            var text = entry.Item.Text;
-            builder.Append(text.Length > maxChars
-                               ? text[..Math.Max(maxChars, 0)] + "…"
-                               : text);
+            if (isChecked)
+                Mute(builder, start, builder.Length());
+
+            var cut  = AppendRuns(builder, TextFormat.Parse(entry.Item.Text), Math.Max(maxChars, 0), int.MaxValue, isChecked);
+            var tail = builder.Length();
+            if (cut)
+                builder.Append("…");
 
             if (entry.Hidden > 0)
                 builder.Append($" ({entry.Hidden})");
 
             var end = builder.Length();
+            if (isChecked && tail < end)
+                Mute(builder, tail, end);
+
             if (entry.Depth > 0)
                 builder.SetSpan(new LeadingMarginSpanStandard(entry.Depth * indent), start, end, SpanTypes.ExclusiveExclusive);
 
-            if (entry.Item.Checked)
-            {
+            if (isChecked)
                 builder.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.ExclusiveExclusive);
-                Mute(builder, start, end);
-            }
         }
 
         private void Mute(SpannableStringBuilder builder, int start, int end)
             => builder.SetSpan(new ForegroundColorSpan(colors.Current.Muted), start, end, SpanTypes.ExclusiveExclusive);
         #endregion
+
+        #region Formatted text (plan §3.11)
+        /// <summary>
+        ///     Appends formatted text, cut after <paramref name="maxLines" /> lines or <paramref name="maxChars" /> shown characters.
+        ///     Muted text gets the muted colour, and its coloured runs the muted colour's alpha, so no two colour spans overlap.
+        /// </summary>
+        /// <returns>Whether the text was cut.</returns>
+        private bool AppendRuns(SpannableStringBuilder builder, IEnumerable<FormatRun> runs, int maxChars, int maxLines, bool muted)
+        {
+            var chars = 0;
+            var lines = 1;
+            foreach (var run in runs)
+            {
+                var length = run.Text.Length;
+                var cut    = false;
+                for (var i = 0; i < run.Text.Length; i++)
+                    if (run.Text[i] == '\n' && ++lines > maxLines)
+                    {
+                        length = i;
+                        cut    = true;
+                        break;
+                    }
+
+                if (chars + length > maxChars)
+                {
+                    length = maxChars - chars;
+                    cut    = true;
+                }
+
+                AppendRun(builder, run, run.Text[..length], muted);
+                chars += length;
+                if (cut)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private void AppendRun(SpannableStringBuilder builder, FormatRun run, string text, bool muted)
+        {
+            if (text.Length == 0)
+                return;
+
+            var start = builder.Length();
+            builder.Append(text);
+            var end = builder.Length();
+
+            void Set(Object span)
+                => builder.SetSpan(span, start, end, SpanTypes.ExclusiveExclusive);
+
+            if (run is { Bold: true, Italic: true })
+                Set(new StyleSpan(TypefaceStyle.BoldItalic));
+            else if (run.Bold)
+                Set(new StyleSpan(TypefaceStyle.Bold));
+            else if (run.Italic)
+                Set(new StyleSpan(TypefaceStyle.Italic));
+
+            if (run.Underline)
+                Set(new UnderlineSpan());
+
+            if (run.Color is {} name)
+            {
+                var (light, dark) = TextFormat.Colors[name];
+                var color = Color.ParseColor(colors.IsDark
+                                                 ? dark
+                                                 : light);
+
+                Set(new ForegroundColorSpan(muted
+                                                ? new(color.R, color.G, color.B, colors.Current.Muted.A)
+                                                : color));
+            }
+            else if (muted)
+                Set(new ForegroundColorSpan(colors.Current.Muted));
+
+            if (run.Size is {} size && size != 1)
+                Set(new RelativeSizeSpan(TextFormat.Sizes[size]));
+
+            // Each level is shifted by its own size, then made smaller, as the SPA does
+            foreach (var script in run.Scripts)
+            {
+                Set(script == FormatScript.Power
+                        ? new SuperscriptSpan()
+                        : new SubscriptSpan());
+
+                Set(new RelativeSizeSpan(TextFormat.ScriptSize));
+            }
+        }
+
+        // The runs without the white space at their end
+        private static List<FormatRun> TrimEnd(List<FormatRun> runs)
+        {
+            while (runs.Count > 0)
+            {
+                var trimmed = runs[^1].Text.TrimEnd();
+                if (trimmed.Length > 0)
+                {
+                    runs[^1] = runs[^1] with { Text = trimmed };
+                    break;
+                }
+
+                runs.RemoveAt(runs.Count - 1);
+            }
+
+            return runs;
+        }
+        #endregion
     }
 
     /// <summary>
-    ///     What names a note: its title, else its first line or entry; null for an empty note.
+    ///     What names a note: its title, else its first line or entry without format tags; null for an empty note.
     /// </summary>
     public static string? GetHeadline(WidgetNoteData note)
     {
@@ -459,7 +568,9 @@ public static class WidgetRenderer
                         ? note.Items?.FirstOrDefault()?.Text
                         : note.Text;
 
-        return first?.Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
+        return first is null
+                   ? null
+                   : TextFormat.Strip(first).Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
     }
 
     /// <summary>

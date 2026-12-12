@@ -42,7 +42,7 @@
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
     <div class="note-card__content px-4" @touchstart="onContentTouch">
-      <div v-if="note.type === 'Text'" class="note-card__text text-body-2">{{ note.text }}</div>
+      <div v-if="note.type === 'Text'" class="note-card__text text-body-2"><FormattedText :text="note.text ?? ''" /></div>
       <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
 
       <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>

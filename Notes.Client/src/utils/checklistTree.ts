@@ -1,4 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
+import { findFormatPairs } from "@/utils/textFormat.ts"
 
 // The server's checklist limits (plan §2.4)
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -429,6 +430,7 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
  * Text as a checklist, the inverse of checklistToText.
  * - A line indented at least 4 spaces past the entry before it continues that entry's text.
  * - Every other line is an entry. It can be at most one level deeper than the entry before it and at most 8 levels deep; extra indentation stays in its text. A "[x] " or "[ ] " marker sets whether it is checked; without one it is unchecked.
+ * - A text format that runs from one entry into the next is closed and opened again between them (see balanceFormats).
  * @param newId Creates the entry ids.
  * @returns null when the text doesn't fit the checklist limits.
  */
@@ -443,12 +445,18 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
   let count = 0
   // The entry made last, and where its further lines start
   let previous: { item: ChecklistItemData, column: number } | undefined
+  // Where each entry's text is in the given text
+  const sources: EntrySource[] = []
+  let offset = 0
 
   for (const line of text.split("\n")) {
+    const lineStart = offset
+    offset += line.length + 1
     const spaces = /^ */.exec(line)![0].length
 
     if (previous && spaces >= previous.column) {
       previous.item.text += "\n" + line.slice(previous.column)
+      sources.at(-1)!.end = lineStart + line.length
       if (previous.item.text.length > MAX_ITEM_TEXT_LENGTH) {
         return null
       }
@@ -472,8 +480,46 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
     parents.length = depth + 1
     parents.push(item.children)
     previous = { item, column: spaces + continuationIndent.length }
+    sources.push({ item, start: lineStart + line.length - rest.length, end: lineStart + line.length })
   }
 
-  return root
+  return balanceFormats(text, sources) ? root : null
+}
+
+interface EntrySource {
+  item: ChecklistItemData
+  start: number
+  end: number
+}
+
+/**
+ * Text formats (plan §3.11) may run across lines, but each entry is formatted on its own: a format that runs past an entry is closed at its end and opened again at the next entry's start.
+ * Entries without text are left alone. Tags that don't pair up stay as they are.
+ * @returns false when an entry gets longer than MAX_ITEM_TEXT_LENGTH.
+ */
+function balanceFormats(text: string, sources: readonly EntrySource[]): boolean {
+  const pairs = findFormatPairs(text)
+  if (pairs.length === 0) {
+    return true
+  }
+
+  for (const { item, start, end } of sources) {
+    if (item.text === "") {
+      continue
+    }
+
+    // The pairs are ordered by their opening tags, so the tags added at the end close in the reverse order
+    const reopened = pairs.filter(pair => pair.open.end <= start && pair.close.start >= start)
+    const closed = pairs.filter(pair => pair.open.end <= end && pair.close.start >= end)
+    item.text = reopened.map(pair => text.slice(pair.open.start, pair.open.end)).join("") +
+      item.text +
+      closed.toReversed().map(pair => text.slice(pair.close.start, pair.close.end)).join("")
+
+    if (item.text.length > MAX_ITEM_TEXT_LENGTH) {
+      return false
+    }
+  }
+
+  return true
 }
 // #endregion

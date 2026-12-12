@@ -1,0 +1,328 @@
+using System.Text.RegularExpressions;
+
+namespace Notes.Droid.Formatting;
+
+/// <summary>
+///     Raised (superscript) or lowered (subscript) text.
+/// </summary>
+public enum FormatScript
+{
+    Power,
+    Subscript
+}
+
+/// <summary>
+///     A piece of text with one look. <see cref="Size" /> is null for the normal size.
+/// </summary>
+public sealed record FormatRun
+{
+    public required string Text { get; init; }
+
+    public bool Bold { get; init; }
+
+    public bool Italic { get; init; }
+
+    public bool Underline { get; init; }
+
+    // A key of TextFormat.Colors
+    public string? Color { get; init; }
+
+    // An index into TextFormat.Sizes
+    public int? Size { get; init; }
+
+    // Superscripts and subscripts, outermost first
+    public IReadOnlyList<FormatScript> Scripts { get; init; } = [];
+
+    public bool HasSameStyle(FormatRun other)
+        => Bold == other.Bold && Italic == other.Italic && Underline == other.Underline && Color == other.Color && Size == other.Size && Scripts.SequenceEqual(other.Scripts);
+}
+
+/// <summary>
+///     Text formatting (plan §3.11): <c>${name}</c> or <c>${name:value}</c> (also <c>${name=value}</c>) opens a format and <c>${/name}</c> closes it.
+///     A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
+///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
+/// </summary>
+public static partial class TextFormat
+{
+    /// <summary>
+    ///     Superscripts and subscripts are drawn this much smaller than the text around them.
+    /// </summary>
+    public const float ScriptSize = 0.75f;
+
+    private static readonly Dictionary<string, Command> Commands = new(StringComparer.Ordinal)
+    {
+        ["c"]         = Command.Color,
+        ["color"]     = Command.Color,
+        ["b"]         = Command.Bold,
+        ["bold"]      = Command.Bold,
+        ["i"]         = Command.Italic,
+        ["italic"]    = Command.Italic,
+        ["u"]         = Command.Underline,
+        ["underline"] = Command.Underline,
+        ["s"]         = Command.Size,
+        ["size"]      = Command.Size,
+        ["pow"]       = Command.Power,
+        ["power"]     = Command.Power,
+        ["sub"]       = Command.Subscript,
+        ["subscript"] = Command.Subscript
+    };
+
+    /// <summary>
+    ///     The colours by name: readable on the light theme's white and on the dark theme's #212121.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, (string Light, string Dark)> Colors = new Dictionary<string, (string, string)>
+    {
+        ["red"]    = ("#D32F2F", "#E57373"),
+        ["orange"] = ("#E65100", "#FF9800"),
+        ["yellow"] = ("#8D6E00", "#FDD835"),
+        ["green"]  = ("#2E7D32", "#66BB6A"),
+        ["teal"]   = ("#00796B", "#26A69A"),
+        ["blue"]   = ("#1976D2", "#42A5F5"),
+        ["purple"] = ("#9C27B0", "#BA68C8"),
+        ["pink"]   = ("#D81B60", "#F06292"),
+        ["brown"]  = ("#795548", "#A1887F"),
+        ["grey"]   = ("#757575", "#9E9E9E")
+    };
+
+    /// <summary>
+    ///     The size levels as a factor of the text size; level 1 is the normal size.
+    /// </summary>
+    public static readonly IReadOnlyList<float> Sizes = [0.8f, 1f, 1.25f, 1.5f, 2f];
+
+    /// <summary>
+    ///     The text as runs of one look each, without the tags that pair up. Text without tags is one run; empty text has none.
+    /// </summary>
+    public static List<FormatRun> Parse(string text)
+    {
+        var pairs = FindPairs(text);
+        if (pairs.Count == 0)
+            return text.Length == 0
+                       ? []
+                       : [new() { Text = text }];
+
+        var tags = pairs.SelectMany(pair => new[] { (pair.OpenStart, pair.OpenEnd, Pair: pair, Opening: true), (pair.CloseStart, pair.CloseEnd, Pair: pair, Opening: false) })
+                        .OrderBy(tag => tag.Item1)
+                        .ToList();
+
+        var runs   = new List<FormatRun>();
+        var active = new List<Pair>();
+
+        void Add(int start, int end)
+        {
+            if (start == end)
+                return;
+
+            var run = StyleOf(active, text[start..end]);
+            if (runs.Count > 0 && runs[^1].HasSameStyle(run))
+                runs[^1] = runs[^1] with { Text = runs[^1].Text + run.Text };
+            else
+                runs.Add(run);
+        }
+
+        var position = 0;
+        foreach (var (start, end, pair, opening) in tags)
+        {
+            Add(position, start);
+            if (opening)
+                active.Add(pair);
+            else
+                active.RemoveAt(active.LastIndexOf(pair));
+
+            position = end;
+        }
+
+        Add(position, text.Length);
+        return runs;
+    }
+
+    /// <summary>
+    ///     The text as shown, without the tags that pair up.
+    /// </summary>
+    public static string Strip(string text)
+        => string.Concat(Parse(text).Select(run => run.Text));
+
+    /// <summary>
+    ///     The runs line by line: a run that holds a line break is cut there. An empty line has no runs.
+    /// </summary>
+    public static List<List<FormatRun>> SplitLines(IEnumerable<FormatRun> runs)
+    {
+        var lines = new List<List<FormatRun>> { new() };
+        foreach (var run in runs)
+        {
+            var parts = run.Text.Split('\n');
+            for (var i = 0; i < parts.Length; i++)
+            {
+                if (i > 0)
+                    lines.Add([]);
+
+                if (parts[i].Length > 0)
+                    lines[^1].Add(run with { Text = parts[i] });
+            }
+        }
+
+        return lines;
+    }
+
+    // The look of text inside the given pairs, in the order they were opened: a later colour or size wins
+    private static FormatRun StyleOf(List<Pair> active, string text)
+    {
+        bool    bold    = false, italic = false, underline = false;
+        string? color   = null;
+        int?    size    = null;
+        var     scripts = new List<FormatScript>();
+        foreach (var pair in active)
+            switch (pair.Command)
+            {
+                case Command.Bold:
+                    bold = true;
+                    break;
+                case Command.Italic:
+                    italic = true;
+                    break;
+                case Command.Underline:
+                    underline = true;
+                    break;
+                case Command.Color:
+                    color = pair.Value;
+                    break;
+                case Command.Size:
+                    size = pair.Value![0] - '0';
+                    break;
+                case Command.Power:
+                    scripts.Add(FormatScript.Power);
+                    break;
+                case Command.Subscript:
+                    scripts.Add(FormatScript.Subscript);
+                    break;
+            }
+
+        return new()
+        {
+            Text      = text,
+            Bold      = bold,
+            Italic    = italic,
+            Underline = underline,
+            Color     = color,
+            Size      = size,
+            Scripts   = scripts
+        };
+    }
+
+    // The tags that pair up, ordered by their opening tags
+    private static List<Pair> FindPairs(string text)
+    {
+        var pairs = new List<Pair>();
+        if (!text.Contains("${", StringComparison.Ordinal))
+            return pairs;
+
+        var open = new Dictionary<Command, Stack<Tag>>();
+        foreach (var tag in ReadTags(text))
+        {
+            if (!open.TryGetValue(tag.Command, out var stack))
+                open[tag.Command] = stack = new();
+
+            if (!tag.Closing)
+                stack.Push(tag);
+            else if (stack.TryPop(out var opener))
+                pairs.Add(new(tag.Command,
+                              opener.Value,
+                              opener.Start,
+                              opener.End,
+                              tag.Start,
+                              tag.End));
+        }
+
+        return pairs.OrderBy(pair => pair.OpenStart).ToList();
+    }
+
+    private static IEnumerable<Tag> ReadTags(string text)
+    {
+        foreach (Match match in TagPattern().Matches(text))
+        {
+            if (!Commands.TryGetValue(match.Groups[2].Value.ToLowerInvariant(), out var command))
+                continue;
+
+            var     closing  = match.Groups[1].Value == "/";
+            var     hasValue = match.Groups[3].Success;
+            string? value    = null;
+            if (closing || command is not (Command.Color or Command.Size))
+            {
+                // Closing tags and the other commands take no value
+                if (hasValue)
+                    continue;
+            }
+            else
+            {
+                value = hasValue
+                            ? ReadValue(command, match.Groups[3].Value)
+                            : null;
+
+                if (value is null)
+                    continue;
+            }
+
+            yield return new(match.Index, match.Index + match.Length, command, closing, value);
+        }
+    }
+
+    // The value an opening tag of the command needs, in lower case; null when it isn't valid
+    private static string? ReadValue(Command command, string value)
+    {
+        if (command == Command.Color)
+        {
+            var lower = value.ToLowerInvariant();
+            return Colors.ContainsKey(lower)
+                       ? lower
+                       : null;
+        }
+
+        // One of the Sizes levels
+        return SizeValuePattern().IsMatch(value)
+                   ? value
+                   : null;
+    }
+
+    // Anything shaped like a tag; ReadTags drops the ones that aren't valid. Names are ASCII letters only, as in the SPA.
+    [GeneratedRegex(@"\$\{(/?)([A-Za-z]+)(?:[:=]([^\s{}]*))?\}")]
+    private static partial Regex TagPattern();
+
+    [GeneratedRegex("^[0-4]$")]
+    private static partial Regex SizeValuePattern();
+
+    private enum Command
+    {
+        Color,
+        Bold,
+        Italic,
+        Underline,
+        Size,
+        Power,
+        Subscript
+    }
+
+    private readonly record struct Tag(int Start, int End, Command Command, bool Closing, string? Value);
+
+    // A class, not a record: Parse finds the pair it closes by reference
+    private sealed class Pair
+    (
+        Command command,
+        string? value,
+        int     openStart,
+        int     openEnd,
+        int     closeStart,
+        int     closeEnd
+    )
+    {
+        public Command Command { get; } = command;
+
+        public string? Value { get; } = value;
+
+        public int OpenStart { get; } = openStart;
+
+        public int OpenEnd { get; } = openEnd;
+
+        public int CloseStart { get; } = closeStart;
+
+        public int CloseEnd { get; } = closeEnd;
+    }
+}
