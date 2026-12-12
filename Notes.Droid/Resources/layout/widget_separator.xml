@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A separator line or entry of the Single note widget (plan §3.11), about as tall as a text row -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             android:id="@+id/separator_row"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:paddingHorizontal="16dp"
+             android:paddingVertical="12dp">
+
+    <!-- RemoteViews refuse a plain View -->
+    <FrameLayout
+        android:id="@+id/separator_line"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/widget_separator" />
+</FrameLayout>

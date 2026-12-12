@@ -51,6 +51,16 @@
             <FormattedText v-for="(_, level) in FORMAT_SIZES" :key="level" :text="`\${s:${level}}${level}\${/s}`" />
           </div>
 
+          <h3 class="text-subtitle-1 mt-4">{{ t("separator") }}</h3>
+
+          <p class="mb-2">{{ t("separatorText") }}</p>
+
+          <div class="d-flex align-center ga-4">
+            <code class="format-help__code format-help__lines">{{ separatorExample }}</code>
+            →
+            <div class="format-help__lines flex-grow-1"><FormattedText :text="separatorExample" /></div>
+          </div>
+
           <h3 class="text-subtitle-1 mt-4">{{ t("rules") }}</h3>
 
           <ul class="format-help__rules">
@@ -103,6 +113,7 @@
 
   const colorNames = Object.keys(FORMAT_COLORS) as FormatColor[]
   const combined = "${c:red}${b}this${/b} is red${/c}"
+  const separatorExample = computed(() => `${t("above")}\n---\n${t("below")}`)
 </script>
 
 <style scoped>
@@ -114,6 +125,10 @@
 
   td .format-help__code {
     display: block;
+  }
+
+  .format-help__lines {
+    white-space: pre-wrap;
   }
 
   .format-help__rules {
@@ -139,6 +154,10 @@
   },
   "colors": "Colors",
   "sizes": "Sizes",
+  "separator": "Separator",
+  "separatorText": "A line of three or more hyphens and nothing else, or a checklist entry like that, is shown as a line across the note.",
+  "above": "Above",
+  "below": "Below",
   "rules": "Rules",
   "combine": "Formats can be combined and put inside each other:",
   "lines": "A format can run over several lines.",
@@ -167,6 +186,10 @@
   },
   "colors": "Színek",
   "sizes": "Méretek",
+  "separator": "Elválasztó",
+  "separatorText": "A csak három vagy több kötőjelből álló sor, vagy egy ilyen listaelem, vonalként jelenik meg a jegyzetben.",
+  "above": "Fent",
+  "below": "Lent",
   "rules": "Szabályok",
   "combine": "A formátumok kombinálhatók és egymásba ágyazhatók:",
   "lines": "Egy formátum több soron át is tarthat.",

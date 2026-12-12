@@ -36,3 +36,8 @@ body.tree-dragging * {
     cursor: grabbing !important;
     user-select: none;
 }
+
+/* A separator line of formatted text (plan §3.11), in a card and in the editor's preview: grey rather than the text colour, so it doesn't look like the end of the note */
+.format-separator {
+    border-top: thin solid rgba(var(--v-theme-on-surface), 0.38);
+}

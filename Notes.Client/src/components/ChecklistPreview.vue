@@ -16,18 +16,27 @@
         @click="toggleCollapsed(item.id)"
       />
 
-      <div v-else-if="nested" class="checklist-preview__control" />
+      <!-- A separator entry is only its line, from its indentation to the end of the row -->
+      <div v-if="isSeparatorLine(item.text)" class="checklist-preview__separator format-separator" role="separator" />
 
-      <ChecklistCheckbox
-        :checked="item.checked"
-        class="checklist-preview__control"
-        density="comfortable"
-        size="small"
-        @click="toggleChecked(item.id)"
-      />
+      <template v-else>
+        <div v-if="nested && item.children.length === 0" class="checklist-preview__control" />
 
-      <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. -->
-      <span class="checklist-preview__text" :class="{ 'text-decoration-line-through': item.checked }" @click="onTextClick(item.id)"><FormattedText v-if="hasFormatTags(item.text)" :text="item.text" /><template v-else>{{ item.text }}</template></span>
+        <ChecklistCheckbox
+          :checked="item.checked"
+          class="checklist-preview__control"
+          density="comfortable"
+          size="small"
+          @click="toggleChecked(item.id)"
+        />
+
+        <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line in the text makes it as wide as the row. -->
+        <span
+          class="checklist-preview__text"
+          :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': hasSeparator(item.text) }"
+          @click="onTextClick(item.id)"
+        ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><template v-else>{{ item.text }}</template></span>
+      </template>
     </div>
 
     <!-- A new element for each batch, so the observer reports at once whether the end is still in view -->
@@ -40,7 +49,7 @@
   import { useIntersectionObserver } from "@vueuse/core"
   import { useNotesStore } from "@/stores/notes.ts"
   import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
-  import { hasFormatTags } from "@/utils/textFormat.ts"
+  import { hasFormatting, isSeparatorLine } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
@@ -79,6 +88,11 @@
     }
   }
 
+  // A multi-line entry with a separator line among its lines
+  function hasSeparator(text: string) {
+    return text.includes("---") && text.split("\n").some(line => isSeparatorLine(line))
+  }
+
   function toggleCollapsed(id: string) {
     void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemCollapsed(note.items, id) } : {})
   }
@@ -109,6 +123,16 @@
     width: var(--checklist-control-size);
   }
 
+  /* Centred in a row as tall as the others */
+  .checklist-preview__separator {
+    align-self: center;
+    flex: 1 1 0;
+  }
+
+  .checklist-preview__entry:has(> .checklist-preview__separator) {
+    min-height: var(--checklist-control-size);
+  }
+
   .checklist-preview__more {
     height: 1px;
   }
@@ -127,5 +151,9 @@
     padding-block: calc((var(--checklist-control-size) - 1.5em) / 2);
     padding-inline-start: 2px;
     white-space: pre-wrap;
+  }
+
+  .checklist-preview__text--wide {
+    flex-grow: 1;
   }
 </style>

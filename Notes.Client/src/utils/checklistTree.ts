@@ -1,5 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { findFormatPairs } from "@/utils/textFormat.ts"
+import { findFormatPairs, isSeparatorLine } from "@/utils/textFormat.ts"
 
 // The server's checklist limits (plan §2.4)
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -494,7 +494,7 @@ interface EntrySource {
 
 /**
  * Text formats (plan §3.11) may run across lines, but each entry is formatted on its own: a format that runs past an entry is closed at its end and opened again at the next entry's start.
- * Entries without text are left alone. Tags that don't pair up stay as they are.
+ * Entries without text are left alone, and so are separators, which tags would turn into text. Tags that don't pair up stay as they are.
  * @returns false when an entry gets longer than MAX_ITEM_TEXT_LENGTH.
  */
 function balanceFormats(text: string, sources: readonly EntrySource[]): boolean {
@@ -504,7 +504,7 @@ function balanceFormats(text: string, sources: readonly EntrySource[]): boolean 
   }
 
   for (const { item, start, end } of sources) {
-    if (item.text === "") {
+    if (item.text === "" || isSeparatorLine(item.text)) {
       continue
     }
 

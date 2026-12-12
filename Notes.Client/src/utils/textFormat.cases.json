@@ -144,6 +144,54 @@
     { "name": "neighbours with the same look are joined", "input": "${b}a${/b}${b}b${/b}", "runs": [{ "text": "ab", "bold": true }] },
     { "name": "a dollar before a tag", "input": "$${b}x${/b}", "runs": [{ "text": "$" }, { "text": "x", "bold": true }] },
     { "name": "braces inside a format", "input": "${b}{x}${/b}", "runs": [{ "text": "{x}", "bold": true }] },
-    { "name": "accented text", "input": "${b}árvíztűrő${/b} tükörfúrógép", "runs": [{ "text": "árvíztűrő", "bold": true }, { "text": " tükörfúrógép" }] }
+    { "name": "accented text", "input": "${b}árvíztűrő${/b} tükörfúrógép", "runs": [{ "text": "árvíztűrő", "bold": true }, { "text": " tükörfúrógép" }] },
+    {
+      "name": "a separator line",
+      "input": "a\n---\nb",
+      "runs": [{ "text": "a\n" }, { "text": "---", "separator": true }, { "text": "\nb" }]
+    },
+    { "name": "a longer separator alone", "input": "----------", "runs": [{ "text": "----------", "separator": true }] },
+    {
+      "name": "separators at the start and the end, and next to each other",
+      "input": "---\n\n---\na\n---\n---",
+      "runs": [
+        { "text": "---", "separator": true },
+        { "text": "\n\n" },
+        { "text": "---", "separator": true },
+        { "text": "\na\n" },
+        { "text": "---", "separator": true },
+        { "text": "\n" },
+        { "text": "---", "separator": true }
+      ]
+    },
+    {
+      "name": "a separator inside a format",
+      "input": "${b}a\n---\nb${/b}",
+      "runs": [
+        { "text": "a\n", "bold": true },
+        { "text": "---", "separator": true },
+        { "text": "\nb", "bold": true }
+      ]
+    },
+    {
+      "name": "separators between formats",
+      "input": "${i}a${/i}\n---\n${c:red}b\n-----\n${/c}c",
+      "runs": [
+        { "text": "a", "italic": true },
+        { "text": "\n" },
+        { "text": "---", "separator": true },
+        { "text": "\n" },
+        { "text": "b\n", "color": "red" },
+        { "text": "-----", "separator": true },
+        { "text": "\n", "color": "red" },
+        { "text": "c" }
+      ]
+    },
+    {
+      "name": "only hyphens alone on their line make a separator",
+      "input": "--\n --- \n---a\n- - -\n———\n---\r\nx ---",
+      "runs": [{ "text": "--\n --- \n---a\n- - -\n———\n---\r\nx ---" }]
+    },
+    { "name": "a tag on the line makes it text", "input": "${b}---${/b}\n---${b}${/b}", "runs": [{ "text": "---", "bold": true }, { "text": "\n---" }] }
   ]
 }

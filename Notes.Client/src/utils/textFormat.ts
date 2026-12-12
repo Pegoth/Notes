@@ -1,6 +1,7 @@
 /**
  * Text formatting (plan §3.11): `${name}` or `${name:value}` (also `${name=value}`) opens a format and `${/name}` closes it.
  * A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
+ * A line of three or more hyphens and nothing else is a separator.
  * Notes.Droid/Formatting/TextFormat.cs is a port of this file: both are checked against textFormat.cases.json.
  */
 
@@ -42,9 +43,11 @@ export const SCRIPT_SIZE = 0.75
 
 /**
  * A piece of text with one look. Absent flags are off; an absent size is the normal size.
+ * A separator line is a run of its own, with its hyphens as the text and no look.
  */
 export interface FormatRun {
   text: string
+  separator?: true
   bold?: true
   italic?: true
   underline?: true
@@ -128,6 +131,44 @@ export function hasFormatTags(text: string): boolean {
 }
 
 /**
+ * Whether the text may hold format tags or a separator line: false means parseFormatted would give it back as one plain run.
+ */
+export function hasFormatting(text: string): boolean {
+  return hasFormatTags(text) || text.includes("---")
+}
+
+/**
+ * Whether the line, as typed, is a separator: three or more hyphens and nothing else.
+ */
+export function isSeparatorLine(line: string): boolean {
+  return /^-{3,}$/.test(line)
+}
+
+// Where the separator lines are, without their line breaks
+function findSeparators(text: string): Range[] {
+  const separators: Range[] = []
+  if (!text.includes("---")) {
+    return separators
+  }
+
+  // Only "\n" ends a line, as in the C# port (a regex's multiline mode differs between the two)
+  for (let start = 0; start <= text.length;) {
+    let end = text.indexOf("\n", start)
+    if (end === -1) {
+      end = text.length
+    }
+
+    if (isSeparatorLine(text.slice(start, end))) {
+      separators.push({ start, end })
+    }
+
+    start = end + 1
+  }
+
+  return separators
+}
+
+/**
  * The tags of the text that pair up, ordered by their opening tags.
  */
 export function findFormatPairs(text: string): FormatPair[] {
@@ -202,11 +243,12 @@ function sameStyle(a: Omit<FormatRun, "text">, b: Omit<FormatRun, "text">) {
 }
 
 /**
- * The text as runs of one look each, without the tags that pair up. Text without tags is one run; empty text has none.
+ * The text as runs of one look each, without the tags that pair up, and with each separator line as a run of its own. Text without tags and separators is one run; empty text has none.
  */
 export function parseFormatted(text: string): FormatRun[] {
   const pairs = findFormatPairs(text)
-  if (pairs.length === 0) {
+  const separators = findSeparators(text)
+  if (pairs.length === 0 && separators.length === 0) {
     return text === "" ? [] : [{ text }]
   }
 
@@ -216,23 +258,35 @@ export function parseFormatted(text: string): FormatRun[] {
 
   const runs: FormatRun[] = []
   const active: FormatPair[] = []
-  function add(part: string) {
+  function addText(part: string) {
     if (part === "") {
       return
     }
 
     const style = styleOf(active)
     const last = runs.at(-1)
-    if (last && sameStyle(last, style)) {
+    if (last && !last.separator && sameStyle(last, style)) {
       last.text += part
     } else {
       runs.push({ text: part, ...style })
     }
   }
 
+  // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
+  let nextSeparator = 0
+  function add(start: number, end: number) {
+    for (let separator = separators[nextSeparator]; separator && separator.start < end; separator = separators[++nextSeparator]) {
+      addText(text.slice(start, separator.start))
+      runs.push({ text: text.slice(separator.start, separator.end), separator: true })
+      start = separator.end
+    }
+
+    addText(text.slice(start, end))
+  }
+
   let position = 0
   for (const tag of tags) {
-    add(text.slice(position, tag.start))
+    add(position, tag.start)
     if (tag.opening) {
       active.push(tag.pair)
     } else {
@@ -242,7 +296,7 @@ export function parseFormatted(text: string): FormatRun[] {
     position = tag.end
   }
 
-  add(text.slice(position))
+  add(position, text.length)
   return runs
 }
 

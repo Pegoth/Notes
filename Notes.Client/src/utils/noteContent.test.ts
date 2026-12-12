@@ -133,6 +133,10 @@ describe("textToChecklist with text formats", () => {
     expect(texts(textToChecklist("${i}a\n\nb${/i}", idMaker())!)).toEqual(["${i}a${/i}", "", "${i}b${/i}"])
   })
 
+  it("leaves separators alone, so they stay separators", () => {
+    expect(texts(textToChecklist("${i}a\n---\n[ ] -----\nb${/i}", idMaker())!)).toEqual(["${i}a${/i}", "---", "-----", "${i}b${/i}"])
+  })
+
   it("leaves tags that don't pair up and formats within one line alone", () => {
     expect(texts(textToChecklist("${b}a\n${i}b${/i}\nc${/u}", idMaker())!)).toEqual(["${b}a", "${i}b${/i}", "c${/u}"])
   })

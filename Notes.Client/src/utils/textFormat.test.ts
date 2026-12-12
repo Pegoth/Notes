@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import cases from "./textFormat.cases.json"
-import { closingTag, findFormatPairs, FORMAT_COLORS, FORMAT_SIZES, type FormatRun, openingTag, parseFormatted } from "./textFormat.ts"
+import { closingTag, findFormatPairs, FORMAT_COLORS, FORMAT_SIZES, type FormatRun, hasFormatting, isSeparatorLine, openingTag, parseFormatted } from "./textFormat.ts"
 
 // The same file checks Notes.Droid's port (Notes.API.Tests/Droid/TextFormatTests.cs)
 describe("textFormat.cases.json", () => {
@@ -27,6 +27,19 @@ describe("findFormatPairs", () => {
     expect(findFormatPairs("${b}${i}x${/i}")).toEqual([
       { command: "italic", value: undefined, open: { start: 4, end: 8 }, close: { start: 9, end: 14 } }
     ])
+  })
+})
+
+describe("separators", () => {
+  it("are lines of three or more hyphens and nothing else", () => {
+    expect(["---", "----------"].map(line => isSeparatorLine(line))).toEqual([true, true])
+    expect(["", "--", " ---", "--- ", "-- -", "—", "---\n", "${b}---${/b}"].map(line => isSeparatorLine(line))).toEqual(Array.from({ length: 8 }, () => false))
+  })
+
+  it("make the text formatted", () => {
+    expect(hasFormatting("a\n---")).toBe(true)
+    expect(hasFormatting("${b}")).toBe(true)
+    expect(hasFormatting("a -- b")).toBe(false)
   })
 })
 

@@ -41,6 +41,9 @@ public class TextFormatTests
     private static string Describe(FormatRun run)
     {
         var properties = new SortedDictionary<string, object?> { ["text"] = run.Text };
+        if (run.Separator)
+            properties["separator"] = "True";
+
         if (run.Bold)
             properties["bold"] = "True";
 
@@ -64,6 +67,18 @@ public class TextFormatTests
         return JsonSerializer.Serialize(properties);
     }
 
+    [Theory]
+    [InlineData("---", true)]
+    [InlineData("----------", true)]
+    [InlineData("--", false)]
+    [InlineData(" ---", false)]
+    [InlineData("--- ", false)]
+    [InlineData("---\n", false)]
+    [InlineData("${b}---${/b}", false)]
+    [InlineData("", false)]
+    public void IsSeparator_TakesOnlyHyphens(string line, bool expected)
+        => Assert.Equal(expected, TextFormat.IsSeparator(line));
+
     [Fact]
     public void Colors_And_Sizes_MatchTheSpa()
     {
@@ -83,6 +98,16 @@ public class TextFormatTests
         Assert.Equal(["a|b", "", "c|d", ""], lines.Select(line => string.Join("|", line.Select(run => run.Text))));
         Assert.True(lines[2][0].Bold);
         Assert.False(lines[2][1].Bold);
+    }
+
+    [Fact]
+    public void SplitLines_KeepsSeparatorsOnLinesOfTheirOwn()
+    {
+        var lines = TextFormat.SplitLines(TextFormat.Parse("${b}a\n---\nb${/b}"));
+
+        Assert.Equal(3, lines.Count);
+        Assert.True(Assert.Single(lines[1]).Separator);
+        Assert.True(Assert.Single(lines[2]).Bold);
     }
 
     [Fact]
