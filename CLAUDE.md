@@ -62,7 +62,7 @@ P7.1 and P7.2 were added after P7 at the user's request, P11 after 1.0.1, P12 af
 - The format bar keeps the Android keyboard open (P12, emulator): a long-pressed word stays selected, and Bold wraps it in place.
 - `LineHeightSpan.Standard` and `LineBackgroundSpan.Standard` survive RemoteViews (P13, emulator): the All widget's cards draw separator lines with them, at the set heights, in both themes.
 
-**Next step:** none planned. P13 (1.3.0) is on `dev`, not yet merged; merging it into `master` and the tags `v1.3.0` and `android-v1.3.0` are up to the user. P12 (1.2.0) was merged into `master` (`d531312`) and tagged `v1.2.0` and `android-v1.2.0` on 2026-12-12. The server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11.
+**Next step:** none planned. P13 (1.3.0) was merged into `master` (`89cb797`) and tagged `v1.3.0` and `android-v1.3.0` on 2026-12-12, at the user's request. The server runs on Unraid at `https://notes.pegoth.link` with `DATABASE_KEY` since 2026-12-11.
 
 **Workflow** (requested by the user):
 - Run the formatting pass (see Commands) at the end of every task, not after individual changes.
