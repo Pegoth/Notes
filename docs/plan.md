@@ -1109,7 +1109,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 **Manifest**
 - On `<application>`: `allowBackup="false"`, `networkSecurityConfig` (cleartext only for `localhost` and `127.0.0.1`), `enableOnBackInvokedCallback="true"`, and an adaptive icon.
-- Permissions: `INTERNET`. P10 adds `RECEIVE_BOOT_COMPLETED`, which persisted jobs need to survive a reboot. `ACCESS_LOCAL_NETWORK` is requested at runtime for a server on the local network (§4.2 "Details settled in P9", "Local network").
+- Permissions: `INTERNET`. P10 adds `RECEIVE_BOOT_COMPLETED`, which persisted jobs need to survive a reboot. `ACCESS_LOCAL_NETWORK` is requested at runtime for a server on the local network (§4.2 "Details settled in P9", "Local network"). P14 adds `REQUEST_INSTALL_PACKAGES` for the self-update (§4.7), which the user allows once in the system settings ("Install unknown apps"), and the normal permission `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, without which Android always asks before an update.
 - Every activity, provider and service gets an explicit Java `Name` under `link.pegoth.notes.*`, because placed widgets and scheduled jobs store class names. Examples: `link.pegoth.notes.widget.AllNotesWidget`, `link.pegoth.notes.work.WidgetRefreshJob`.
 
 **Strings:** `Resources/values/strings.xml` and `values-hu/strings.xml`. The app label is `@string/app_name` ("Notes" / "Jegyzetek"), so there is no `ApplicationTitle`.
@@ -1119,6 +1119,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - `Bridge/`
 - `Widgets/` (three providers, two configure activities, `WidgetRenderer`, `WidgetCache`, `WidgetModels`)
 - `Work/` (`WidgetRefreshJob`, `WidgetScheduler`)
+- `Update/` (P14, §4.7: `UpdateSelection`, `UpdateChecker`, `UpdateInstaller`, `InstallResultReceiver`, `UpdateFlow`)
 - `Resources/`, `Properties/AndroidManifest.xml`
 
 ### 4.2 `MainActivity` (WebView host)
@@ -1335,6 +1336,42 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 
 ---
 
+### 4.7 Self-update (P14, added after 1.3.0)
+The app is sideloaded from the GitHub Releases of `android.yml`, so it updates itself from them, like other apps outside the Play Store. Only the app changes: the server, the SPA and the sync protocol know nothing about it.
+
+**Releases**
+- The repo is private, so the app reads its releases through the GitHub API with a fine-grained token (Contents: Read-only, only `Pegoth/Notes`), built into the APK from the `UPDATER_TOKEN` secret (§5). Anyone holding the APK can extract the token; the user accepted that, being effectively its only user.
+- csproj properties, written into the assembly as `AssemblyMetadata` like `NotesServerUrl` and read by `AppSettings`:
+  - `UpdaterToken`: empty by default, which turns the updater off (local and Debug builds; Settings then hides its section);
+  - `UpdateRepository`: `Pegoth/Notes`;
+  - `UpdateApiUrl`: `https://api.github.com`; tests point it at a fake server.
+- `UpdateChecker` calls `GET {UpdateApiUrl}/repos/{UpdateRepository}/releases?per_page=30` with `Authorization: Bearer <token>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28` and `User-Agent: Notes-Android/1`. A 401, 403 or 404 means the token was refused (expired, revoked or without access).
+- `UpdateSelection.Pick` (pure, linked into `Notes.API.Tests` and tested there) picks the highest `android-v` release whose version is 2–4 numbers, that is neither a draft nor a prerelease, and that has its `notes-<version>.apk` asset. It is offered when it is higher than the installed `VersionName`, compared as numbers with missing parts as 0 (1.10.0 > 1.9.0, 1.4 = 1.4.0). A manual-run build of the same version counts as equal. An installed version that isn't 2–4 numbers is never updated.
+
+**When it checks**
+- `MainActivity.OnResume` (a cold start included) calls `UpdateFlow.Resume`. The check runs when "Check for updates when the app opens" is on (the default) and the last answered check is at least 6 hours old. It is native, so it also works while the error view shows.
+- A failed check (offline, a 5xx) isn't recorded, so the next resume tries again. Its errors are only logged: a check the user didn't ask for shows none.
+- Native Settings has an "Updates" section: the installed version, the switch, and "Check now", which shows "Checking…", up to date, the refused token, or the error. When it finds an update, Settings closes and `MainActivity` offers it (`UpdateChecker.Offer` and `TakeOffered`), so one place owns the install.
+
+**Prompt and install**
+- The prompt is an `AlertDialog`: "Notes 1.4.0 is available (19 MB). You have 1.3.0.", with Update and Later. Later only dismisses it, so the next check offers it again. There is no "skip this version" and no release notes (the generated notes of a private repo are only a changelog link).
+- Update first checks `CanRequestPackageInstalls()`. If Notes may not install apps, a dialog explains it and opens `ACTION_MANAGE_UNKNOWN_APP_SOURCES` for the package; back in the app, the update continues, or a toast says it wasn't installed. This comes before the download, so 19 MB isn't fetched for nothing.
+- The download is `GET …/releases/assets/{id}` with `Accept: application/octet-stream`. Redirects are followed by hand, without the token, because GitHub's storage host refuses a request that carries a second credential. A read that stalls for 60 s fails it.
+- The APK is streamed straight into a `PackageInstaller` session (`FullInstall`, `SetAppPackageName`, the size, `SetRequireUserAction(NotRequired)`), behind a progress dialog with Cancel. A failure or Cancel abandons the session; there is no temporary file.
+- `Commit` sends the result to `InstallResultReceiver` (`link.pegoth.notes.update.InstallResultReceiver`, not exported) through a mutable broadcast `PendingIntent`:
+  - `STATUS_PENDING_USER_ACTION`: it starts the system's confirmation (`EXTRA_INTENT`, with `NEW_TASK`);
+  - `STATUS_SUCCESS`: the system has stopped the app, `PackageReplacedReceiver` restores the widgets, and the app isn't restarted;
+  - `STATUS_FAILURE_ABORTED` (the confirmation was declined): a "cancelled" toast; any other failure: a toast with the system's message.
+- Android itself only installs an APK signed with the same key and with a version code that isn't lower, so a wrong or tampered file can't replace the app.
+
+**Details settled in P14** (checked on the emulator, Android 16, against a fake releases server)
+- **The system confirmation:** it is skipped only when the app is the installer of record *and* holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`. An app installed by `adb`, a browser or a file manager has no installer of record, so its first self-update asks ("Do you want to update this app?"); after that it is its own installer, and the next updates skip the question. Without the permission the question came every time.
+- **Play Protect:** an APK Google hasn't seen gets "App scan recommended" (Scan app, Don't install app, and under More details "Install without scanning") before it installs, even when the system confirmation is skipped. It comes from the system's verifier, not from the app, so the app can't avoid it. It was seen with local, debug-signed test builds; what the CI-signed release APKs get on the phone is still to be seen.
+- Starting the confirmation from `InstallResultReceiver` is allowed while the app is on screen (logcat: `BAL_ALLOW_VISIBLE_WINDOW`). Whether it still starts after the user left the app during the download wasn't checked.
+- A declined confirmation reports `STATUS_FAILURE_ABORTED`, a wrong key `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (in the toast, cut to two lines). A cancelled download abandons the session, and none is left behind.
+- The trimmed Release build shows .NET's exception messages as resource keys (`net_http_message_not_success_statuscode_reason`), so the checker reports a failed status as `HTTP <code>`, and timeouts as `timeout`.
+- The download follows GitHub's redirect without the token; the fake storage host refused any request that carried one, and it got none.
+
 ## 5. Docker, CI/CD, VS Code
 
 **Dockerfile** (multi-stage)
@@ -1386,7 +1423,8 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
 - `dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android` with:
   - `-p:AndroidKeyStore=true`, alias `notes`, and the `env:` passwords from `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS`, so they never appear on a command line;
   - `-p:ApplicationVersion=${{ github.run_number }}` (the version code; it only grows) and `-p:ApplicationDisplayVersion` (the version name): on a tag it comes from the tag (`android-v1.2.0` → `1.2.0`), otherwise from `ApplicationDisplayVersion` in `Notes.Droid.csproj`. The first step checks that it looks like `1.2.0` (2–4 numbers) and stops the run otherwise;
-  - the server URL comes from the csproj default (`https://notes.pegoth.link`); an optional `NOTES_SERVER_URL` repo variable overrides it with `-p:NotesServerUrl=…`.
+  - the server URL comes from the csproj default (`https://notes.pegoth.link`); an optional `NOTES_SERVER_URL` repo variable overrides it with `-p:NotesServerUrl=…`;
+  - the self-update's token from the `UPDATER_TOKEN` secret, as the environment variable `UpdaterToken` (P14, §4.7).
 - The signed APK is named by its version: `notes-1.2.0.apk` on a tag, `notes-1.2.0-<run>.apk` on a manual run (the run number keeps manual builds of one version apart). It is uploaded as a workflow artifact of the same name; on a tag it is also attached to a GitHub Release with generated notes.
 
 **Release keystore (the user's, once)**
@@ -1401,6 +1439,8 @@ The new repo must be granted access to the private `LogWrapper` package ("Manage
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("notes.keystore")) | Set-Clipboard
    ```
 4. In the GitHub repo (Settings → Secrets and variables → Actions), add the secrets `ANDROID_KEYSTORE_BASE64` (the clipboard), `ANDROID_STORE_PASS` and `ANDROID_KEY_PASS` (both the keystore password). Optionally add the variable `NOTES_SERVER_URL`.
+   - Since P14 also add `UPDATER_TOKEN`, the self-update's token (§4.7): a fine-grained personal access token whose repository access is only `Pegoth/Notes`, with the single permission **Contents: Read-only**. The publish step passes it to MSBuild as the environment variable `UpdaterToken` (MSBuild reads environment variables as properties), so it never appears on a command line. Without it the step writes a warning, and the APK has no updater.
+   - The token ends up in the APK, where anyone holding the file can read it; that was accepted (§4.7). When it expires or is revoked, the app can't update itself: create a new token, replace the secret, and install the next APK by hand once.
 5. Run the workflow from the Actions tab, or push a tag such as `android-v1.0.0`.
 
 Debug builds are signed with the machine's own debug keystore. An APK signed with another key can't update an installed one: switching between a CI build and a local Debug build needs an uninstall first.
@@ -1449,6 +1489,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 | P11 | Pins, group order and hidden groups, editing and input (added after 1.0.1) | `Pinned`, group `SortKey` and `HiddenFromHome` with the `GroupOrderAndPins` migration and `GroupKeyBackfill` (§2.4), protocol 2 (§2.7); Dexie v2 (§3.7); pinned and normal sections, the pin button, a card click opening the editor from 600 px, ticking only by the entry text or box, the coarse-pointer card scrollbar, pull to sync (§3.4, §3.5); the editor's Tab and Shift+Tab focus rules, the title focused for new notes, checklist indent and unindent (§3.5, §3.6); group order and hiding in Settings (§3.3); the widget pin icon and the All widget leaving out hidden groups (§4.4); version 1.1.0 | `dotnet test`: the new fields round-trip and count as changes, the backfill is alphabetical per user, protocol 1 → 426; vitest: merge tables, the Dexie upgrade, per-section tie repair, `indentItem`/`outdentItem`; Playwright at 1280 and 390×844: pinning, drags staying in their section, card clicks, the focus table, indent and unindent, hidden and reordered groups in a second profile; emulator: the card scrollbar, pull to sync in the app, the widgets |
 | P12 | Text formatting (added after 1.1.1) | The tag syntax and the TypeScript parser with shared cases (§3.11); formatted cards, the editor's format bar, preview and help (§3.4, §3.5, §3.11); formats balanced in text → checklist (§3.5, §3.11); the C# parser and formatted widgets (§4.4); version 1.2.0 | vitest: the shared cases, `toggleFormat`, the conversion; `dotnet test`: the shared cases in C#; Playwright at 1280 and 390×844 in both themes and languages: wrapping and unwrapping in a text note and an entry, Ctrl+Z, the menus, the preview with ticking, help, cards, the conversion; a formatted 2000-entry card on `publish:local`; emulator: the format bar with the keyboard open, the widgets |
 | P13 | Separators (added after 1.2.0) | Separator lines and entries in both parsers with shared cases (§3.11); drawn on cards, in the editor's preview and help (§3.4, §3.11); separator entries left alone in text → checklist (§3.5, §3.11); separators in the widgets (§4.4); version 1.3.0 | vitest: the shared cases, `isSeparatorLine`, the conversion; `dotnet test`: the shared cases and `IsSeparator` in C#; Playwright: cards of a text note and a checklist with separators (nested, with children, ticked, inside a format, inside a multi-line entry) at 1280 in both themes, the editor in edit mode and preview and help at 390×844, help in both languages; emulator: the app, the All widget's cards, the Single widget's rows for a text note and a checklist, both themes |
+| P14 | App self-update (added after 1.3.0) | `UpdateSelection`, `UpdateChecker`, `UpdateInstaller`, `InstallResultReceiver` and `UpdateFlow` (§4.7); the Settings "Updates" section; `REQUEST_INSTALL_PACKAGES` (§4.1); the `UPDATER_TOKEN` secret in `android.yml` (§5); app version 1.4.0 (the server and the SPA stay at 1.3.0) | `dotnet test`: the `UpdateSelection` cases; emulator, against a fake releases server whose storage URL refuses a second credential: the prompt, the "Install unknown apps" round trip, the download and the confirmation, an update with the widgets kept, a second update, Later, the switch, Check now, a declined confirmation, an APK signed with another key, a refused token, offline, Cancel during the download, both languages; a manual `android.yml` run with the real token reports "up to date" |
 
 ## 7. Progress tracking (required by the pre-plan)
 **CLAUDE.md** sections:

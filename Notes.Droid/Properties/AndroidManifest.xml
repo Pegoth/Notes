@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Jobs with a network constraint need it (API 34 and later) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The self-update installs a downloaded release through PackageInstaller; the user allows it in the system settings -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Lets a later update skip the system confirmation, once Notes installed the current version itself (a normal permission) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:allowBackup="false"

@@ -2,6 +2,7 @@ using System.Text.Json;
 using Android.Content.PM;
 using Android.Views;
 using Android.Views.InputMethods;
+using Notes.Droid.Update;
 using _Microsoft.Android.Resource.Designer;
 using IOException = Java.IO.IOException;
 using Object = Java.Lang.Object;
@@ -10,7 +11,7 @@ using String = Java.Lang.String;
 namespace Notes.Droid;
 
 /// <summary>
-///     The native settings: the server address, checked with GET /api/Info before it is saved (plan §4.2).
+///     The native settings: the server address, checked with GET /api/Info before it is saved (plan §4.2), and the self-update (plan §4.7).
 /// </summary>
 [Activity(Name = "link.pegoth.notes.SettingsActivity",
           Label = "@string/settings_title",
@@ -52,6 +53,9 @@ public sealed class SettingsActivity : Activity
             if (e.Handled)
                 _ = SaveAsync();
         };
+
+        if (AppSettings.UpdaterEnabled)
+            SetUpUpdates();
     }
 
     private async Task SaveAsync()
@@ -141,4 +145,66 @@ public sealed class SettingsActivity : Activity
             return WindowInsets.Consumed!;
         }
     }
+
+    #region Updates
+    private void SetUpUpdates()
+    {
+        FindViewById(ResourceConstant.Id.updates_section)!.Visibility      = ViewStates.Visible;
+        FindViewById<TextView>(ResourceConstant.Id.update_installed)!.Text = GetString(ResourceConstant.String.update_installed, new String(MainActivity.GetAppVersion(this)));
+
+        var checkOnStart = FindViewById<Switch>(ResourceConstant.Id.update_check_on_start)!;
+        checkOnStart.Checked       =  settings.CheckUpdates;
+        checkOnStart.CheckedChange += (_, e) => settings.CheckUpdates = e.IsChecked;
+
+        var checkNow = FindViewById<Button>(ResourceConstant.Id.update_check_now)!;
+        checkNow.Click += (_, _) => _ = CheckUpdatesAsync(checkNow);
+    }
+
+    // An update found here is offered by MainActivity, which owns the install
+    private async Task CheckUpdatesAsync(Button button)
+    {
+        if (!button.Enabled)
+            return;
+
+        button.Enabled = false;
+        ShowUpdateStatus(GetString(ResourceConstant.String.update_checking));
+        try
+        {
+            var result = await UpdateChecker.CheckAsync(MainActivity.GetAppVersion(this));
+            if (result.Status != UpdateCheckStatus.Failed)
+                settings.LastUpdateCheck = DateTimeOffset.UtcNow;
+
+            switch (result.Status)
+            {
+                case UpdateCheckStatus.Available:
+                    UpdateChecker.Offer(result.Update!);
+                    Finish();
+                    break;
+
+                case UpdateCheckStatus.UpToDate:
+                    ShowUpdateStatus(GetString(ResourceConstant.String.update_up_to_date));
+                    break;
+
+                case UpdateCheckStatus.TokenRejected:
+                    ShowUpdateStatus(GetString(ResourceConstant.String.update_token_rejected));
+                    break;
+
+                default:
+                    ShowUpdateStatus(GetString(ResourceConstant.String.update_check_failed, new String(result.Error ?? "")));
+                    break;
+            }
+        }
+        finally
+        {
+            button.Enabled = true;
+        }
+    }
+
+    private void ShowUpdateStatus(string text)
+    {
+        var updateStatus = FindViewById<TextView>(ResourceConstant.Id.update_status)!;
+        updateStatus.Text       = text;
+        updateStatus.Visibility = ViewStates.Visible;
+    }
+    #endregion
 }

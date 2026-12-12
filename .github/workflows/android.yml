@@ -58,7 +58,12 @@ jobs:
           NOTES_SERVER_URL: ${{ vars.NOTES_SERVER_URL }}
           APP_VERSION: ${{ steps.version.outputs.version }}
           APK_NAME: ${{ steps.version.outputs.name }}
+          # MSBuild reads it as the UpdaterToken property, so it never appears on a command line
+          UpdaterToken: ${{ secrets.UPDATER_TOKEN }}
         run: |
+          if [ -z "$UpdaterToken" ]; then
+            echo "::warning::The UPDATER_TOKEN secret is missing, so this APK can't update itself (docs/plan.md §5)."
+          fi
           args=()
           if [ -n "$NOTES_SERVER_URL" ]; then
             args+=("-p:NotesServerUrl=$NOTES_SERVER_URL")

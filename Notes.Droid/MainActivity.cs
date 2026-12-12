@@ -8,6 +8,7 @@ using Android.Webkit;
 using Android.Window;
 using Java.Util;
 using Notes.Droid.Bridge;
+using Notes.Droid.Update;
 using Notes.Droid.Widgets;
 using Notes.Droid.Work;
 using _Microsoft.Android.Resource.Designer;
@@ -49,6 +50,7 @@ public sealed class MainActivity : Activity
     private View         statusBar    = null!;
     private View         errorView    = null!;
     private BackCallback backCallback = null!;
+    private UpdateFlow   updates      = null!;
     private bool         isBackRegistered;
     private bool         isNoteDialogOpen;
     private bool         hasLoadFailed;
@@ -112,7 +114,13 @@ public sealed class MainActivity : Activity
     #endregion
 
     #region Bridge data
-    public string AppVersion => PackageManager!.GetPackageInfo(PackageName!, PackageManager.PackageInfoFlags.Of((PackageInfoFlagsLong) 0))!.VersionName ?? "";
+    public string AppVersion => GetAppVersion(this);
+
+    /// <summary>
+    ///     The installed version name, such as 1.4.0.
+    /// </summary>
+    public static string GetAppVersion(Context context)
+        => context.PackageManager!.GetPackageInfo(context.PackageName!, PackageManager.PackageInfoFlags.Of((PackageInfoFlagsLong) 0))!.VersionName ?? "";
 
     // Names the app session and its device sessions in the SPA's Sessions list (at most 100 characters)
     public string DeviceName
@@ -143,6 +151,7 @@ public sealed class MainActivity : Activity
         errorView    = FindViewById(ResourceConstant.Id.error_view)!;
         webView      = FindViewById<WebView>(ResourceConstant.Id.web_view)!;
         backCallback = new(this);
+        updates      = new(this, settings);
 
         // Edge to edge: the system bars, the cutout and the keyboard would cover the page
         root.SetOnApplyWindowInsetsListener(new InsetsListener(statusBar));
@@ -188,6 +197,9 @@ public sealed class MainActivity : Activity
             LoadServer(null);
         else
             bridge.PostSyncNow();
+
+        // Native, so it also works while the error view shows (OnResume follows OnCreate on a cold start)
+        updates.Resume();
     }
 
     protected override void OnPause()

@@ -23,6 +23,8 @@ public sealed class AppSettings(Context context)
         public const string Locale               = nameof(Locale);
         public const string DeviceToken          = nameof(DeviceToken);
         public const string DeviceSessionId      = nameof(DeviceSessionId);
+        public const string CheckUpdates         = nameof(CheckUpdates);
+        public const string LastUpdateCheck      = nameof(LastUpdateCheck);
 
         // The group or note a widget shows, per widget id
         public static string WidgetTarget(int widgetId)
@@ -38,9 +40,24 @@ public sealed class AppSettings(Context context)
     /// <summary>
     ///     The server the app opens until the user sets another one: the csproj's NotesServerUrl (the Vite dev server in Debug).
     /// </summary>
-    public static readonly string DefaultServerUrl = typeof(AppSettings).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                                                                        .Single(attribute => attribute.Key == "NotesServerUrl")
-                                                                        .Value!;
+    public static readonly string DefaultServerUrl = GetMetadata("NotesServerUrl")!;
+
+    /// <summary>
+    ///     The GitHub token the self-update reads the releases with (plan §4.7); null when the build has none, which turns the updater off.
+    /// </summary>
+    public static readonly string? UpdaterToken = GetMetadata("UpdaterToken");
+
+    /// <summary>
+    ///     The repository whose android-v releases the updater offers, as owner/name.
+    /// </summary>
+    public static readonly string UpdateRepository = GetMetadata("UpdateRepository")!;
+
+    /// <summary>
+    ///     The GitHub API's origin (a fake server's in tests), without a trailing slash.
+    /// </summary>
+    public static readonly string UpdateApiUrl = GetMetadata("UpdateApiUrl")!.TrimEnd('/');
+
+    public static bool UpdaterEnabled => UpdaterToken is not null;
     #endregion
 
     #region Settings
@@ -86,6 +103,31 @@ public sealed class AppSettings(Context context)
     public string? DeviceToken => preferences.GetString(Keys.DeviceToken, null);
 
     public bool HasDeviceToken => DeviceToken is not null;
+
+    /// <summary>
+    ///     Whether the app looks for a new release when it comes to the foreground.
+    /// </summary>
+    public bool CheckUpdates
+    {
+        get => preferences.GetBoolean(Keys.CheckUpdates, true);
+        set => Edit(editor => editor.PutBoolean(Keys.CheckUpdates, value));
+    }
+
+    /// <summary>
+    ///     When the updater last got an answer from GitHub; null before the first one.
+    /// </summary>
+    public DateTimeOffset? LastUpdateCheck
+    {
+        get
+            => preferences.Contains(Keys.LastUpdateCheck)
+                   ? DateTimeOffset.FromUnixTimeMilliseconds(preferences.GetLong(Keys.LastUpdateCheck, 0))
+                   : null;
+
+        set
+            => Edit(editor => value is {} time
+                                  ? editor.PutLong(Keys.LastUpdateCheck, time.ToUnixTimeMilliseconds())
+                                  : editor.Remove(Keys.LastUpdateCheck));
+    }
     #endregion
 
     #region Widget targets
@@ -182,6 +224,12 @@ public sealed class AppSettings(Context context)
     /// </summary>
     public static bool IsCleartextAllowed(string url)
         => !url.StartsWith("http:", StringComparison.Ordinal) || new Uri(url).Host is "localhost" or "127.0.0.1";
+
+    // A csproj property written into the assembly; null when it is empty
+    private static string? GetMetadata(string key)
+        => typeof(AppSettings).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().SingleOrDefault(attribute => attribute.Key == key)?.Value is { Length: > 0 } value
+               ? value
+               : null;
 
     private void Edit(Func<ISharedPreferencesEditor, ISharedPreferencesEditor?> change)
     {
