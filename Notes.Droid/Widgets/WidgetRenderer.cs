@@ -35,6 +35,9 @@ public static class WidgetRenderer
     // The stable id of the "more in the app" row
     private const long MoreId = long.MinValue;
 
+    // What a separator's paragraphs hold (a zero-width space)
+    private const char SeparatorMark = '​';
+
     #region Content caps
     private const int MaxCards     = 100;
     private const int MaxCardLines = 15;
@@ -47,6 +50,7 @@ public static class WidgetRenderer
 
     #region Colours
     // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
+    // Separator is the line a note's text draws (plan §3.11), as in the SPA; Divider is the line between notes
     private sealed record Palette
     (
         Color Header,
@@ -54,7 +58,8 @@ public static class WidgetRenderer
         Color Background,
         Color Text,
         Color Muted,
-        Color Divider
+        Color Divider,
+        Color Separator
     );
 
     private static readonly Palette Light = new(Color.ParseColor("#1867C0"),
@@ -62,14 +67,16 @@ public static class WidgetRenderer
                                                 Color.White,
                                                 Color.ParseColor("#DE000000"),
                                                 Color.ParseColor("#99000000"),
-                                                Color.ParseColor("#1F000000"));
+                                                Color.ParseColor("#1F000000"),
+                                                Color.ParseColor("#61000000"));
 
     private static readonly Palette Dark = new(Color.ParseColor("#2196F3"),
                                                Color.White,
                                                Color.ParseColor("#212121"),
                                                Color.White,
                                                Color.ParseColor("#99FFFFFF"),
-                                               Color.ParseColor("#1FFFFFFF"));
+                                               Color.ParseColor("#1FFFFFFF"),
+                                               Color.ParseColor("#61FFFFFF"));
 
     /// <summary>
     ///     The app's theme once the SPA reported one; until then the launcher picks the system's day or night colours.
@@ -166,7 +173,11 @@ public static class WidgetRenderer
     #region Rendering
     private sealed class Render(Context context, Context localized, AppSettings settings, Colors colors, WidgetResponse? data)
     {
-        private readonly int indent = (int) TypedValue.ApplyDimension(ComplexUnitType.Dip, 16, context.Resources!.DisplayMetrics);
+        private readonly int indent = Dip(context, 16);
+
+        // A separator line in a card's text, and the space above and below it
+        private readonly int separatorLine  = Dip(context, 1);
+        private readonly int separatorSpace = Dip(context, 8);
 
         public RemoteViews Build(WidgetKind kind, int widgetId)
         {
@@ -180,7 +191,8 @@ public static class WidgetRenderer
             views.SetEmptyView(ResourceConstant.Id.widget_list, ResourceConstant.Id.widget_message);
             views.SetPendingIntentTemplate(ResourceConstant.Id.widget_list, WidgetIntents.RowTemplate(context, widgetId));
 
-            var items = new RemoteViews.RemoteCollectionItems.Builder().SetHasStableIds(true)!.SetViewTypeCount(2)!;
+            // Cards, lines and separator rows
+            var items = new RemoteViews.RemoteCollectionItems.Builder().SetHasStableIds(true)!.SetViewTypeCount(3)!;
             var title = localized.GetString(kind switch
             {
                 WidgetKind.All   => ResourceConstant.String.widget_all_title,
@@ -329,7 +341,7 @@ public static class WidgetRenderer
                 }
             }
             else if (AppendRuns(body, TrimEnd(TextFormat.Parse(note.Text ?? "")), MaxCardChars, MaxCardLines, false))
-                body.Append("…");
+                AppendEllipsis(body);
 
             if (body.Length() == 0)
             {
@@ -363,10 +375,16 @@ public static class WidgetRenderer
                     if (IsFull())
                         return;
 
-                    var text = new SpannableStringBuilder();
-                    AppendEntry(text, entry, int.MaxValue);
-                    totalChars += text.Length();
-                    items.AddItem(GetStableId(entry.Item.Id), CreateRow(text, note.Id));
+                    if (TextFormat.IsSeparator(entry.Item.Text))
+                        items.AddItem(GetStableId(entry.Item.Id), CreateSeparatorRow(note.Id));
+                    else
+                    {
+                        var text = new SpannableStringBuilder();
+                        AppendEntry(text, entry, int.MaxValue);
+                        totalChars += text.Length();
+                        items.AddItem(GetStableId(entry.Item.Id), CreateRow(text, note.Id));
+                    }
+
                     count++;
                 }
             else if (!string.IsNullOrEmpty(note.Text))
@@ -377,10 +395,16 @@ public static class WidgetRenderer
                     if (IsFull())
                         return;
 
-                    var text = new SpannableStringBuilder();
-                    AppendRuns(text, line, int.MaxValue, int.MaxValue, false);
-                    totalChars += text.Length();
-                    items.AddItem(count, CreateRow(text, note.Id));
+                    if (line is [{ Separator: true }])
+                        items.AddItem(count, CreateSeparatorRow(note.Id));
+                    else
+                    {
+                        var text = new SpannableStringBuilder();
+                        AppendRuns(text, line, int.MaxValue, int.MaxValue, false);
+                        totalChars += text.Length();
+                        items.AddItem(count, CreateRow(text, note.Id));
+                    }
+
                     count++;
                 }
         }
@@ -391,6 +415,15 @@ public static class WidgetRenderer
             colors.Set(row, ResourceConstant.Id.line, "setTextColor", p => p.Text);
             row.SetTextViewText(ResourceConstant.Id.line, text);
             row.SetOnClickFillInIntent(ResourceConstant.Id.line, WidgetIntents.FillInNote(noteId));
+            return row;
+        }
+
+        // A separator line or entry: the whole row's width at any depth, as in the cards
+        private RemoteViews CreateSeparatorRow(Guid noteId)
+        {
+            var row = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_separator);
+            colors.Set(row, ResourceConstant.Id.separator_line, "setBackgroundColor", p => p.Separator);
+            row.SetOnClickFillInIntent(ResourceConstant.Id.separator_row, WidgetIntents.FillInNote(noteId));
             return row;
         }
 
@@ -410,10 +443,16 @@ public static class WidgetRenderer
         #region Checklists
         /// <summary>
         ///     One checklist entry: "☐ " or "☑ ", indented by its depth; a collapsed entry gets "▸ " and the number of entries it hides.
-        ///     A ticked entry is struck through and muted, its coloured text included.
+        ///     A ticked entry is struck through and muted, its coloured text included. A separator entry is only its line.
         /// </summary>
         private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
         {
+            if (TextFormat.IsSeparator(entry.Item.Text))
+            {
+                AppendSeparator(builder);
+                return;
+            }
+
             var start     = builder.Length();
             var isChecked = entry.Item.Checked;
             builder.Append(isChecked
@@ -429,7 +468,7 @@ public static class WidgetRenderer
             var cut  = AppendRuns(builder, TextFormat.Parse(entry.Item.Text), Math.Max(maxChars, 0), int.MaxValue, isChecked);
             var tail = builder.Length();
             if (cut)
-                builder.Append("…");
+                AppendEllipsis(builder);
 
             if (entry.Hidden > 0)
                 builder.Append($" ({entry.Hidden})");
@@ -461,6 +500,12 @@ public static class WidgetRenderer
             var lines = 1;
             foreach (var run in runs)
             {
+                if (run.Separator)
+                {
+                    AppendSeparator(builder);
+                    continue;
+                }
+
                 var length = run.Text.Length;
                 var cut    = false;
                 for (var i = 0; i < run.Text.Length; i++)
@@ -536,6 +581,43 @@ public static class WidgetRenderer
             }
         }
 
+        /// <summary>
+        ///     A separator line on a line of its own. RemoteViews keep only the platform's own spans, so the line is the background of a paragraph
+        ///     <see cref="separatorLine" /> high, between two empty paragraphs <see cref="separatorSpace" /> high. A paragraph's background spans the text's whole width,
+        ///     whatever the paragraph's indentation. The separator ends without a line break: a separator run's line break is in the next run.
+        /// </summary>
+        private void AppendSeparator(SpannableStringBuilder builder)
+        {
+            if (builder.Length() > 0 && builder.CharAt(builder.Length() - 1) != '\n')
+                builder.Append("\n");
+
+            var start = builder.Length();
+            AppendSeparatorParagraph(builder, separatorSpace, null);
+            builder.Append("\n");
+            AppendSeparatorParagraph(builder, separatorLine, colors.Current.Separator);
+            builder.Append("\n");
+            AppendSeparatorParagraph(builder, separatorSpace, null);
+
+            // Tiny text, so the font's own padding at the start or the end of a card's text doesn't make the separator taller
+            builder.SetSpan(new RelativeSizeSpan(0.1f), start, builder.Length(), SpanTypes.ExclusiveExclusive);
+        }
+
+        // A paragraph of the given height that holds only a zero-width space
+        private static void AppendSeparatorParagraph(SpannableStringBuilder builder, int height, Color? background)
+        {
+            var start = builder.Length();
+            builder.Append(SeparatorMark);
+            builder.SetSpan(new LineHeightSpanStandard(height), start, builder.Length(), SpanTypes.ExclusiveExclusive);
+            if (background is {} color)
+                builder.SetSpan(new LineBackgroundSpanStandard(color), start, builder.Length(), SpanTypes.ExclusiveExclusive);
+        }
+
+        // "…" after text that was cut: after a separator, on a line of its own
+        private static void AppendEllipsis(SpannableStringBuilder builder)
+            => builder.Append(builder.Length() > 0 && builder.CharAt(builder.Length() - 1) == SeparatorMark
+                                  ? "\n…"
+                                  : "…");
+
         // The runs without the white space at their end
         private static List<FormatRun> TrimEnd(List<FormatRun> runs)
         {
@@ -557,7 +639,7 @@ public static class WidgetRenderer
     }
 
     /// <summary>
-    ///     What names a note: its title, else its first line or entry without format tags; null for an empty note.
+    ///     What names a note: its title, else its first line or entry without format tags and separators; null for an empty note.
     /// </summary>
     public static string? GetHeadline(WidgetNoteData note)
     {
@@ -565,13 +647,16 @@ public static class WidgetRenderer
             return note.Title.Trim();
 
         var first = note.Type == NoteType.Checklist
-                        ? note.Items?.FirstOrDefault()?.Text
+                        ? note.Items?.FirstOrDefault(item => !TextFormat.IsSeparator(item.Text))?.Text
                         : note.Text;
 
         return first is null
                    ? null
-                   : TextFormat.Strip(first).Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line))?.Trim();
+                   : TextFormat.Strip(first).Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !TextFormat.IsSeparator(line))?.Trim();
     }
+
+    private static int Dip(Context context, float value)
+        => (int) TypedValue.ApplyDimension(ComplexUnitType.Dip, value, context.Resources!.DisplayMetrics);
 
     /// <summary>
     ///     A checklist entry the widget shows: the children of collapsed entries are hidden and counted.

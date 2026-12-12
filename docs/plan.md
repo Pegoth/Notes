@@ -699,8 +699,8 @@ builder.Build().Run();
 - A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. The row is there even without a title.
 - A pinned note has an `mdi-pin` marker (label "Pinned") before Edit (P11).
 - The content:
-  - text notes: `pre-wrap`, with their formats (P12, §3.11);
-  - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden. Entry texts show their formats too (P12).
+  - text notes: `pre-wrap`, with their formats (P12, §3.11) and separator lines (P13, §3.11);
+  - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden. Entry texts show their formats too (P12), and a separator entry is only its line (P13).
 - A group chip (home page only).
 - A drag handle (`mdi-drag`).
 - **Opening by a click** (P11): at 600 px and wider (`!xs`, where the editor isn't fullscreen) a click on the card opens the editor too, with a pointer cursor; below 600 px only Edit does. A click that ends a text selection, or lands on a control (`a`, `button`, `input`, `textarea`, `[role=button]`) or on an entry's text, doesn't open it. It is a plain `click` listener: `@click` on `v-card` would make the card a link, with a ripple over text being selected. From P7.1 to P11 the card had no click handler at all.
@@ -777,7 +777,7 @@ builder.Build().Run();
   - Any other line starts an entry. Its depth is `min(floor(spaces / 2), previous depth + 1, 7)`, and indentation beyond that stays in its text. A leading `[x] ` marks it checked and `[ ] ` unchecked; either is stripped. A line without a marker is unchecked.
   - Text written in the older format (markers only on checked entries) and hand-written lists still convert as before, except that a line indented 4 or more spaces past the previous entry now continues it.
 - The limits count entries (2000) and each joined entry's text (2000 characters).
-- Formats that run across entries are closed and reopened in each entry (P12, §3.11).
+- Formats that run across entries are closed and reopened in each entry (P12, §3.11). Separator entries get no tags, so they stay separators (P13).
 
 **Remote changes** to the open note are kept in `pendingServer` and merged when the editor closes. If `localVersion` changes from outside (another tab), the editor model reloads.
 
@@ -1017,7 +1017,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - 426 (completing §3.9): `updateOutdatedClient()` runs `registration.update()` and, when a new worker is installing or waiting, applies it as soon as it is installed, without the prompt. Without a controlling worker (dev, unsupported browsers) the P3 rule stays: a plain reload at most once a minute. When neither helps, `errors.ClientOutdated` is shown once per page load, because error alerts don't time out and background syncs keep getting 426.
 - `services/storage.ts`: the login page calls `navigator.storage.persist()` without awaiting it (Firefox asks the user; Chrome decides by itself and says no to a site that isn't installed or used often). The Settings Sync card shows "Storage on this device" as persistent, may be cleared, or unsupported (outside secure contexts), with an "Ask to keep" button in the card actions while it isn't persistent. That button is also the way in for users who logged in before P8.
 
-### 3.11 Text formatting (P12)
+### 3.11 Text formatting (P12, P13)
 **Syntax**
 - Formats are tags in a text note's text and in checklist entry texts: an opening tag `${name}` or `${name:value}` (`=` works too) and a closing tag `${/name}`. The tags are ordinary text, so the server, the database, the sync protocol and the merge code are unchanged.
 
@@ -1038,18 +1038,26 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - **Shown as typed:** a tag without its partner, an unknown name, a missing, extra or invalid value (`${b:1}`, `${s:7}`, `${c:white}`), spaces inside the braces, and a closing tag with a value. There is no escape: a pair of tags is always a format.
 - Titles are never formatted.
 
+**Separators** (P13, added after 1.2.0)
+- A line of three or more hyphens and nothing else (`---`, `----------`) is a separator: outside the editor it is drawn as a line across the note, and the editor shows the hyphens as typed. A checklist entry like that is a separator entry.
+- The line counts as typed: spaces around the hyphens, other characters, or a tag on the line (`${b}---${/b}`, even an empty pair) make it text. Only `\n` ends a line, so `---\r` is text. A separator inside a format (`${b}a\n---\nb${/b}`) is still a separator, and the format goes on after it.
+- Its colour is the theme's text colour at 38% (#61000000 on light, #61FFFFFF on dark), lighter than the text and darker than the card borders and the widgets' dividers (12%), so it doesn't look like the end of the note. It is 1 px (1 dp) thick.
+
 **Parsers**
-- `utils/textFormat.ts` (`parseFormatted`, `findFormatPairs`) and `Notes.Droid/Formatting/TextFormat.cs` (`Parse`, `Strip`, `SplitLines`) work the same way:
+- `utils/textFormat.ts` (`parseFormatted`, `findFormatPairs`, `isSeparatorLine`) and `Notes.Droid/Formatting/TextFormat.cs` (`Parse`, `Strip`, `SplitLines`, `IsSeparator`) work the same way:
   1. Find the tags with one regex.
   2. Pair them with a stack per command; unpaired tags stay text.
-  3. Sweep the text with the active values into flat runs, and merge neighbours with the same style.
+  3. Find the separator lines by splitting at `\n` (no multiline regex, whose line ends differ between JavaScript and .NET).
+  4. Sweep the text with the active values into flat runs, and merge neighbours with the same style. A separator line holds no tag, so it lies inside one stretch of text between tags; it becomes a run of its own (`separator: true`, its hyphens as the text, no style) that never merges. The line breaks around it stay in the neighbouring runs.
 - Both match names with `[A-Za-z]` and sizes with `[0-4]`, so the Unicode rules of JavaScript and .NET regexes can't make them differ.
 - Both are held to `utils/textFormat.cases.json` (input → runs, and the colour and size tables). vitest reads it; `Notes.API.Tests` compiles `TextFormat.cs` in as a linked file (a net11.0 project can't reference the Android one) and copies the JSON to its output. Add cases there, not to either test.
 
 **Display**
 - `FormattedText` renders the runs as spans (`v-text`, never `v-html`). The colour comes from `useTheme`, sizes are `em`, and a script is `position: relative` with a `top` offset (power −0.4, subscript +0.2 of the surrounding size), so it doesn't make its line taller.
-- On the cards it shows text notes and entry texts. `ChecklistPreview` uses it only for entries that contain `${`, so plain entries cost nothing more. Coloured text in a ticked entry is drawn at the muted opacity.
+- On the cards it shows text notes and entry texts. `ChecklistPreview` uses it only for entries that contain `${` or `---` (`hasFormatting`), so plain entries cost nothing more. Coloured text in a ticked entry is drawn at the muted opacity.
 - Formats in all 2000 entries of a card added about 10 ms to the notes page on `publish:local`.
+- A separator run is an `inline-block` span, 100% wide with a top border, `vertical-align: middle`. The line breaks around it are text, so it fills one line of its own, as its hyphens do in the editor. The colour is the global `.format-separator` class (`styles/site.css`).
+- `ChecklistPreview` draws a separator entry as only its line: no checkbox, from its depth's indentation (after its chevron, if it has children) to the end of the row, centred in a row as tall as the others. It can't be ticked on the card, and a ticked one looks the same. An entry with a separator among other lines keeps its checkbox, and its text grows to the row's width so the line spans it.
 
 **Editor** (`NoteFormatBar`, `FormatHelpDialog`)
 - A format bar under the toolbar, for both note types: Bold, Italic, Underline, Colour (a menu of swatches with their names), Size (a menu of 0–4, each at its size), Superscript and Subscript, then Preview and Help at the end. The buttons are compact, have tooltips and use `mousedown.prevent`, so the textarea keeps the focus and the phone keyboard stays open.
@@ -1060,9 +1068,9 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - A colour or size with a different value only replaces the opening tag.
 - **Writing:** `applyEdit` uses `execCommand("insertText")` (or `"delete"`), so Ctrl+Z undoes it and its `input` event saves the change the usual way. It falls back to `setRangeText` plus an `input` event. A change that would pass the limit (100 000 characters for text, 2000 for an entry) shows a warning and does nothing.
 - **Preview** (eye ↔ pencil): a text note shows `FormattedText`, and a checklist shows `ChecklistPreview`, where ticking and collapsing work as on the cards. The format buttons are disabled, and Tab from the title moves on as usual. The editor always opens in edit mode.
-- **Help:** every command with both spellings and a rendered example, the colours, the sizes and the rules, in English and Hungarian. The table has two columns (the example sits under the name), so it fits a phone. The tags are built in the script, never in i18n messages, because vue-i18n reads braces as placeholders.
+- **Help:** every command with both spellings and a rendered example, the colours, the sizes, the separator (P13, its hyphens beside the drawn line) and the rules, in English and Hungarian. The table has two columns (the example sits under the name), so it fits a phone. The tags are built in the script, never in i18n messages, because vue-i18n reads braces as placeholders.
 
-**Text → checklist** (`textToChecklist`): a pair that is open across the end of an entry is closed at that end and reopened at the start of the next entry, with its original opening tag. Closing tags go in reverse order, so every entry is balanced. Empty entries are left alone, and unpaired tags stay as typed. If balancing makes an entry longer than 2000 characters, the conversion is refused. Checklist → text is unchanged.
+**Text → checklist** (`textToChecklist`): a pair that is open across the end of an entry is closed at that end and reopened at the start of the next entry, with its original opening tag. Closing tags go in reverse order, so every entry is balanced. Empty entries and separator entries are left alone (tags would make a separator text), and unpaired tags stay as typed. If balancing makes an entry longer than 2000 characters, the conversion is refused. Checklist → text is unchanged.
 
 ---
 
@@ -1242,6 +1250,12 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - The Single widget parses the whole text before it cuts it into rows (`TextFormat.SplitLines`), so a format can run across rows.
 - In a ticked entry, the box and the hidden-entry count get the muted colour. Coloured runs keep their colour at the muted colour's alpha, and the rest gets the muted colour, so no two colour spans overlap. The whole entry is struck through.
 - `GetHeadline` strips the tags (`TextFormat.Strip`), so a title taken from the first line and the Single widget's configure list show plain text.
+
+**Details settled in P13** (separators, §3.11)
+- In a card's text (All and Group widgets) RemoteViews keep only the platform's parcelable spans, so `AppendSeparator` draws the line as three paragraphs that each hold a zero-width space: an 8 dp space, the 1 dp line, an 8 dp space. `LineHeightSpan.Standard` sets each paragraph's height, `LineBackgroundSpan.Standard` fills the middle one with the separator colour, and `RelativeSizeSpan(0.1)` keeps the font's own padding from making it taller at the start or end of the text. A paragraph background spans the text's whole width, so a nested separator entry ignores its indentation there. A separator entry has no box, strike-through or hidden-entry count. A "…" right after a separator goes on a line of its own.
+- The Single widget gives a separator line or entry its own row, `widget_separator` (a 1 dp `FrameLayout` with 12 dp above and below, about as tall as a text row), so the collection has three view types. An entry with a separator among other lines stays one row and uses the spans.
+- The separator colour is `Palette.Separator` (and `@color/widget_separator` for the layout's first frame): #61000000 light, #61FFFFFF dark. The spans take the app's theme, as coloured text does; the row's line follows the launcher's night mode until the app reports a theme.
+- `GetHeadline` skips separator lines, and for checklists it starts at the first entry that isn't a separator.
 
 ### 4.5 Background refresh
 **Cache:** `FilesDir/widget-cache.json` holds `{source: App|Server, pending, revision, data}`. Writes go to a temp file followed by `File.Move(overwrite: true)`, under a process-wide `SemaphoreSlim`.
@@ -1434,6 +1448,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 | P10 | Widgets and Android CI | Providers, renderer (including collapse markers), configure activities, cache, refresh job and scheduler, device-token flow, snapshot publisher, `android.yml` | §8 Android checklist; CI produces a signed APK |
 | P11 | Pins, group order and hidden groups, editing and input (added after 1.0.1) | `Pinned`, group `SortKey` and `HiddenFromHome` with the `GroupOrderAndPins` migration and `GroupKeyBackfill` (§2.4), protocol 2 (§2.7); Dexie v2 (§3.7); pinned and normal sections, the pin button, a card click opening the editor from 600 px, ticking only by the entry text or box, the coarse-pointer card scrollbar, pull to sync (§3.4, §3.5); the editor's Tab and Shift+Tab focus rules, the title focused for new notes, checklist indent and unindent (§3.5, §3.6); group order and hiding in Settings (§3.3); the widget pin icon and the All widget leaving out hidden groups (§4.4); version 1.1.0 | `dotnet test`: the new fields round-trip and count as changes, the backfill is alphabetical per user, protocol 1 → 426; vitest: merge tables, the Dexie upgrade, per-section tie repair, `indentItem`/`outdentItem`; Playwright at 1280 and 390×844: pinning, drags staying in their section, card clicks, the focus table, indent and unindent, hidden and reordered groups in a second profile; emulator: the card scrollbar, pull to sync in the app, the widgets |
 | P12 | Text formatting (added after 1.1.1) | The tag syntax and the TypeScript parser with shared cases (§3.11); formatted cards, the editor's format bar, preview and help (§3.4, §3.5, §3.11); formats balanced in text → checklist (§3.5, §3.11); the C# parser and formatted widgets (§4.4); version 1.2.0 | vitest: the shared cases, `toggleFormat`, the conversion; `dotnet test`: the shared cases in C#; Playwright at 1280 and 390×844 in both themes and languages: wrapping and unwrapping in a text note and an entry, Ctrl+Z, the menus, the preview with ticking, help, cards, the conversion; a formatted 2000-entry card on `publish:local`; emulator: the format bar with the keyboard open, the widgets |
+| P13 | Separators (added after 1.2.0) | Separator lines and entries in both parsers with shared cases (§3.11); drawn on cards, in the editor's preview and help (§3.4, §3.11); separator entries left alone in text → checklist (§3.5, §3.11); separators in the widgets (§4.4); version 1.3.0 | vitest: the shared cases, `isSeparatorLine`, the conversion; `dotnet test`: the shared cases and `IsSeparator` in C#; Playwright: cards of a text note and a checklist with separators (nested, with children, ticked, inside a format, inside a multi-line entry) at 1280 in both themes, the editor in edit mode and preview and help at 390×844, help in both languages; emulator: the app, the All widget's cards, the Single widget's rows for a text note and a checklist, both themes |
 
 ## 7. Progress tracking (required by the pre-plan)
 **CLAUDE.md** sections:

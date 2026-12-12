@@ -13,10 +13,13 @@ public enum FormatScript
 
 /// <summary>
 ///     A piece of text with one look. <see cref="Size" /> is null for the normal size.
+///     A separator line is a run of its own, with its hyphens as the text and no look.
 /// </summary>
 public sealed record FormatRun
 {
     public required string Text { get; init; }
+
+    public bool Separator { get; init; }
 
     public bool Bold { get; init; }
 
@@ -33,13 +36,15 @@ public sealed record FormatRun
     // Superscripts and subscripts, outermost first
     public IReadOnlyList<FormatScript> Scripts { get; init; } = [];
 
+    // Separators never join their neighbours
     public bool HasSameStyle(FormatRun other)
-        => Bold == other.Bold && Italic == other.Italic && Underline == other.Underline && Color == other.Color && Size == other.Size && Scripts.SequenceEqual(other.Scripts);
+        => !Separator && !other.Separator && Bold == other.Bold && Italic == other.Italic && Underline == other.Underline && Color == other.Color && Size == other.Size && Scripts.SequenceEqual(other.Scripts);
 }
 
 /// <summary>
 ///     Text formatting (plan §3.11): <c>${name}</c> or <c>${name:value}</c> (also <c>${name=value}</c>) opens a format and <c>${/name}</c> closes it.
 ///     A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
+///     A line of three or more hyphens and nothing else is a separator.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat
@@ -90,12 +95,19 @@ public static partial class TextFormat
     public static readonly IReadOnlyList<float> Sizes = [0.8f, 1f, 1.25f, 1.5f, 2f];
 
     /// <summary>
-    ///     The text as runs of one look each, without the tags that pair up. Text without tags is one run; empty text has none.
+    ///     Whether the line, as typed, is a separator: three or more hyphens and nothing else.
+    /// </summary>
+    public static bool IsSeparator(string line)
+        => line.Length >= 3 && !line.AsSpan().ContainsAnyExcept('-');
+
+    /// <summary>
+    ///     The text as runs of one look each, without the tags that pair up, and with each separator line as a run of its own. Text without tags and separators is one run; empty text has none.
     /// </summary>
     public static List<FormatRun> Parse(string text)
     {
-        var pairs = FindPairs(text);
-        if (pairs.Count == 0)
+        var pairs      = FindPairs(text);
+        var separators = FindSeparators(text);
+        if (pairs.Count == 0 && separators.Count == 0)
             return text.Length == 0
                        ? []
                        : [new() { Text = text }];
@@ -107,7 +119,7 @@ public static partial class TextFormat
         var runs   = new List<FormatRun>();
         var active = new List<Pair>();
 
-        void Add(int start, int end)
+        void AddText(int start, int end)
         {
             if (start == end)
                 return;
@@ -117,6 +129,27 @@ public static partial class TextFormat
                 runs[^1] = runs[^1] with { Text = runs[^1].Text + run.Text };
             else
                 runs.Add(run);
+        }
+
+        // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
+        var nextSeparator = 0;
+
+        void Add(int start, int end)
+        {
+            for (; nextSeparator < separators.Count && separators[nextSeparator].Start < end; nextSeparator++)
+            {
+                var (separatorStart, separatorEnd) = separators[nextSeparator];
+                AddText(start, separatorStart);
+                runs.Add(new()
+                {
+                    Text      = text[separatorStart..separatorEnd],
+                    Separator = true
+                });
+
+                start = separatorEnd;
+            }
+
+            AddText(start, end);
         }
 
         var position = 0;
@@ -206,6 +239,29 @@ public static partial class TextFormat
             Size      = size,
             Scripts   = scripts
         };
+    }
+
+    // Where the separator lines are, without their line breaks
+    private static List<(int Start, int End)> FindSeparators(string text)
+    {
+        var separators = new List<(int Start, int End)>();
+        if (!text.Contains("---", StringComparison.Ordinal))
+            return separators;
+
+        // Only '\n' ends a line, as in the SPA
+        for (var start = 0; start <= text.Length;)
+        {
+            var end = text.IndexOf('\n', start);
+            if (end == -1)
+                end = text.Length;
+
+            if (IsSeparator(text[start..end]))
+                separators.Add((start, end));
+
+            start = end + 1;
+        }
+
+        return separators;
     }
 
     // The tags that pair up, ordered by their opening tags

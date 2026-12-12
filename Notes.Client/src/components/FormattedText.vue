@@ -1,19 +1,22 @@
 <template>
   <!-- One span per run, set with v-text so the template adds no whitespace: the parent keeps the text's own line breaks (pre-wrap) -->
   <span class="formatted-text">
-    <span
-      v-for="(run, i) in runs"
-      :key="i"
-      :class="{
-        'formatted-text__bold': run.bold,
-        'formatted-text__italic': run.italic,
-        'formatted-text__underline': run.underline,
-        'formatted-text__colored': run.color,
-        'formatted-text__script': run.scripts
-      }"
-      :style="styleOf(run)"
-      v-text="run.text"
-    />
+    <template v-for="(run, i) in runs" :key="i">
+      <span v-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
+
+      <span
+        v-else
+        :class="{
+          'formatted-text__bold': run.bold,
+          'formatted-text__italic': run.italic,
+          'formatted-text__underline': run.underline,
+          'formatted-text__colored': run.color,
+          'formatted-text__script': run.scripts
+        }"
+        :style="styleOf(run)"
+        v-text="run.text"
+      />
+    </template>
   </span>
 </template>
 
@@ -71,5 +74,12 @@
 
   .formatted-text__script {
     position: relative;
+  }
+
+  /* As wide as the text, in the middle of a line of its own: the line breaks around it stay in the text, so it takes one line, as its hyphens do in the editor */
+  .formatted-text__separator {
+    display: inline-block;
+    vertical-align: middle;
+    width: 100%;
   }
 </style>
