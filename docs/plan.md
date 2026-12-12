@@ -1371,6 +1371,7 @@ The app is sideloaded from the GitHub Releases of `android.yml`, so it updates i
 - A declined confirmation reports `STATUS_FAILURE_ABORTED`, a wrong key `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (in the toast, cut to two lines). A cancelled download abandons the session, and none is left behind.
 - The trimmed Release build shows .NET's exception messages as resource keys (`net_http_message_not_success_statuscode_reason`), so the checker reports a failed status as `HTTP <code>`, and timeouts as `timeout`.
 - The download follows GitHub's redirect without the token; the fake storage host refused any request that carried one, and it got none.
+- The real token works: a manual `android.yml` run built the APK without the missing-secret warning, and on the user's phone its "Check now" against the GitHub API said up to date (against `android-v1.3.0`).
 
 ## 5. Docker, CI/CD, VS Code
 
