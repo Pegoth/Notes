@@ -5,7 +5,8 @@
     :data-entry-id="item.id"
   >
     <div :aria-label="t('move')" class="checklist-row__handle d-flex align-center justify-center" role="button" @pointerdown="emit('drag-start', $event, item.id, depth)">
-      <v-icon icon="mdi-drag-vertical" />
+      <!-- Smaller than the row, so the handles of neighbouring rows don't run together -->
+      <v-icon icon="mdi-drag-vertical" size="small" />
     </div>
 
     <div class="checklist-row__indent" :style="{ width: `${depth * INDENT_WIDTH}px` }" />
@@ -170,11 +171,13 @@
 </script>
 
 <style scoped>
-  /* Rows out of view skip layout: with long lists, the dialog's flex layout would otherwise measure every row on each keystroke */
+  /* A row is one line of text, spaced like the lines of a text note; the controls are as tall as the row. Rows out of view skip layout: with long lists, the dialog's flex layout would otherwise measure every row on each keystroke. */
   .checklist-row {
-    contain-intrinsic-size: auto 40px;
+    --checklist-row-height: 24px;
+
+    contain-intrinsic-size: auto var(--checklist-row-height);
     content-visibility: auto;
-    min-height: 40px;
+    min-height: var(--checklist-row-height);
   }
 
   .checklist-row:focus-within {
@@ -189,7 +192,7 @@
     color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
     cursor: grab;
     flex: none;
-    height: 40px;
+    height: var(--checklist-row-height);
     touch-action: none;
     width: 24px;
   }
@@ -200,14 +203,13 @@
 
   .checklist-row__chevron {
     flex: none;
-    height: 32px;
-    margin-block: 4px;
+    height: var(--checklist-row-height);
     width: 32px;
   }
 
   .checklist-row__checkbox {
     flex: none;
-    height: 40px;
+    height: var(--checklist-row-height);
     width: 40px;
   }
 
@@ -227,10 +229,10 @@
     border: 0;
     font: inherit;
     grid-area: 1 / 1 / 2 / 2;
-    line-height: 24px;
+    line-height: var(--checklist-row-height);
     margin: 0;
     overflow-wrap: anywhere;
-    padding: 8px 4px;
+    padding: 0 4px;
     white-space: pre-wrap;
   }
 
@@ -249,6 +251,7 @@
 
   .checklist-row__remove {
     flex: none;
+    height: var(--checklist-row-height);
     visibility: hidden;
   }
 

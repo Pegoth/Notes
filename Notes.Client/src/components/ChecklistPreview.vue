@@ -99,28 +99,30 @@
 </script>
 
 <style scoped>
+  /* A row is one line of text, spaced like the lines of a text note (16 px text at line height 1.5) */
   .checklist-preview {
-    --checklist-control-size: 28px;
+    --checklist-row-height: 24px;
+    --checklist-control-width: 28px;
   }
 
-  /* Touch targets of at least 40 px on touch screens */
+  /* Wider controls on touch screens; the entry's text ticks it too */
   @media (pointer: coarse) {
     .checklist-preview {
-      --checklist-control-size: 40px;
+      --checklist-control-width: 40px;
     }
   }
 
   /* Rows out of view skip layout and paint, since a card shows every entry */
   .checklist-preview__entry {
-    contain-intrinsic-size: auto var(--checklist-control-size);
+    contain-intrinsic-size: auto var(--checklist-row-height);
     content-visibility: auto;
     line-height: 1.5;
   }
 
   .checklist-preview__control {
     flex: none;
-    height: var(--checklist-control-size);
-    width: var(--checklist-control-size);
+    height: var(--checklist-row-height);
+    width: var(--checklist-control-width);
   }
 
   /* Centred in a row as tall as the others */
@@ -130,7 +132,7 @@
   }
 
   .checklist-preview__entry:has(> .checklist-preview__separator) {
-    min-height: var(--checklist-control-size);
+    min-height: var(--checklist-row-height);
   }
 
   .checklist-preview__more {
@@ -148,7 +150,6 @@
     flex: 0 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
-    padding-block: calc((var(--checklist-control-size) - 1.5em) / 2);
     padding-inline-start: 2px;
     white-space: pre-wrap;
   }
