@@ -18,6 +18,7 @@ declare module 'vue' {
     ChecklistEditor: typeof import('./components/ChecklistEditor.vue')['default']
     ChecklistPreview: typeof import('./components/ChecklistPreview.vue')['default']
     ChecklistRow: typeof import('./components/ChecklistRow.vue')['default']
+    CodeBlock: typeof import('./components/CodeBlock.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
     DarkModeToggle: typeof import('./components/DarkModeToggle.vue')['default']
     FormatHelpDialog: typeof import('./components/FormatHelpDialog.vue')['default']

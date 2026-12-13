@@ -9,11 +9,12 @@ function apply(text: string, edit: FormatEdit): string {
 }
 
 // Runs toggleFormat on a text whose selection is marked by [ and ]
-function toggle(marked: string, command: FormatCommand, value?: string): string {
+function toggle(marked: string, command: FormatCommand, value?: string): string | undefined {
   const start = marked.indexOf("[")
   const end = marked.indexOf("]") - 1
   const text = marked.replace("[", "").replace("]", "")
-  return apply(text, toggleFormat(text, start, end, command, value))
+  const edit = toggleFormat(text, start, end, command, value)
+  return edit && apply(text, edit)
 }
 
 describe("toggleFormat", () => {
@@ -57,12 +58,47 @@ describe("toggleFormat", () => {
   it("leaves other commands' tags alone", () => {
     expect(toggle("${i}[x]${/i}", "bold")).toBe("${i}${b}[x]${/b}${/i}")
   })
+
+  it("formats nothing that starts or ends in code", () => {
+    expect(toggle("${code}a[b]c${/code}", "bold")).toBeUndefined()
+    expect(toggle("[a${code}b]${/code}", "color", "red")).toBeUndefined()
+    expect(toggle("[a${code}b${/code}]", "bold")).toBe("${b}[a${code}b${/code}]${/b}")
+  })
+})
+
+describe("toggleFormat with code", () => {
+  it("makes inline code inside a line", () => {
+    expect(toggle("a [b] c", "code")).toBe("a ${code}[b]${/code} c")
+    expect(toggle("ab[]", "code")).toBe("ab${code}[]${/code}")
+    expect(toggle("[a]b", "code")).toBe("${code}[a]${/code}b")
+  })
+
+  it("makes a block of whole lines", () => {
+    expect(toggle("x\n[a\nb]\ny", "code")).toBe("x\n${code}\n[a\nb]\n${/code}\ny")
+    expect(toggle("[a]", "code")).toBe("${code}\n[a]\n${/code}")
+    expect(toggle("x\n[]\ny", "code")).toBe("x\n${code}\n[]\n${/code}\ny")
+  })
+
+  it("leaves a selected line's break after the block", () => {
+    expect(toggle("[a\n]b", "code")).toBe("${code}\n[a]\n${/code}\nb")
+  })
+
+  it("takes code away from inside it or around it", () => {
+    expect(toggle("a ${code}b[c]d${/code} e", "code")).toBe("a b[c]d e")
+    expect(toggle("a [${code}bcd${/code}] e", "code")).toBe("a [bcd] e")
+    expect(toggle("x\n${code}\n[a\nb]\n${/code}\ny", "code")).toBe("x\n[a\nb]\ny")
+    expect(toggle("${code}\n[]a\n${/code}", "code")).toBe("[]a")
+  })
+
+  it("does nothing across the edge of other code", () => {
+    expect(toggle("[a ${code}b]${/code}", "code")).toBeUndefined()
+  })
 })
 
 describe("editedLength", () => {
   it("counts the text after the edit", () => {
     const text = "abc"
-    expect(editedLength(text, toggleFormat(text, 1, 2, "bold"))).toBe(3 + "${b}${/b}".length)
-    expect(editedLength("${b}x${/b}", toggleFormat("${b}x${/b}", 4, 5, "bold"))).toBe(1)
+    expect(editedLength(text, toggleFormat(text, 1, 2, "bold")!)).toBe(3 + "${b}${/b}".length)
+    expect(editedLength("${b}x${/b}", toggleFormat("${b}x${/b}", 4, 5, "bold")!)).toBe(1)
   })
 })

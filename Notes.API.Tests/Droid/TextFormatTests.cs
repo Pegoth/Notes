@@ -64,6 +64,11 @@ public class TextFormatTests
                                                                                               ? "power"
                                                                                               : "subscript"));
 
+        if (run.Code != FormatCode.None)
+            properties["code"] = run.Code == FormatCode.Inline
+                                     ? "inline"
+                                     : "block";
+
         return JsonSerializer.Serialize(properties);
     }
 
@@ -109,6 +114,19 @@ public class TextFormatTests
         Assert.True(Assert.Single(lines[1]).Separator);
         Assert.True(Assert.Single(lines[2]).Bold);
     }
+
+    [Fact]
+    public void SplitLines_KeepsTheEmptyLinesOfACodeBlock()
+    {
+        var lines = TextFormat.SplitLines(TextFormat.Parse("a\n${code}\n\nx\n\n${/code}\n\nb"));
+
+        Assert.Equal(["a", "", "x", "", "", "b"], lines.Select(line => string.Join("|", line.Select(run => run.Text))));
+        Assert.Equal([false, true, true, true, false, false], lines.Select(line => line.Any(run => run.Code == FormatCode.Block)));
+    }
+
+    [Fact]
+    public void Strip_LeavesCodeAsTyped()
+        => Assert.Equal("a\n${b}x${/b}\nb", TextFormat.Strip("a\n${code}\n${b}x${/b}\n${/code}\nb"));
 
     [Fact]
     public void Strip_LeavesTheShownText()

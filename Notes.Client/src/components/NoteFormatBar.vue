@@ -142,7 +142,8 @@
 
   const trailing: { command: FormatCommand, icon: string }[] = [
     { command: "power", icon: "mdi-format-superscript" },
-    { command: "subscript", icon: "mdi-format-subscript" }
+    { command: "subscript", icon: "mdi-format-subscript" },
+    { command: "code", icon: "mdi-code-braces" }
   ]
 
   const colorNames = Object.keys(FORMAT_COLORS) as FormatColor[]
@@ -166,6 +167,7 @@
   "size": "Size",
   "power": "Superscript",
   "subscript": "Subscript",
+  "code": "Code",
   "preview": "Preview",
   "edit": "Edit",
   "help": "Formatting help",
@@ -194,6 +196,7 @@
   "size": "Méret",
   "power": "Felső index",
   "subscript": "Alsó index",
+  "code": "Kód",
   "preview": "Előnézet",
   "edit": "Szerkesztés",
   "help": "Formázási súgó",

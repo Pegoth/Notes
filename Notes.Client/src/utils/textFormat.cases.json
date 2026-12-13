@@ -192,6 +192,52 @@
       "input": "--\n --- \n---a\n- - -\n———\n---\r\nx ---",
       "runs": [{ "text": "--\n --- \n---a\n- - -\n———\n---\r\nx ---" }]
     },
-    { "name": "a tag on the line makes it text", "input": "${b}---${/b}\n---${b}${/b}", "runs": [{ "text": "---", "bold": true }, { "text": "\n---" }] }
+    { "name": "a tag on the line makes it text", "input": "${b}---${/b}\n---${b}${/b}", "runs": [{ "text": "---", "bold": true }, { "text": "\n---" }] },
+    { "name": "inline code", "input": "a ${code}x = 1${/code} b", "runs": [{ "text": "a " }, { "text": "x = 1", "code": "inline" }, { "text": " b" }] },
+    { "name": "code ignores case", "input": "${CODE}x${/Code}", "runs": [{ "text": "x", "code": "inline" }] },
+    { "name": "tags inside code are text", "input": "${code}${b}x${/b} ${c:red}${/code}", "runs": [{ "text": "${b}x${/b} ${c:red}", "code": "inline" }] },
+    {
+      "name": "a code block",
+      "input": "a\n${code}\nif (x) {\n  y()\n}\n${/code}\nb",
+      "runs": [{ "text": "a\n" }, { "text": "if (x) {\n  y()\n}", "code": "block" }, { "text": "\nb" }]
+    },
+    { "name": "a code block alone", "input": "${code}\nx\n${/code}", "runs": [{ "text": "x", "code": "block" }] },
+    {
+      "name": "empty lines in a code block",
+      "input": "${code}\n\nx\n\n${/code}",
+      "runs": [{ "text": "\nx\n", "code": "block" }]
+    },
+    { "name": "an empty code block disappears", "input": "a\n${code}\n\n${/code}", "runs": [{ "text": "a\n" }] },
+    { "name": "hyphens inside code are text", "input": "${code}\n---\n${/code}\n---", "runs": [{ "text": "---", "code": "block" }, { "text": "\n" }, { "text": "---", "separator": true }] },
+    {
+      "name": "code tags with text on their lines are inline",
+      "input": "${code}a\nb${/code}\nc ${code}\nd\n${/code}\n${code}\ne\n${/code} f",
+      "runs": [
+        { "text": "a\nb", "code": "inline" },
+        { "text": "\nc " },
+        { "text": "\nd\n", "code": "inline" },
+        { "text": "\n" },
+        { "text": "\ne\n", "code": "inline" },
+        { "text": " f" }
+      ]
+    },
+    { "name": "one line break between code tags is inline", "input": "${code}\n${/code}", "runs": [{ "text": "\n", "code": "inline" }] },
+    {
+      "name": "code inside a format",
+      "input": "${b}a ${code}x${/code}${/b}\n${c:red}\n${code}\ny\n${/code}\n${/c}",
+      "runs": [
+        { "text": "a ", "bold": true },
+        { "text": "x", "bold": true, "code": "inline" },
+        { "text": "\n" },
+        { "text": "\n", "color": "red" },
+        { "text": "y", "color": "red", "code": "block" },
+        { "text": "\n", "color": "red" }
+      ]
+    },
+    { "name": "the first closing code tag ends the code", "input": "${code}a${/code}b${/code}", "runs": [{ "text": "a", "code": "inline" }, { "text": "b${/code}" }] },
+    { "name": "an unclosed code tag stays as typed", "input": "${code}a ${b}b${/b}", "runs": [{ "text": "${code}a " }, { "text": "b", "bold": true }] },
+    { "name": "a closing tag inside code closes nothing", "input": "${b}a${code}${/b}${/code}", "runs": [{ "text": "${b}a" }, { "text": "${/b}", "code": "inline" }] },
+    { "name": "code next to code is joined", "input": "${code}a${/code}${code}b${/code}", "runs": [{ "text": "ab", "code": "inline" }] },
+    { "name": "code takes no value", "input": "${code:js}a${/code}", "runs": [{ "text": "${code:js}a${/code}" }] }
   ]
 }

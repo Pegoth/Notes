@@ -123,12 +123,12 @@
 
       <!-- The format bar acts on the text field that had the focus last -->
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
-        <template v-if="preview">
+        <div v-if="preview" class="note-editor__formatted">
           <div v-if="model.type === 'Text'" class="note-editor__preview text-body-1"><FormattedText :text="model.text ?? ''" /></div>
           <ChecklistPreview v-else :items="model.items ?? []" :note-id="noteId ?? ''" />
 
           <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis text-body-2 font-italic">{{ t("previewEmpty") }}</div>
-        </template>
+        </div>
 
         <v-textarea
           v-else-if="model.type === 'Text'"
@@ -560,7 +560,12 @@
       return
     }
 
+    // Nothing to do, for example a format inside code, whose tags would be text
     const edit = toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
+    if (!edit) {
+      return
+    }
+
     if (editedLength(textarea.value, edit) > (fields.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)) {
       addAlert({ type: "warning", message: t("formatTooLong") })
       return
@@ -639,6 +644,13 @@
     overflow-wrap: anywhere;
     padding-block: 6px;
     white-space: pre-wrap;
+  }
+
+  /* The preview has room to show code as typed: its long lines scroll sideways instead of wrapping */
+  .note-editor__formatted :deep(.code-block__lines) {
+    overflow-wrap: normal;
+    overflow-x: auto;
+    white-space: pre;
   }
 </style>
 

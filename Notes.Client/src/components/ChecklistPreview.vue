@@ -30,10 +30,10 @@
           @click="toggleChecked(item.id)"
         />
 
-        <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line in the text makes it as wide as the row. -->
+        <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
         <span
           class="checklist-preview__text"
-          :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': hasSeparator(item.text) }"
+          :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': isWide(item.text) }"
           @click="onTextClick(item.id)"
         ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
@@ -49,7 +49,7 @@
   import { useIntersectionObserver } from "@vueuse/core"
   import { useNotesStore } from "@/stores/notes.ts"
   import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
-  import { hasFormatting, isSeparatorLine } from "@/utils/textFormat.ts"
+  import { hasCodeBlock, hasFormatting, isSeparatorLine } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
@@ -88,9 +88,9 @@
     }
   }
 
-  // A multi-line entry with a separator line among its lines
-  function hasSeparator(text: string) {
-    return text.includes("---") && text.split("\n").some(line => isSeparatorLine(line))
+  // A multi-line entry with a separator line among its lines, or one with a code block
+  function isWide(text: string) {
+    return (text.includes("---") && text.split("\n").some(line => isSeparatorLine(line))) || hasCodeBlock(text)
   }
 
   function toggleCollapsed(id: string) {

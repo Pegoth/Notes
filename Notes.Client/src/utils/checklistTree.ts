@@ -1,5 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { findFormatPairs, isSeparatorLine } from "@/utils/textFormat.ts"
+import { findFormatPairs, type FormatPair, isSeparatorLine } from "@/utils/textFormat.ts"
 
 // The server's checklist limits (plan §2.4)
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -403,8 +403,18 @@ const uncheckedPrefix = "[ ] "
 // The further lines of an entry start this far past the entry's indentation, under the text after its marker
 const continuationIndent = " ".repeat(checkedPrefix.length)
 
+// Whether a line starting there is inside code: after an opening code tag, up to the line of its closing tag
+function isCodeLine(codes: readonly FormatPair[], lineStart: number) {
+  return codes.some(code => code.open.end <= lineStart && lineStart <= code.close.start)
+}
+
+function findCodes(text: string) {
+  return findFormatPairs(text).filter(pair => pair.command === "code")
+}
+
 /**
- * A checklist as text: one line per entry, two spaces per depth level and a "[ ] " or "[x] " marker. The further lines of a multi-line entry are indented to line up under its text. Ids and the collapsed flags are dropped.
+ * A checklist as text: one line per entry, two spaces per depth level and a "[ ] " or "[x] " marker. The further lines of a multi-line entry are indented to line up under its text,
+ * except lines inside code, which stay as typed. Ids and the collapsed flags are dropped.
  */
 export function checklistToText(items: readonly ChecklistItemData[]): string {
   const lines: string[] = []
@@ -413,10 +423,16 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
     const indent = indentUnit.repeat(depth)
     for (const item of entries) {
       const [first, ...further] = item.text.split("\n")
+      const codes = findCodes(item.text)
+      let lineStart = first!.length + 1
       lines.push(
         indent + (item.checked ? checkedPrefix : uncheckedPrefix) + first,
         // Empty lines are padded too, so they read back as part of the entry
-        ...further.map(line => indent + continuationIndent + line)
+        ...further.map(line => {
+          const inCode = isCodeLine(codes, lineStart)
+          lineStart += line.length + 1
+          return inCode ? line : indent + continuationIndent + line
+        })
       )
       visit(item.children, depth + 1)
     }
@@ -428,7 +444,7 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
 
 /**
  * Text as a checklist, the inverse of checklistToText.
- * - A line indented at least 4 spaces past the entry before it continues that entry's text.
+ * - A line indented at least 4 spaces past the entry before it continues that entry's text, and so does a line inside code (plan §3.11), as typed: code stays in one entry.
  * - Every other line is an entry. It can be at most one level deeper than the entry before it and at most 8 levels deep; extra indentation stays in its text. A "[x] " or "[ ] " marker sets whether it is checked; without one it is unchecked.
  * - A text format that runs from one entry into the next is closed and opened again between them (see balanceFormats).
  * @param newId Creates the entry ids.
@@ -448,14 +464,16 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
   // Where each entry's text is in the given text
   const sources: EntrySource[] = []
   let offset = 0
+  const codes = findCodes(text)
 
   for (const line of text.split("\n")) {
     const lineStart = offset
     offset += line.length + 1
     const spaces = /^ */.exec(line)![0].length
+    const inCode = isCodeLine(codes, lineStart)
 
-    if (previous && spaces >= previous.column) {
-      previous.item.text += "\n" + line.slice(previous.column)
+    if (previous && (inCode || spaces >= previous.column)) {
+      previous.item.text += "\n" + (inCode ? line : line.slice(previous.column))
       sources.at(-1)!.end = lineStart + line.length
       if (previous.item.text.length > MAX_ITEM_TEXT_LENGTH) {
         return null
