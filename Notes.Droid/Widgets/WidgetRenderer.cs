@@ -38,6 +38,9 @@ public static class WidgetRenderer
     // What a separator's paragraphs hold (a zero-width space)
     private const char SeparatorMark = '​';
 
+    // The font of a checklist entry's box, set by a span, so the launcher draws it as wide as it was measured whatever its own default font
+    private const string BoxFont = "sans-serif";
+
     #region Content caps
     private const int MaxCards     = 100;
     private const int MaxCardLines = 15;
@@ -175,9 +178,19 @@ public static class WidgetRenderer
     {
         private readonly int indent = Dip(context, 16);
 
+        // Measures the checklist boxes, at the size of the text they are in
+        private readonly TextPaint boxPaint = CreateBoxPaint(context);
+
         // A separator line in a card's text, and the space above and below it
         private readonly int separatorLine  = Dip(context, 1);
         private readonly int separatorSpace = Dip(context, 8);
+
+        private static TextPaint CreateBoxPaint(Context context)
+        {
+            var paint = new TextPaint(PaintFlags.AntiAlias) { TextSize = context.Resources!.GetDimension(ResourceConstant.Dimension.widget_text_size) };
+            paint.SetTypeface(Typeface.Create(BoxFont, TypefaceStyle.Normal));
+            return paint;
+        }
 
         public RemoteViews Build(WidgetKind kind, int widgetId)
         {
@@ -444,6 +457,7 @@ public static class WidgetRenderer
         /// <summary>
         ///     One checklist entry: "☐ " or "☑ ", indented by its depth; a collapsed entry gets "▸ " and the number of entries it hides.
         ///     A ticked entry is struck through and muted, its coloured text included. A separator entry is only its line.
+        ///     As in the app, the entry's wrapped lines and further paragraphs start under its text, not under its box.
         /// </summary>
         private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
         {
@@ -455,15 +469,18 @@ public static class WidgetRenderer
 
             var start     = builder.Length();
             var isChecked = entry.Item.Checked;
-            builder.Append(isChecked
-                               ? "☑ "
-                               : "☐ ");
+            var box = (isChecked
+                           ? "☑ "
+                           : "☐ ")
+                    + (entry.Hidden > 0
+                           ? "▸ "
+                           : "");
 
-            if (entry.Hidden > 0)
-                builder.Append("▸ ");
-
+            builder.Append(box);
+            var textStart = builder.Length();
+            builder.SetSpan(new TypefaceSpan(BoxFont), start, textStart, SpanTypes.ExclusiveExclusive);
             if (isChecked)
-                Mute(builder, start, builder.Length());
+                Mute(builder, start, textStart);
 
             var cut  = AppendRuns(builder, TextFormat.Parse(entry.Item.Text), Math.Max(maxChars, 0), int.MaxValue, isChecked);
             var tail = builder.Length();
@@ -477,8 +494,17 @@ public static class WidgetRenderer
             if (isChecked && tail < end)
                 Mute(builder, tail, end);
 
-            if (entry.Depth > 0)
-                builder.SetSpan(new LeadingMarginSpanStandard(entry.Depth * indent), start, end, SpanTypes.ExclusiveExclusive);
+            // Only the first line starts at the box. A margin span applies to the paragraphs it touches, so the entry's first paragraph
+            // (up to its first line break) and its further paragraphs get a span each
+            var margin     = entry.Depth * indent;
+            var textMargin = margin + (int) Math.Ceiling(boxPaint.MeasureText(box));
+            var lineBreak  = textStart;
+            while (lineBreak < end && builder.CharAt(lineBreak) != '\n')
+                lineBreak++;
+
+            builder.SetSpan(new LeadingMarginSpanStandard(margin, textMargin), start, lineBreak, SpanTypes.ExclusiveExclusive);
+            if (lineBreak + 1 < end)
+                builder.SetSpan(new LeadingMarginSpanStandard(textMargin), lineBreak + 1, end, SpanTypes.ExclusiveExclusive);
 
             if (isChecked)
                 builder.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.ExclusiveExclusive);

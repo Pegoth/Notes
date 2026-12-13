@@ -11,6 +11,9 @@ export const useAppStore = defineStore("app", {
     isDrawerOpen: undefined as boolean | undefined,
     locale: defaultLanguage as SupportedLanguages,
     notesView: "card" as NotesViewMode,
+    // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
+    // phone-sized screens start with Edit only, as before the setting existed
+    openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
     openedMenuGroups: ["groups"] as string[]
   }),
   getters: {

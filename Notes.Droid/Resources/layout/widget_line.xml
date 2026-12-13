@@ -8,4 +8,4 @@
           android:paddingHorizontal="16dp"
           android:paddingVertical="3dp"
           android:textColor="@color/widget_text"
-          android:textSize="14sp" />
+          android:textSize="@dimen/widget_text_size" />

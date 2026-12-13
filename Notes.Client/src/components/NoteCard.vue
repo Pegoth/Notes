@@ -1,9 +1,9 @@
 <template>
-  <!-- On wider screens a click on the card opens the editor too; on phones only Edit does, so scrolling and ticking don't open it by accident -->
+  <!-- A click on the card opens the editor too, unless this device's setting leaves that to Edit alone -->
   <v-card
     ref="card"
     class="note-card d-flex flex-column"
-    :class="{ 'note-card--full': full, 'note-card--clickable': !xs }"
+    :class="{ 'note-card--full': full, 'note-card--clickable': !appStore.openWithEditOnly }"
     :data-note-id="note.id"
     variant="outlined"
   >
@@ -70,8 +70,8 @@
 <script setup lang="ts">
   import type { NoteRecord } from "@/db/database.ts"
   import { unrefElement, useEventListener } from "@vueuse/core"
-  import { useDisplay } from "vuetify/framework"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { isNoteEmpty } from "@/utils/noteContent.ts"
 
   const props = defineProps<{
@@ -83,15 +83,15 @@
   }>()
 
   const { t } = useI18n()
-  const { xs } = useDisplay()
+  const appStore = useAppStore()
   const { open } = useNoteDialog()
   const card = useTemplateRef("card")
 
   // A plain listener: a click handler on v-card would make it a link, with a ripple over text being selected
   useEventListener(() => unrefElement(card), "click", (event: MouseEvent) => {
     const target = event.target as Element | null
-    // Controls do their own thing, and ticking by the entry text stays
-    if (xs.value || target?.closest("a, button, input, textarea, [role=button], .checklist-preview__text")) {
+    // Controls (the checkboxes included) do their own thing, and ticking by the entry text stays
+    if (appStore.openWithEditOnly || target?.closest("a, button, input, textarea, [role=button], .checklist-preview__text")) {
       return
     }
 
