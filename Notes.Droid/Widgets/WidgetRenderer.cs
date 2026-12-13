@@ -38,6 +38,26 @@ public static class WidgetRenderer
     // What a separator's paragraphs hold (a zero-width space)
     private const char SeparatorMark = '​';
 
+    // The font of a checklist entry's box, set by a span, so the launcher draws it as wide as it was measured whatever its own default font
+    private const string BoxFont = "sans-serif";
+
+    // Code (plan §3.11): a font whose characters are all equally wide, at the SPA's size
+    private const string CodeFont = "monospace";
+    private const float  CodeSize = 0.875f;
+
+    // Where a code block's tint goes
+    private enum BlockTint
+    {
+        // A band across the text's whole width, like a separator's line: a card's text
+        Band,
+
+        // Behind its characters, like inline code: a checklist entry, whose box and indentation a band would cover
+        Characters,
+
+        // None: the Single note widget tints a text's block rows instead
+        None
+    }
+
     #region Content caps
     private const int MaxCards     = 100;
     private const int MaxCardLines = 15;
@@ -50,7 +70,7 @@ public static class WidgetRenderer
 
     #region Colours
     // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
-    // Separator is the line a note's text draws (plan §3.11), as in the SPA; Divider is the line between notes
+    // Separator is the line a note's text draws (plan §3.11) and Code the tint behind code, as in the SPA; Divider is the line between notes
     private sealed record Palette
     (
         Color Header,
@@ -59,7 +79,8 @@ public static class WidgetRenderer
         Color Text,
         Color Muted,
         Color Divider,
-        Color Separator
+        Color Separator,
+        Color Code
     );
 
     private static readonly Palette Light = new(Color.ParseColor("#1867C0"),
@@ -68,7 +89,8 @@ public static class WidgetRenderer
                                                 Color.ParseColor("#DE000000"),
                                                 Color.ParseColor("#99000000"),
                                                 Color.ParseColor("#1F000000"),
-                                                Color.ParseColor("#61000000"));
+                                                Color.ParseColor("#61000000"),
+                                                Color.ParseColor("#0F000000"));
 
     private static readonly Palette Dark = new(Color.ParseColor("#2196F3"),
                                                Color.White,
@@ -76,7 +98,8 @@ public static class WidgetRenderer
                                                Color.White,
                                                Color.ParseColor("#99FFFFFF"),
                                                Color.ParseColor("#1FFFFFFF"),
-                                               Color.ParseColor("#61FFFFFF"));
+                                               Color.ParseColor("#61FFFFFF"),
+                                               Color.ParseColor("#0FFFFFFF"));
 
     /// <summary>
     ///     The app's theme once the SPA reported one; until then the launcher picks the system's day or night colours.
@@ -175,9 +198,19 @@ public static class WidgetRenderer
     {
         private readonly int indent = Dip(context, 16);
 
+        // Measures the checklist boxes, at the size of the text they are in
+        private readonly TextPaint boxPaint = CreateBoxPaint(context);
+
         // A separator line in a card's text, and the space above and below it
         private readonly int separatorLine  = Dip(context, 1);
         private readonly int separatorSpace = Dip(context, 8);
+
+        private static TextPaint CreateBoxPaint(Context context)
+        {
+            var paint = new TextPaint(PaintFlags.AntiAlias) { TextSize = context.Resources!.GetDimension(ResourceConstant.Dimension.widget_text_size) };
+            paint.SetTypeface(Typeface.Create(BoxFont, TypefaceStyle.Normal));
+            return paint;
+        }
 
         public RemoteViews Build(WidgetKind kind, int widgetId)
         {
@@ -399,20 +432,30 @@ public static class WidgetRenderer
                         items.AddItem(count, CreateSeparatorRow(note.Id));
                     else
                     {
+                        // A code block's lines are whole rows, so the row is tinted rather than its text: the block then has no gaps between its rows
                         var text = new SpannableStringBuilder();
-                        AppendRuns(text, line, int.MaxValue, int.MaxValue, false);
+                        AppendRuns(text,
+                                   line,
+                                   int.MaxValue,
+                                   int.MaxValue,
+                                   false,
+                                   BlockTint.None);
+
                         totalChars += text.Length();
-                        items.AddItem(count, CreateRow(text, note.Id));
+                        items.AddItem(count, CreateRow(text, note.Id, line.Any(run => run.Code == FormatCode.Block)));
                     }
 
                     count++;
                 }
         }
 
-        private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId)
+        private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId, bool code = false)
         {
             var row = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_line);
             colors.Set(row, ResourceConstant.Id.line, "setTextColor", p => p.Text);
+            if (code)
+                colors.Set(row, ResourceConstant.Id.line, "setBackgroundColor", p => p.Code);
+
             row.SetTextViewText(ResourceConstant.Id.line, text);
             row.SetOnClickFillInIntent(ResourceConstant.Id.line, WidgetIntents.FillInNote(noteId));
             return row;
@@ -444,6 +487,7 @@ public static class WidgetRenderer
         /// <summary>
         ///     One checklist entry: "☐ " or "☑ ", indented by its depth; a collapsed entry gets "▸ " and the number of entries it hides.
         ///     A ticked entry is struck through and muted, its coloured text included. A separator entry is only its line.
+        ///     As in the app, the entry's wrapped lines and further paragraphs start under its text, not under its box.
         /// </summary>
         private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
         {
@@ -455,17 +499,26 @@ public static class WidgetRenderer
 
             var start     = builder.Length();
             var isChecked = entry.Item.Checked;
-            builder.Append(isChecked
-                               ? "☑ "
-                               : "☐ ");
+            var box = (isChecked
+                           ? "☑ "
+                           : "☐ ")
+                    + (entry.Hidden > 0
+                           ? "▸ "
+                           : "");
 
-            if (entry.Hidden > 0)
-                builder.Append("▸ ");
-
+            builder.Append(box);
+            var textStart = builder.Length();
+            builder.SetSpan(new TypefaceSpan(BoxFont), start, textStart, SpanTypes.ExclusiveExclusive);
             if (isChecked)
-                Mute(builder, start, builder.Length());
+                Mute(builder, start, textStart);
 
-            var cut  = AppendRuns(builder, TextFormat.Parse(entry.Item.Text), Math.Max(maxChars, 0), int.MaxValue, isChecked);
+            var cut = AppendRuns(builder,
+                                 TextFormat.Parse(entry.Item.Text),
+                                 Math.Max(maxChars, 0),
+                                 int.MaxValue,
+                                 isChecked,
+                                 BlockTint.Characters);
+
             var tail = builder.Length();
             if (cut)
                 AppendEllipsis(builder);
@@ -477,8 +530,17 @@ public static class WidgetRenderer
             if (isChecked && tail < end)
                 Mute(builder, tail, end);
 
-            if (entry.Depth > 0)
-                builder.SetSpan(new LeadingMarginSpanStandard(entry.Depth * indent), start, end, SpanTypes.ExclusiveExclusive);
+            // Only the first line starts at the box. A margin span applies to the paragraphs it touches, so the entry's first paragraph
+            // (up to its first line break) and its further paragraphs get a span each
+            var margin     = entry.Depth * indent;
+            var textMargin = margin + (int) Math.Ceiling(boxPaint.MeasureText(box));
+            var lineBreak  = textStart;
+            while (lineBreak < end && builder.CharAt(lineBreak) != '\n')
+                lineBreak++;
+
+            builder.SetSpan(new LeadingMarginSpanStandard(margin, textMargin), start, lineBreak, SpanTypes.ExclusiveExclusive);
+            if (lineBreak + 1 < end)
+                builder.SetSpan(new LeadingMarginSpanStandard(textMargin), lineBreak + 1, end, SpanTypes.ExclusiveExclusive);
 
             if (isChecked)
                 builder.SetSpan(new StrikethroughSpan(), start, end, SpanTypes.ExclusiveExclusive);
@@ -494,7 +556,15 @@ public static class WidgetRenderer
         ///     Muted text gets the muted colour, and its coloured runs the muted colour's alpha, so no two colour spans overlap.
         /// </summary>
         /// <returns>Whether the text was cut.</returns>
-        private bool AppendRuns(SpannableStringBuilder builder, IEnumerable<FormatRun> runs, int maxChars, int maxLines, bool muted)
+        private bool AppendRuns
+        (
+            SpannableStringBuilder builder,
+            IEnumerable<FormatRun> runs,
+            int                    maxChars,
+            int                    maxLines,
+            bool                   muted,
+            BlockTint              blockTint = BlockTint.Band
+        )
         {
             var chars = 0;
             var lines = 1;
@@ -522,7 +592,7 @@ public static class WidgetRenderer
                     cut    = true;
                 }
 
-                AppendRun(builder, run, run.Text[..length], muted);
+                AppendRun(builder, run, run.Text[..length], muted, blockTint);
                 chars += length;
                 if (cut)
                     return true;
@@ -531,7 +601,7 @@ public static class WidgetRenderer
             return false;
         }
 
-        private void AppendRun(SpannableStringBuilder builder, FormatRun run, string text, bool muted)
+        private void AppendRun(SpannableStringBuilder builder, FormatRun run, string text, bool muted, BlockTint blockTint)
         {
             if (text.Length == 0)
                 return;
@@ -579,6 +649,17 @@ public static class WidgetRenderer
 
                 Set(new RelativeSizeSpan(TextFormat.ScriptSize));
             }
+
+            // Code is a little smaller, as in the SPA, and tinted. The system's monospace font has only a regular face, so bold or italic code shows regular.
+            if (run.Code == FormatCode.None)
+                return;
+
+            Set(new TypefaceSpan(CodeFont));
+            Set(new RelativeSizeSpan(CodeSize));
+            if (run.Code == FormatCode.Inline || blockTint == BlockTint.Characters)
+                Set(new BackgroundColorSpan(colors.Current.Code));
+            else if (blockTint == BlockTint.Band)
+                Set(new LineBackgroundSpanStandard(colors.Current.Code));
         }
 
         /// <summary>

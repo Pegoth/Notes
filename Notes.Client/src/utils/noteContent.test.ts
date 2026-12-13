@@ -146,6 +146,18 @@ describe("textToChecklist with text formats", () => {
     expect(shape(textToChecklist(checklistToText(items), idMaker())!)).toEqual(shape(items))
   })
 
+  it("keeps the lines of code in one entry, as typed", () => {
+    expect(texts(textToChecklist("[ ] a\n${code}\n[x] b\nc\n${/code}\n[ ] d ${code}e\n  f${/code}", idMaker())!))
+      .toEqual(["a", "${code}\n[x] b\nc\n${/code}", "d ${code}e\n  f${/code}"])
+  })
+
+  it("writes the lines of code as typed and reads them back", () => {
+    const items = [entry("a", [entry("${code}\n  x\n${/code}"), entry("b\nc ${code}y\nz${/code}")])]
+    const text = checklistToText(items)
+    expect(text).toBe("[ ] a\n  [ ] ${code}\n  x\n${/code}\n  [ ] b\n      c ${code}y\nz${/code}")
+    expect(shape(textToChecklist(text, idMaker())!)).toEqual(shape(items))
+  })
+
   it("refuses an entry that the added tags make too long", () => {
     const long = "x".repeat(MAX_ITEM_TEXT_LENGTH - 5)
     expect(textToChecklist(`\${b}${long}\ny\${/b}`, idMaker())).toBeNull()

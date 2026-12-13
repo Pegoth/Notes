@@ -12,8 +12,19 @@ public enum FormatScript
 }
 
 /// <summary>
+///     Code inside a line, or a block of lines of its own.
+/// </summary>
+public enum FormatCode
+{
+    None,
+    Inline,
+    Block
+}
+
+/// <summary>
 ///     A piece of text with one look. <see cref="Size" /> is null for the normal size.
 ///     A separator line is a run of its own, with its hyphens as the text and no look.
+///     A code block's text is its lines, without the line breaks after its opening tag and before its closing one.
 /// </summary>
 public sealed record FormatRun
 {
@@ -36,15 +47,27 @@ public sealed record FormatRun
     // Superscripts and subscripts, outermost first
     public IReadOnlyList<FormatScript> Scripts { get; init; } = [];
 
-    // Separators never join their neighbours
+    public FormatCode Code { get; init; }
+
+    // Separators and code blocks never join their neighbours
     public bool HasSameStyle(FormatRun other)
-        => !Separator && !other.Separator && Bold == other.Bold && Italic == other.Italic && Underline == other.Underline && Color == other.Color && Size == other.Size && Scripts.SequenceEqual(other.Scripts);
+        => !Separator
+        && !other.Separator
+        && Code != FormatCode.Block
+        && Code == other.Code
+        && Bold == other.Bold
+        && Italic == other.Italic
+        && Underline == other.Underline
+        && Color == other.Color
+        && Size == other.Size
+        && Scripts.SequenceEqual(other.Scripts);
 }
 
 /// <summary>
 ///     Text formatting (plan §3.11): <c>${name}</c> or <c>${name:value}</c> (also <c>${name=value}</c>) opens a format and <c>${/name}</c> closes it.
 ///     A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
 ///     A line of three or more hyphens and nothing else is a separator.
+///     Code is raw: <c>${code}</c> pairs with the next <c>${/code}</c>, and the tags and separators between them are text. With both tags alone on their lines it is a block.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat
@@ -69,7 +92,8 @@ public static partial class TextFormat
         ["pow"]       = Command.Power,
         ["power"]     = Command.Power,
         ["sub"]       = Command.Subscript,
-        ["subscript"] = Command.Subscript
+        ["subscript"] = Command.Subscript,
+        ["code"]      = Command.Code
     };
 
     /// <summary>
@@ -105,14 +129,25 @@ public static partial class TextFormat
     /// </summary>
     public static List<FormatRun> Parse(string text)
     {
-        var pairs      = FindPairs(text);
-        var separators = FindSeparators(text);
+        var pairs = FindPairs(text);
+        var codes = pairs.Where(pair => pair.Command == Command.Code).ToList();
+
+        // Hyphens inside code are text
+        var separators = FindSeparators(text).Where(line => !codes.Any(code => code.OpenEnd <= line.Start && line.End <= code.CloseStart)).ToList();
         if (pairs.Count == 0 && separators.Count == 0)
             return text.Length == 0
                        ? []
                        : [new() { Text = text }];
 
-        var tags = pairs.SelectMany(pair => new[] { (pair.OpenStart, pair.OpenEnd, Pair: pair, Opening: true), (pair.CloseStart, pair.CloseEnd, Pair: pair, Opening: false) })
+        // A code block's tags take the line breaks inside the block with them
+        var tags = pairs.SelectMany(pair =>
+                         {
+                             var lineBreak = pair.Block
+                                                 ? 1
+                                                 : 0;
+
+                             return new[] { (pair.OpenStart, pair.OpenEnd + lineBreak, Pair: pair, Opening: true), (pair.CloseStart - lineBreak, pair.CloseEnd, Pair: pair, Opening: false) };
+                         })
                         .OrderBy(tag => tag.Item1)
                         .ToList();
 
@@ -175,7 +210,8 @@ public static partial class TextFormat
         => string.Concat(Parse(text).Select(run => run.Text));
 
     /// <summary>
-    ///     The runs line by line: a run that holds a line break is cut there. An empty line has no runs.
+    ///     The runs line by line: a run that holds a line break is cut there.
+    ///     An empty line has no runs, except in a code block, where it has an empty one, so it is still known as code. A code block's lines are always whole lines.
     /// </summary>
     public static List<List<FormatRun>> SplitLines(IEnumerable<FormatRun> runs)
     {
@@ -188,7 +224,7 @@ public static partial class TextFormat
                 if (i > 0)
                     lines.Add([]);
 
-                if (parts[i].Length > 0)
+                if (parts[i].Length > 0 || run.Code == FormatCode.Block)
                     lines[^1].Add(run with { Text = parts[i] });
             }
         }
@@ -202,6 +238,7 @@ public static partial class TextFormat
         bool    bold    = false, italic = false, underline = false;
         string? color   = null;
         int?    size    = null;
+        var     code    = FormatCode.None;
         var     scripts = new List<FormatScript>();
         foreach (var pair in active)
             switch (pair.Command)
@@ -227,6 +264,12 @@ public static partial class TextFormat
                 case Command.Subscript:
                     scripts.Add(FormatScript.Subscript);
                     break;
+                case Command.Code:
+                    code = pair.Block
+                               ? FormatCode.Block
+                               : FormatCode.Inline;
+
+                    break;
             }
 
         return new()
@@ -237,7 +280,8 @@ public static partial class TextFormat
             Underline = underline,
             Color     = color,
             Size      = size,
-            Scripts   = scripts
+            Scripts   = scripts,
+            Code      = code
         };
     }
 
@@ -264,7 +308,16 @@ public static partial class TextFormat
         return separators;
     }
 
-    // The tags that pair up, ordered by their opening tags
+    // Whether a code pair's tags are alone on their lines: the opening tag followed and the closing tag preceded by line breaks of their own
+    private static bool IsCodeBlock(string text, Tag open, Tag close)
+        => (open.Start == 0 || text[open.Start - 1] == '\n')
+        && open.End < text.Length
+        && text[open.End] == '\n'
+        && close.Start >= open.End + 2
+        && text[close.Start - 1] == '\n'
+        && (close.End == text.Length || text[close.End] == '\n');
+
+    // The tags that pair up, ordered by their opening tags. A code pair's text is raw, so the tags inside it pair with nothing.
     private static List<Pair> FindPairs(string text)
     {
         var pairs = new List<Pair>();
@@ -272,8 +325,34 @@ public static partial class TextFormat
             return pairs;
 
         var open = new Dictionary<Command, Stack<Tag>>();
-        foreach (var tag in ReadTags(text))
+        var tags = ReadTags(text).ToList();
+        for (var index = 0; index < tags.Count; index++)
         {
+            var tag = tags[index];
+            if (tag.Command == Command.Code)
+            {
+                // An opening code tag pairs with the next closing one and skips the tags between; without one it stays as text
+                var end = tag.Closing
+                              ? -1
+                              : tags.FindIndex(index + 1, other => other is { Command: Command.Code, Closing: true });
+
+                if (end != -1)
+                {
+                    var close = tags[end];
+                    pairs.Add(new(Command.Code,
+                                  null,
+                                  tag.Start,
+                                  tag.End,
+                                  close.Start,
+                                  close.End,
+                                  IsCodeBlock(text, tag, close)));
+
+                    index = end;
+                }
+
+                continue;
+            }
+
             if (!open.TryGetValue(tag.Command, out var stack))
                 open[tag.Command] = stack = new();
 
@@ -285,7 +364,8 @@ public static partial class TextFormat
                               opener.Start,
                               opener.End,
                               tag.Start,
-                              tag.End));
+                              tag.End,
+                              false));
         }
 
         return pairs.OrderBy(pair => pair.OpenStart).ToList();
@@ -353,7 +433,8 @@ public static partial class TextFormat
         Underline,
         Size,
         Power,
-        Subscript
+        Subscript,
+        Code
     }
 
     private readonly record struct Tag(int Start, int End, Command Command, bool Closing, string? Value);
@@ -366,7 +447,8 @@ public static partial class TextFormat
         int     openStart,
         int     openEnd,
         int     closeStart,
-        int     closeEnd
+        int     closeEnd,
+        bool    block
     )
     {
         public Command Command { get; } = command;
@@ -380,5 +462,8 @@ public static partial class TextFormat
         public int CloseStart { get; } = closeStart;
 
         public int CloseEnd { get; } = closeEnd;
+
+        // A code pair whose tags are alone on their lines
+        public bool Block { get; } = block;
     }
 }

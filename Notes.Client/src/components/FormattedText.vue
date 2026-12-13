@@ -4,15 +4,11 @@
     <template v-for="(run, i) in runs" :key="i">
       <span v-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
 
+      <CodeBlock v-else-if="run.code === 'block'" :class="classOf(run)" :style="styleOf(run)" :text="run.text" />
+
       <span
         v-else
-        :class="{
-          'formatted-text__bold': run.bold,
-          'formatted-text__italic': run.italic,
-          'formatted-text__underline': run.underline,
-          'formatted-text__colored': run.color,
-          'formatted-text__script': run.scripts
-        }"
+        :class="classOf(run)"
         :style="styleOf(run)"
         v-text="run.text"
       />
@@ -34,11 +30,26 @@
   const POWER_SHIFT = 0.4
   const SUBSCRIPT_SHIFT = 0.2
 
+  // Monospaced text looks larger than the note's font at the same size
+  const CODE_SIZE = 0.875
+
   const theme = useTheme()
   const runs = computed(() => parseFormatted(props.text))
 
+  function classOf(run: FormatRun) {
+    return {
+      "formatted-text__bold": run.bold,
+      "formatted-text__italic": run.italic,
+      "formatted-text__underline": run.underline,
+      "formatted-text__colored": run.color,
+      "formatted-text__script": run.scripts && run.code !== "block",
+      "formatted-text__code format-code": run.code === "inline"
+    }
+  }
+
+  // A code block sizes its own lines and isn't raised or lowered
   function styleOf(run: FormatRun): StyleValue | undefined {
-    if (!run.color && run.size === undefined && !run.scripts) {
+    if (!run.color && run.size === undefined && !run.scripts && run.code !== "inline") {
       return undefined
     }
 
@@ -48,6 +59,12 @@
     for (const script of run.scripts ?? []) {
       shift += (script === "power" ? -POWER_SHIFT : SUBSCRIPT_SHIFT) * size
       size *= SCRIPT_SIZE
+    }
+
+    if (run.code === "block") {
+      shift = 0
+    } else if (run.code === "inline") {
+      size *= CODE_SIZE
     }
 
     return {
@@ -74,6 +91,14 @@
 
   .formatted-text__script {
     position: relative;
+  }
+
+  /* The box goes on with the text over a line break */
+  .formatted-text__code {
+    border-radius: 3px;
+    box-decoration-break: clone;
+    font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+    padding: 0.1em 0.3em;
   }
 
   /* As wide as the text, in the middle of a line of its own: the line breaks around it stay in the text, so it takes one line, as its hyphens do in the editor */

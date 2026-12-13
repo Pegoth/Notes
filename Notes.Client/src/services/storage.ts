@@ -11,6 +11,28 @@ export const isStoragePersisted = ref<boolean>()
 export const isStorageSupported = "storage" in navigator && "persist" in navigator.storage
 
 /**
+ * The bytes this site takes on this device (the local database and the cached app), as the browser estimates them. Undefined until read,
+ * and where the browser can't tell.
+ */
+export const storageUsage = ref<number>()
+
+/**
+ * Reads the usage again.
+ */
+export async function refreshStorageUsage() {
+  if (!("storage" in navigator && "estimate" in navigator.storage)) {
+    return
+  }
+
+  try {
+    storageUsage.value = (await navigator.storage.estimate()).usage
+  } catch {
+    // Left unknown
+    storageUsage.value = undefined
+  }
+}
+
+/**
  * Reads the current state without asking for anything.
  */
 export async function refreshStoragePersisted() {

@@ -41,3 +41,8 @@ body.tree-dragging * {
 .format-separator {
     border-top: thin solid rgba(var(--v-theme-on-surface), 0.38);
 }
+
+/* Inline code and code blocks (plan §3.11) */
+.format-code {
+    background-color: rgba(var(--v-theme-on-surface), 0.06);
+}
