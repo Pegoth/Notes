@@ -710,7 +710,7 @@ builder.Build().Run();
 - Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
 - Clicking an entry's text toggles it the same way (since P11 the text is only as wide as itself, `flex: 0 1 auto`, so the rest of the row opens the editor like the rest of the card), unless text is selected (`getSelection()`), so selecting to copy doesn't tick it. This is only on the cards; the editor's rows are unchanged.
 - Entries with children have a chevron (`mdi-chevron-right`/`mdi-chevron-down`) that toggles the synced `collapsed` flag.
-- Both controls have a touch target of at least 40 px.
+- A row is one line of text (24 px), spaced like the lines of a text note; both controls are as tall as the row and 40 px wide on touch screens (since 2026-12-13; before that they were 40 px squares on touch screens, which spaced the entries far apart).
 - **Rendering cost:** rows have `content-visibility: auto`, and the preview renders 100 rows at a time: an IntersectionObserver sentinel after the last row (200 px root margin) adds the next 100. This works the same inside a card's scroll area and in the page. A 2000-entry card added about 380 ms to the notes page on `publish:local` without it, and about 40 ms with it.
 
 **Cancelling a drag** (P7.1)
@@ -853,7 +853,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
   - A drop right below a collapsed entry, one level deeper, makes the entry its first child (where the indicator showed it).
   - Where the dragged subtree can't fit within the depth limit, there is no indicator and the drop does nothing.
   - Esc is caught before the dialog sees it, so it cancels the drag without closing the dialog.
-- **Card preview:** with a fine pointer the controls are 28 px; with a coarse pointer (touch) they are 40 px. Until P7.1 a card showed 10 entries (7 on touch); now it shows all of them (§3.4). Only when a shown entry has children do all its rows keep room for a chevron.
+- **Card preview:** the controls are 24 px tall, one line of text (§3.4); they are 28 px wide with a fine pointer and 40 px wide with a coarse pointer (touch). Until 2026-12-13 they were 28 px and 40 px squares. Until P7.1 a card showed 10 entries (7 on touch); now it shows all of them (§3.4). Only when a shown entry has children do all its rows keep room for a chevron.
 
 ### 3.7 Local store and sync engine
 **Database:** Dexie, one database per user (`notes-<userId>`).
