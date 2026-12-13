@@ -839,6 +839,7 @@ Android keyboards send keyCode 229, so also handle `beforeinput` events of type 
 - **Tree operations** (`utils/checklistTree.ts`): each returns a new tree and leaves its input untouched; an unknown id gives an unchanged copy. `moveItem` refuses a move into the entry's own subtree, after a sibling that isn't there, or one that breaks the depth limit. `mergeItem` returns undefined when it refuses, so the editor knows to leave the caret alone.
 - **Rows:**
   - The text is a plain `<textarea>` sized by a hidden copy of its text (a CSS grid `::after`), not `v-textarea`, because up to 2000 rows render. Measured on the production build, `v-textarea` made a 2000-entry list open in about 14 s instead of 1.2 s (a 200-entry one in 0.6 s instead of 0.2 s) and doubled the memory; typing cost the same.
+  - A row is one line of text (24 px), spaced like the lines of the text editor: the textarea has no vertical padding and the controls are as tall as the row, at their old widths; the drag handle's icon is small, so neighbouring handles don't run together. Until 2026-12-13 rows were 40 px.
   - Checked entries are struck through and muted, as on the cards.
   - Rows out of view skip layout (`content-visibility: auto`), so typing stays fast in long lists.
 - **Keyboard:**
