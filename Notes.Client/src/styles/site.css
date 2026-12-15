@@ -37,17 +37,17 @@ body.tree-dragging * {
     user-select: none;
 }
 
-/* A separator line of formatted text (plan §3.11), in a card and in the editor's preview: grey rather than the text colour, so it doesn't look like the end of the note */
+/* A separator line of formatted text, in a card and in the editor's preview: grey rather than the text colour, so it doesn't look like the end of the note */
 .format-separator {
     border-top: thin solid rgba(var(--v-theme-on-surface), 0.38);
 }
 
-/* Inline code and code blocks (plan §3.11) */
+/* Inline code and code blocks */
 .format-code {
     background-color: rgba(var(--v-theme-on-surface), 0.06);
 }
 
-/* Text the notes filter matched (plan §3.4), over any format: only the background changes */
+/* Text the notes filter matched, over any format: only the background changes */
 .search-match {
     background-color: rgba(255, 196, 0, 0.45);
     border-radius: 2px;

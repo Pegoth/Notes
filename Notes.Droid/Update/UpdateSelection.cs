@@ -42,7 +42,7 @@ public sealed class GitHubAsset
 public sealed record AvailableUpdate(string Version, long AssetId, long Size);
 
 /// <summary>
-///     Picks the release to offer (plan §4.7). Pure, so Notes.API.Tests can link and test it.
+///     Picks the release to offer. Pure, so Notes.API.Tests can link and test it.
 /// </summary>
 public static partial class UpdateSelection
 {

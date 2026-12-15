@@ -17,7 +17,7 @@
     <string name="unreachable">The server didn\'t answer: %1$s</string>
     <string name="not_notes">This server isn\'t a Notes server.</string>
     <string name="local_network_denied">This server is on the local network, and Notes can reach it only if you allow it.</string>
-    <!-- Self-update (plan §4.7) -->
+    <!-- Self-update -->
     <string name="updates_title">Updates</string>
     <string name="update_installed">Installed version: %1$s</string>
     <string name="update_check_on_start">Check for updates when the app opens</string>
@@ -38,7 +38,7 @@
     <string name="update_permission_denied">Notes isn\'t allowed to install apps, so the update wasn\'t installed.</string>
     <string name="update_failed">The update failed: %1$s</string>
     <string name="update_cancelled">The update was cancelled.</string>
-    <!-- Widgets (plan §4.4) -->
+    <!-- Widgets -->
     <string name="widget_all_label">All notes</string>
     <string name="widget_group_label">Group</string>
     <string name="widget_note_label">Note</string>

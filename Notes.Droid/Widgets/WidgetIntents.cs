@@ -4,7 +4,7 @@ using Android.Content;
 namespace Notes.Droid.Widgets;
 
 /// <summary>
-///     The widgets' clicks (plan §4.4). Request codes are unique per widget id and use, because a PendingIntent is identified by its request code and
+///     The widgets' clicks. Request codes are unique per widget id and use, because a PendingIntent is identified by its request code and
 ///     its intent without the extras.
 /// </summary>
 public static class WidgetIntents

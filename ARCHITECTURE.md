@@ -1,0 +1,312 @@
+# Architecture
+
+How Notes works: the server, the web app, the text format and the Android app. [DEVELOPMENT.md](DEVELOPMENT.md) covers building and running it.
+
+## Overview
+
+```
+ Browser or Android WebView                          Android home screen
+ ┌──────────────────────────────────┐   bridge      ┌───────────────────────────┐
+ │ Notes.Client (Vue PWA)           │  snapshot ──► │ Notes.Droid               │
+ │ IndexedDB per user ◄── sync      │               │ widgets, cache, job       │
+ └────────────────┬─────────────────┘               └─────────────┬─────────────┘
+                  │ session cookie                                │ device token
+                  │ /api/Auth, /api/Sync, ...                     │ GET /api/Widget
+                  ▼                                               ▼
+ ┌──────────────────────────────────────────────────────────────────────────────┐
+ │ Notes.API (ASP.NET Core), serving the built web app  ──►  SQLite (EF Core)   │
+ └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Local first.** The web app keeps each user's notes in IndexedDB and edits them there; sync runs in the background. The server is a plain store with optimistic concurrency (a revision per row), and all merge policy lives in the client.
+- **One UI.** The Android app's WebView loads the server's web app, which is a PWA, so the app also starts offline and its UI updates with server deploys. The native side only adds what a web page can't do: the widgets, their background refresh and the app's own updates.
+- **Ids and order.** Clients create note and group ids (UUIDv7). The manual order is a fractional-index sort key per note and per group; the server checks keys but never makes them.
+
+## Server
+
+### Projects
+
+- `Notes.API`: controllers, authentication, services and the startup pipeline.
+  - `Controllers/` (controllers that need a user derive from `Base/ControllerWithUserBase`), `Authentication/`, `Services/`, `Interfaces/`, `Utils/`, `Diagnostics/Telemetry.cs` (the `Notes.API` ActivitySource).
+  - `Models/Configs`, `Models/Requests/<Area>`, `Models/Responses/<Area>`: options and DTOs.
+- `Notes.Persistence`: `NotesDbContext`, the `*Dbo` models in `Models/`, `Configurations/*Configuration.cs`, `Converters/`, `Constants/StateKeys.cs` and `Migrations/`.
+
+### Startup and pipeline
+
+`Program.cs` sets up logging ([LogWrapper](https://github.com/Pegoth/LogWrapper), configured by `LogSettings`, and OpenTelemetry), the options, the database, OpenTelemetry tracing and metrics, the services, authentication, the rate limiter, JSON and OpenAPI.
+- Enums are serialized as strings: `JsonStringEnumConverter` is registered in both `AddJsonOptions` and `ConfigureHttpJsonOptions`, which the OpenAPI generator reads.
+- The OpenAPI schema transformer sets `additionalProperties: false` and maps integer and floating-point types to `integer` and `number`, so the generated client types are exact. It leaves enums alone.
+
+The middleware runs in this order:
+1. `UseForwardedHeaders` (For and Proto, from the configured known proxies and networks).
+2. Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'`.
+3. `UseStatusCodePages`: an `/api` 404, 405 or 415 that ASP.NET answers without a body gets an `ErrorResponse` (`NotFound`, otherwise `InvalidRequest`).
+4. Development only: OpenAPI and Scalar. Outside Development: HTTPS redirection.
+5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/scalar` and `/openapi` falls back to `index.html`.
+6. `ClientHeaderMiddleware`, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers.
+
+At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users.
+
+### Data model
+
+| Table | Columns | Keys |
+|---|---|---|
+| Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
+| Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
+| Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
+| Notes | Id (Guid), UserId, GroupId?, Type (Text, Checklist), Title (≤500), Text? (≤100 000; null for checklists), SortKey, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision), GroupId; UserId cascades, GroupId is set null |
+| NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (among siblings), Text (≤2000), Checked, Collapsed | (NoteId, Id); NoteId cascades; (NoteId, ParentId) → (NoteId, Id) with no action |
+| StateStorage | Key, Value? | a key/value table (`GetStateValue`, `SetStateValue`, which doesn't save) |
+
+- **Conventions:** every `DateTime` is stored as a fixed-width UTC ISO string (`DateTimeStringConverter`, applied by a convention); Guids are text; enums are integers. Queries are no-tracking by default (use `.AsTracking()` or `ExecuteUpdateAsync`/`ExecuteDeleteAsync` to write), split queries are on, and `MultipleCollectionIncludeWarning` throws. SQLite runs in WAL mode with foreign keys on, so `ExecuteDeleteAsync` cascades in the database.
+- **Checklist entries** are rows, one per entry, but the API and the client see trees (`ChecklistItemData {id, text, checked, collapsed, children}`). `SyncMaps.ToItemData(note)` builds the tree from the loaded `Entries` (load them with `.Include(n => n.Entries)` wherever a note is mapped); `SyncMaps.ToEntries` flattens a tree, parents first. An entry id is unique only within its note, because a conflict copy keeps the entry ids. The parent key has no cascade on purpose: a push removes the entries that left the tree itself, and an EF-side cascade could delete an entry moved out of a removed parent before the change tracker saw the move.
+- **Checklist limits:** 2000 entries, 8 levels, 2000 characters an entry.
+- **Tombstones:** deleting a note or group sets `DeletedAt` and clears the content (title, text, entries), and a note's group. The placement stays: type, sort key and pin of a note, sort key and `HiddenFromHome` of a group.
+- **Migrations:** SQLite can't drop a column in place through EF (its `DropColumn` rebuilds the table with foreign keys off, outside the transaction), so the migrations use `ALTER TABLE … DROP COLUMN` in SQL. `GroupKeyBackfill` keys old groups at startup rather than in SQL, because SQLite's `NOCASE` folds only ASCII and accented names would sort differently.
+
+### Sessions and authentication
+
+- **Tokens:** 32 random bytes, base64url. Only the SHA-256 hash is stored, and sessions are found by it.
+- **Kinds:** `Web` (a browser), `App` (the Android app's WebView) and `Device` (the widgets' read-only token, a child of an App session). Lifetimes are 30, 180 and 365 days and slide: when `LastSeenAt` is over an hour old it is updated, `ExpiresAt` moves on and the cookie is sent again.
+- **Cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`, and always a `Max-Age` (the remaining lifetime), because the WebView drops session cookies when its process dies.
+- **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`). The default scheme, `SessionOrDevice`, picks one by the header, so the rate limiter knows the user of widget requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Device` and `Admin`.
+- **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `InvalidateCache()`.
+- **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. Every password check (login, reauthentication, changing the name or password) goes through `PasswordService.Check`, which applies the per-username lockout: 5 failures in 15 minutes, keyed by the normalized name entered, reset by a success. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
+- **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
+- **Revocation:**
+
+  | Action | Sessions revoked |
+  |---|---|
+  | Logout | the current session and its device sessions |
+  | Password change | every session except the current one and its device sessions |
+  | Admin password reset | all of the user's sessions |
+  | User deleted | everything, by cascade |
+
+- **Device sessions** are created from an App session only (`POST /api/Account/DeviceSession`), replace that session's earlier ones (one widget token per install), and work only for `GET /api/Widget`, which accepts nothing else. `WidgetController` doesn't derive from `ControllerWithUserBase`, whose `[Authorize]` (the `Session` policy) would be combined with `Device`.
+- **Admin guards:** an admin can't delete or demote themselves (`Self`), and the last admin can't be removed (`LastAdmin`, checked first), in one immediate transaction.
+- **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per address for anonymous requests, and the `login` policy. A rejection is 429 `RateLimited` with `Retry-After`.
+
+### Client version and protocol
+
+- Every `/api` request except GET and HEAD (login included, which blocks login CSRF) must send `X-Notes-Client: <protocol>`. There is no CORS. A missing header is 400 `MissingClientHeader`; a protocol below the server's minimum is 426 `ClientOutdated`, and the web app then updates its service worker and reloads. Device-token requests are exempt.
+- `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 2. A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
+
+### Errors
+
+Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/ErrorCodes.cs`, and the web app shows `errors.<code>`.
+
+| Status | Meaning |
+|---|---|
+| 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `Self`/`LastAdmin` |
+| 401 | Only "the session is invalid" (`Unauthorized`), and `InvalidCredentials` for a wrong login. The web app goes to the login page and keeps its local data. |
+| 403 | `ReauthenticationRequired` (ask for the password), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
+| 409, 413, 426, 429 | `UserNameTaken`; `TooManyChanges`; `ClientOutdated`; `RateLimited` or `TooManyFailedLogins`, with `Retry-After` |
+
+### API
+
+| Route | Auth | What it does |
+|---|---|---|
+| `GET /api/Info` | anonymous | the server version and protocols |
+| `POST /api/Auth/Login`, `Logout`, `Reauthenticate`; `GET /api/Auth/Me` | anonymous / session | sessions; login and reauthentication use the `login` limit |
+| `PUT /api/Account/UserName`, `Password` | session | changing the name and password (the current password is required) |
+| `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session |
+| `POST /api/Account/DeviceSession` | App session | a widget token |
+| `GET /api/Sync?since=`, `POST /api/Sync` | session | pull and push |
+| `GET /api/Widget` | device token | the widgets' data, with an ETag |
+| `GET`, `POST /api/Admin/Users`; `PATCH`, `DELETE …/Users/{id}`; `PUT …/Users/{id}/Password` | admin (fresh) | users |
+
+The OpenAPI document (Development only) is the exact contract; the client's `src/models/api.ts` is generated from it.
+
+### Sync protocol
+
+**Pull** (`GET /api/Sync?since=<cursor>`) runs in a deferred transaction, a consistent WAL snapshot. (EF's `BeginTransactionAsync` is `BEGIN IMMEDIATE` on SQLite, a write lock, so reads use `BeginDeferredTransactionAsync` from `Utils/Extensions.cs`.)
+- It reads the user's `SyncRevision` (the returned `cursor`) and `PurgedRevision` first.
+- `full = since == 0 || since < PurgedRevision || since > SyncRevision` (the last case: the database was restored). A full pull returns every live row; otherwise every row with `Revision > since`, tombstones included, ordered by revision.
+
+**Push** (`POST /api/Sync`, groups and notes, at most 200 changes) runs in one immediate transaction, groups first. `ISyncService` (scoped) does the work; `SyncController` only checks the batch size and null changes, and the limits are constants on `SyncService`. A checklist's rows are updated in place by `SyncService.SetEntries`, which adds the new ones and removes the rest from `note.Entries` (EF deletes the orphans); load the entries of tracked notes too, because the results are built before `SaveChanges`. Each change carries the entity's full state and the `baseRevision` it was made from. When anything is applied, `SyncRevision` goes up by one for the whole push, and every applied row gets that revision. Per change:
+
+| Situation | Result |
+|---|---|
+| The id belongs to another user | Rejected, `IdConflict` (that row never leaks) |
+| Validation fails | Rejected, `Invalid`, with the reason in `message` (for diagnostics, not display) |
+| No such row | Created ("edit beats delete"); a delete of a missing row is Applied with no entity |
+| `baseRevision` equals the row's revision | Applied: updated, or made a tombstone |
+| Otherwise | Conflict, with the server's entity |
+
+- Applied and Conflict results carry the full server entity; Rejected ones never do.
+- **Validation** is the server's own, because MVC's implicit `[Required]` (which also rejects empty strings) is switched off with `[ValidateNever]` on the change DTOs. A malformed body (bad JSON, a missing required property, a null array or a null change) fails the whole push with 400; everything else rejects only its change. The rules: the id isn't `Guid.Empty`; a group name is 1–100 characters, not blank, without control characters, stored as sent; a title is at most 500 characters; a text note has `text` (at most 100 000 characters) and no `items`, a checklist the reverse; the checklist limits hold, entry ids aren't `Guid.Empty` and are unique; a null entry or `children` list rejects that change; sort keys match `^[0-9A-Za-z]{1,256}$`. Deletes are checked for the id only.
+- **No-ops:** an update identical to the row, or a delete of a tombstone, is Applied without a new revision when its base matches; with an outdated base it is a Conflict, which the client resolves (echo detection, "deleted on both sides").
+- **Tombstones:** an update based on a tombstone's revision brings it back.
+- **Deleting a group** moves its live notes out of it (`GroupId` and `Revision` change, `UpdatedAt` doesn't). A note change in the same push based on the revision before the move still applies. A note that names a missing or deleted group is applied without a group, so live notes only reference live groups of the same user.
+- `CreatedAt` and `UpdatedAt` are server times. Wherever the server orders notes or groups it sorts in memory, ordinally by key, then by id, with pinned notes first.
+
+**Widget** (`GET /api/Widget`): the live groups and notes in their order (pinned notes first), with `ETag: "<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` (or `*`) gives 304. It has its own note projection, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
+
+### Maintenance
+
+`MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It deletes expired sessions, and per user, in one transaction, deletes tombstones older than `KeepDeletedForDays` and raises `PurgedRevision` to the highest purged revision, so a device whose cursor is older gets a full pull.
+
+### Database encryption
+
+`DATABASE_KEY` switches the connection string to `file:<path>?cipher=sqlcipher&legacy=4` with the key as password (SQLite3 Multiple Ciphers, `SQLite3MC.PCLRaw.bundle`, used plain or encrypted, with `Microsoft.EntityFrameworkCore.Sqlite.Core`; never add `Microsoft.EntityFrameworkCore.Sqlite` or another SQLitePCLRaw bundle, because two bundles must not be mixed). `DatabaseEncryption.Prepare` checks an existing file before the migrations:
+- without a key, it must open plain;
+- with a key, a file that opens with it is done. A plain file is converted: `journal_mode = DELETE`, a copy to `<file>.plain-backup`, `PRAGMA rekey`, then reopened with the key in WAL mode; `quick_check` must pass before the copy is deleted;
+- a file that opens neither way stops startup. A wrong key shows only when a table is read (`SQLITE_NOTADB`); the key pragma itself always succeeds. These checks use unpooled connections, because an idle pooled one blocks the journal mode switch.
+
+## Web client
+
+### Structure
+
+- `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
+- `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`.
+- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`), `session` (the cached identity), `notes`, `sync`.
+- `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, search, conversions).
+- The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
+
+### Session and API calls
+
+- Routes need the cached session unless they declare `meta: { public: true }`; `meta: { admin: true }` also needs `isAdmin`. A `redirect` query is followed only when it is a local path (`getLoginRedirect`).
+- The session store keeps `{ userId, userName, isAdmin, freshUntil }`, so the app opens the right local database offline. When online, `Auth/Me` refreshes it at start.
+- Every API call goes through `useApi()` (`services/api.ts`), one axios instance that sends `X-Notes-Client`. Its interceptor reports every failure itself and rejects with `ApiError { status?, code? }`, so callers only stop their loading state:
+  - a code becomes a localized alert;
+  - a 401 (other than a wrong login) clears the session store once and goes to `/login?redirect=…`;
+  - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert;
+  - 426 updates the service worker (see [PWA](#pwa));
+  - requests marked `{ background: true }` (the startup `Auth/Me`, `Info`, sync) raise no alert for network errors, 5xx or 429.
+- `ApiError` lives in `services/apiError.ts`, so the sync code and its tests don't load axios; the engine calls the server through `useApi().syncApi`.
+- `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters). Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and emptied fields show "required" again.
+
+### Local database
+
+Each user has a Dexie database `notes-<userId>` with the stores `notes` (`id, dirty, groupId`), `groups` (`id, dirty`) and `meta` (the cursor and the last sync time). A record holds the synced fields plus its sync bookkeeping:
+- `dirty` (0 or 1, because IndexedDB can't index booleans) and `localVersion`, raised by every local edit;
+- `serverRevision` and `base`, the last synced fields, which merges start from;
+- `sent {localVersion, payload, unconfirmed}`: the pushed payload, and up to 5 earlier ones whose response never arrived;
+- `pendingServer`: a server version waiting while the note is open in the editor;
+- `syncError`: a rejected change, not pushed again until the next local edit.
+
+Every local edit goes through the helpers in `db/database.ts` (wrapped by `stores/notes`): one read-write transaction that changes only the edited fields, raises `localVersion`, sets `dirty` and clears `syncError`. Never `put()` an object built from older component state, and never store Vue proxies (IndexedDB can't clone them: unwrap with `toRaw`). A record the server never had is deleted at once; other deletes are tombstones until the server confirms them, and confirmed tombstones are dropped. Components read `liveNotes`/`liveGroups`, kept current by Dexie's `liveQuery`.
+
+### Sync engine
+
+`stores/sync` owns the one `SyncEngine` (`sync/engine.ts`). `App.vue` starts it when the session has a user and stops it when the session is cleared; the login page starts it before redirecting.
+- **Runs** are single-flight in a tab and hold `navigator.locks` lock `notes-sync-<userId>` across tabs. They start at login or start-up, on the `online` event, on focus and when the page becomes visible, 1.5 s after the last local edit, every 60 s while visible, and from the sync status button, "Sync now" or the Android app's `syncNow`.
+- **A run** is up to 5 passes of:
+  1. **Push** dirty groups, then dirty notes, in batches of at most 200 changes and about 4 million JSON characters. `sent` is saved before sending. Records with `syncError` or `pendingServer` wait.
+  2. **Apply the results** in one transaction (never awaiting the network inside one). The record takes the server entity as `base`. If it wasn't edited since it was sent, it takes the server's fields and is clean; otherwise the current record is merged against the sent payload and stays dirty. A Conflict whose server fields equal a sent payload is an echo of a lost response and counts as Applied. A record gets at most 3 merges a run.
+  3. **Pull** since the cursor. A full pull drops clean records the server no longer has. Server versions of a note open in the editor go to `pendingServer`; closing the editor merges them.
+  4. **Repair key ties** (below), and push the repaired records in the same run.
+  5. Save the cursor, and send the widget snapshot when running in the Android app.
+- **Errors:** network errors, 5xx and 429 set the status to offline or error and back off from 2 s to 5 minutes; they never log out. A 401 stops the engine (the interceptor already went to the login page) and keeps the local database. A Rejected change sets `syncError`, unless the record was edited after it was sent.
+- **Group deletes:** deleting a group locally clears `groupId` in the notes' fields and their `base` without making them dirty. When the server brings a deleted group back (edit beats delete), the next pull is a full one.
+- **Logout** runs a last sync, offers "Log out anyway" when changes are still unsynced, then deletes the local database and the session store, and tells the Android app to forget its widget token.
+
+### Merge rules
+
+The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are pure and table-tested.
+- **Shortcuts:** if local equals server, keep it; if local equals base, take the server; if the server equals base, keep local. A tombstone base counts as no base.
+- **Deleted on both sides:** the delete is done: take the server tombstone and clear `dirty`, without another push. This also covers the Conflict a delete of a tombstone gets with an outdated base.
+- **Fields** (title, entry text, group, sort key, pin, checked, collapsed; a group's name, key and `hiddenFromHome`): the local value wins if it changed since base, otherwise the server's.
+- **Plain text** merges by line with `node-diff3` (false conflicts excluded). Edits of adjacent lines conflict, as in GNU diff3; edits separated by an unchanged line merge.
+- **Type:** when both sides changed the content and the types differ, it is a conflict.
+- **Checklists** are flattened to `id → {parent, order, text, checked, collapsed}` and merged entry by entry. Additions from both sides stay; edit beats delete, and an orphan joins its nearest surviving ancestor (or the root). The order starts from the server's and re-inserts locally moved or added entries after their local previous sibling. A move that would make a cycle falls back to the server's parent, entries deeper than 8 levels move up beside their depth-8 ancestor, and more than 2000 entries is a conflict.
+- **Conflict copy:** when a merge can't be done, the local version becomes a new note (a new id, no base) titled "<title> (conflict copy)" or "(ütköző másolat)" in Hungarian, placed right after the original in its section, and the original takes the server's version, in one transaction.
+
+### Order and keys
+
+`sync/keys.ts`:
+- Keys are compared ordinally, then by id. `keyBetween(prev, next)` never throws: it skips invalid or equal neighbours.
+- A dropped note goes right after its new previous neighbour in the **global** order (`keyForDrop`), so a move on a group page lands between the notes shown around it without tying with a note outside the group. Pinned and other notes are ordered apart (two grids, so a drag stays in its section); pinning keeps the key.
+- A new note goes before the first unpinned note; a new group after the last group.
+- `repairTies()` runs after every pull: within a run of equal keys it keeps the smallest id and re-keys the rest, so every device computes the same keys. Notes are repaired per section.
+
+### Notes UI
+
+- `NotesView` (the toolbar, two `NotesGrid`s for pinned and other notes, `NoteEditorDialog`) serves the home page (`notesStore.homeNotes`: notes outside groups hidden from it) and the group pages. `NotesGrid` keeps a local copy of its list for the drag library and computes a dropped note's key with `keyForDrop`. `liveGroups` follow the groups' keys, which `SettingsGroups` sets by drag; it also hides groups from the home page.
+- **Cards** are a row-major CSS grid (`minmax(260px, 1fr)`), or one full-width column in the continuous view. In the card view each card is capped at about 360 px and scrolls; on touch screens the scrollbar is always shown. A click on a card opens the editor unless "Open notes only with Editor button" is on (then only the Edit button, shown only in that case, does); until saved, the setting starts on below 600 px. Clicks on controls, on an entry's text or that end a text selection don't open it.
+- **Checklist preview** on the cards: ticking (with the same cascade as the editor) and collapsing work there, written with `updateNote(id, note => …)` from the stored record; clicking an entry's text ticks it unless text is selected. It renders 100 rows at a time (an IntersectionObserver adds more), and rows have `content-visibility: auto`, so 2000-entry cards stay cheap.
+- **Dragging notes** uses `vue-draggable-plus` (Sortable) with a handle. Esc or a release outside the grid cancels: Sortable reports both `drop` and `dragend` the same way, with the event in `originalEvent`, and a `dragend` there means the browser cancelled.
+- **Pull to sync** (`VPullToRefresh`, touch screens only): it finds its scroll parent once and only pulls while that is at the top, so it wraps the whole scroll area; it is off during a note drag and when a touch starts in a card scrolled down.
+- **Filter** (`utils/noteSearch.ts`): applied 150 ms after typing, on this device only, and emptied by a change of group. A note matches when it contains every word in its title or shown content (text without tags and separators, every checklist entry). Both sides are folded (lower case, accents dropped). A word matches anywhere as typed, or from the start of a word with typing errors (an optimal string alignment distance: none up to 4 characters, 1 from 5, 2 from 9). The folded text is cached per record. `NotesGrid` provides the terms (`composables/useHighlight.ts`), and `HighlightedText`, `FormattedText`, `CodeBlock` and the preview's plain entries mark the matches from `findMatches` (`.search-match`).
+- **The editor's toolbar** holds the title, the group (with "New group…"), the type, Pin, Delete and Close; the format bar is under it.
+- **The editor** follows the `note` query (`composables/useNoteDialog.ts`: `open`, `openNew`, `close`; use it rather than pushing the query by hand). Opening pushes a history entry, so Back closes it; a page opened with `?note=` replaces itself without the query and pushes it again. The dialog has `close-on-back="false"`, because Vuetify's default cancels the Back navigation to close itself. A new note (`?note=new`) is a draft until its first non-empty input, then replaces the query with its id. Every input saves at once (field-level writes); a new note left empty is discarded, an existing one is kept.
+- **Editor focus:** new notes start in the title. Tab in the title goes to the body or the first checklist entry, Shift+Tab to Close; Shift+Tab in the body or on a root entry goes back to the title. A handled Tab also stops propagation, because Vuetify's focus trap ignores `defaultPrevented`.
+- **Converting** between the types: checklist → text writes `[ ] ` or `[x] ` before every entry, two spaces of indent per level, and a multi-line entry's further lines 4 spaces past its marker. Text → checklist reads that back: a line indented at least 4 spaces past the previous entry's own line continues it, any other line is an entry at `min(spaces / 2, previous depth + 1, 7)`. Code stays in one entry as typed, formats running across entries are closed and reopened in each, and a conversion that would break the limits is refused.
+
+### Checklist editor
+
+- `utils/checklistTree.ts` holds every tree operation (split, merge, indent, outdent, move, remove, tick). They never change their input: each returns a new tree sharing the untouched subtrees, or undefined when it refuses.
+- `ChecklistEditor` hands each change to `NoteEditorDialog` as a new tree (`update:items` → `setFields`). Rows (`ChecklistRow`) are flattened, skipping collapsed descendants, with a plain auto-sized `<textarea>` (a `v-textarea` per row made 2000 entries open ten times slower). `ChecklistCheckbox` and `ChecklistChevron` are shared by the editor rows and the card preview and own their labels; the parent sizes them. `utils/caret.ts` tells whether the caret is on a textarea's first or last visual line.
+- **Keys:** Enter splits the entry at the caret (Ctrl, Alt or Shift+Enter adds a line break); Backspace at the start merges it into the row above; ArrowUp and ArrowDown move between rows from the first or last visual line; Tab and Shift+Tab indent and outdent. Android keyboards send key code 229, so `beforeinput` (`insertParagraph`, `insertLineBreak`, `deleteContentBackward`) is handled too.
+- **Ticking** sets an entry and all its descendants; nothing propagates upwards. **Collapsing** is part of the note and syncs.
+- **Dragging** (`composables/useTreeDrag.ts`, pointer events) starts after 4 px, takes the row from the pointer's height and the depth from its horizontal offset (24 px a level), and shows where the entry will land. Esc cancels without closing the dialog.
+
+### PWA
+
+- `vite-plugin-pwa` generates the service worker (`registerType: "prompt"`, off in development). It precaches the shell, every chunk, the fonts and icons, and falls back to `index.html` for navigations outside `/api`, `/scalar` and `/openapi`. `/api` is never cached: the local database holds the data.
+- `services/pwa.ts` owns the worker: `startServiceWorker()` (from `main.ts`) registers it and checks for updates when the page becomes visible and every hour; `needRefresh` and `applyUpdate()` drive `ReloadPrompt` ("New version, reload"; reloading is safe because edits are already stored).
+- On a 426, `updateOutdatedClient()` updates the worker and applies the new one without the prompt; without a worker it reloads at most once a minute, and otherwise shows `errors.ClientOutdated` once.
+- `services/storage.ts`: after login the page asks for persistent storage (`navigator.storage.persist()`), and the Settings Sync card shows the state, the space used and an "Ask to keep" button (hidden in the Android app, whose WebView always answers no).
+- The icons in `public/` were rendered once from `favicon.svg`; nothing generates them during the build.
+
+## Text formatting
+
+Formats are tags in the text of a note or entry (the syntax is in [README.md](README.md#text-formatting)). Nothing on the server, in sync or in the merge code knows about them.
+
+- **Two parsers** do the same thing: `Notes.Client/src/utils/textFormat.ts` and `Notes.Droid/Formatting/TextFormat.cs`. Both are held to `textFormat.cases.json`, and both match names with `[A-Za-z]` and sizes with `[0-4]`, never the `i` flag or `\d`, whose Unicode rules differ between JavaScript and .NET. They:
+  1. find the tags with one regex;
+  2. pair them with a stack per command (a closing tag closes the latest open tag of its command; unpaired tags stay text). An opening code tag pairs with the next closing code tag instead, and everything between is text; the pair is a block when both tags are alone on their lines;
+  3. find separator lines (three or more hyphens and nothing else) by splitting at `\n`, leaving out those inside code;
+  4. sweep the text into flat runs with their active styles, merging neighbours with the same style. Separators and code blocks are runs of their own that never merge.
+- **Display:** `FormattedText` draws the runs as spans (`v-text`, never `v-html`); `ChecklistPreview` uses it only for entries that need it. A separator is a full-width `inline-block` with a top border, so it keeps its line, and a separator entry is drawn without its checkbox; `CodeBlock` draws a block with its Copy button (VueUse `useClipboard` with its `execCommand` fallback, since plain http on a LAN address has no Clipboard API). `.format-separator` and `.format-code` (`styles/site.css`) hold their colours. Use `hasFormatting` (tags or `---`) to decide whether text needs `FormattedText`.
+- **Editing:** `NoteFormatBar` acts on the body textarea that last had the focus, through `toggleFormat` and `applyEdit` (`utils/formatEdit.ts`). `toggleFormat` wraps or unwraps the selection (code becomes a block when whole lines are selected) and returns undefined where a button does nothing, such as a format inside code. `applyEdit` uses `execCommand("insertText")`, so Ctrl+Z undoes it. The buttons use `mousedown.prevent`, which keeps the phone keyboard open.
+- `FormatHelpDialog` builds its examples in the script, because vue-i18n would read the braces in a message as placeholders.
+
+## Android app
+
+`Notes.Droid` is a plain platform `Activity` app (no AppCompat; `Xamarin.AndroidX.WebKit` is the only package), minimum API 35, application id `link.pegoth.notes` (permanent). Release builds are trimmed, so JSON goes through the source-generated `NotesJsonContext`. Every activity, provider, receiver and job has an explicit Java name under `link.pegoth.notes.*`, because placed widgets and scheduled jobs store class names: never rename one. Native strings live in `Resources/values/strings.xml` and `values-hu/strings.xml`.
+
+### Shell
+
+- `MainActivity` (single task) hosts the WebView. The app is edge-to-edge: the root is padded by the system bar, cutout and keyboard insets, and a strip under the status bar takes the app bar's colour. Theme and language follow what the web app reports (`UiModeManager`, `LocaleManager`), so the native screens match it.
+- Links of the server's origin stay in the WebView; others open in the browser. A main-frame load error or a 5xx shows a native error view with Retry and Settings (with the service worker installed, an unreachable server just loads the cached app).
+- **Back** uses `OnBackInvokedDispatcher`: the callback is registered while the WebView can go back (updated in `DoUpdateVisitedHistory`) or while the web app reports an open note dialog. Chromium ignores history entries a script pushed without a user gesture (a note a widget opened), so in that case the app sends `back` and the web app closes the dialog itself.
+- **Settings:** `AppSettings` (private SharedPreferences) keeps the server URL (defaulting to the build's `NotesServerUrl` assembly metadata), the theme, the language, the widget refresh interval, the device token with its session id, and each Group or Note widget's target. `SettingsActivity` accepts http(s) URLs without a path (plain http only for `localhost` and `127.0.0.1`), checks `GET /api/Info` before saving, and a new server forgets the widget token and cache.
+- **Local network:** Android 17 blocks apps targeting API 37 from the local network until they hold `ACCESS_LOCAL_NETWORK`, and a blocked connection times out. `LocalNetwork` asks for it only when the server's host resolves to a private, link-local or unique local address, or is a `.local` name; `MainActivity` asks before loading such a server (a refusal shows the error view with the permission text), `SettingsActivity` before its check. The permission must not be declared or requested by an app that targets an API below 37.
+- Cookies are flushed in `OnPause` and after a login. `OnResume` sends `syncNow`, and starts the update check.
+
+### Bridge
+
+`Bridge/NativeBridge` is a `WebMessageListener` registered as `window.NotesNative` for the server's origin only (`Bridge/BridgeMessages.cs`; the web side is `services/native.ts`). Messages are JSON with a `type`, handled one at a time off the UI thread.
+- **Web → app:** `hello`, `snapshot {data, pending}`, `setDeviceToken {sessionId, token}`, `clearDeviceToken`, `theme {dark}`, `locale {locale}`, `setWidgetRefresh {minutes}`, `loggedIn`, `openNativeSettings`, `noteDialog {open}`.
+- **App → web:** `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes}`, `openNote {id}`, `openGroup {id}`, `deviceTokenInvalid`, `syncNow`, `back`.
+- `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`) only inside the app.
+- Inside the app the login page waits up to 1 s for the hello and sends `kind: "App"` and the device name. The web app mints the widget token (`ensureDeviceToken`) after the hello, after every login, on `syncNow` and on `deviceTokenInvalid`, while online and signed in. It sends the snapshot (the widget data built from the local database, plus whether anything is unsynced) 1 s after the data changes, only when it differs.
+- Widget taps carry a `noteId` or `groupId`: on a cold start they become the page's address, otherwise `openNote`/`openGroup` over the bridge. The editor syncs once before saying a note doesn't exist, because a widget may name a note this device hasn't pulled yet.
+
+### Widgets
+
+- `AllNotesWidget`, `GroupWidget` and `SingleNoteWidget` share `NotesWidgetProviderBase`, which renders from the cache through `WidgetRenderer` and never touches the network. Group and Single have configure activities (`WidgetConfigureActivityBase`) that list groups or notes from the cache, and can be reconfigured.
+- The lists use `SetRemoteAdapter` with `RemoteCollectionItems`, so they scroll. All and Group show note cards (a title and up to 15 lines or 600 characters, at most 100 notes); Single shows one row per line or entry (at most 500), with a "More in the app…" row; an update stays under 100 000 characters, below the binder limit.
+- They keep the data's order (pinned first, groups in their order). The All widget leaves out hidden groups' notes, and pinned cards show a pin.
+- Checklists draw ☐/☑ boxes, struck-through ticked entries, and collapsed entries as "▸ text (N)" with their children hidden. An entry's wrapped lines start under its text (`LeadingMarginSpan.Standard(first, rest)`, with the box measured at the widgets' text size in a fixed typeface).
+- Formats map to platform spans in `AppendRuns` (`StyleSpan`, `UnderlineSpan`, `ForegroundColorSpan` with the theme's shade, `RelativeSizeSpan`, super- and subscript). Separators are drawn with paragraph spans (`AppendSeparator`: `LineHeightSpan.Standard`, `LineBackgroundSpan.Standard`) in a card and as a row of their own (`widget_separator`) in the Single widget. Code is monospace and tinted (`Palette.Code`): a block is a full-width band in a card's text, tinted behind its characters in an entry, and a tinted row in the Single widget. The caps count shown characters, so a cut never splits a tag, and `GetHeadline` strips the tags.
+- States: signed out ("Open app to sign in"), loading, empty, a deleted target (tap to reconfigure), and the content. Rows open their note; the header opens the list, group or note.
+- `RemoteViews` layouts refuse a plain `View`, so dividers are empty `FrameLayout`s.
+
+### Background refresh
+
+- **Cache:** `files/widget-cache.json` holds `{source: App or Server, pending, revision, data}`, written to a temporary file and moved into place under one process-wide lock. A snapshot from the web app writes it (`source: App`) and redraws every widget at once.
+- **Job:** `WidgetRefreshJob` (a platform `JobService`) calls `GET /api/Widget` with the device token and the ETag. A 304 changes nothing; a 200 replaces the cache unless it holds an unsynced app snapshot; a 401 forgets the token (when it is still the stored one), shows the signed-out state and sends `deviceTokenInvalid`. It asks to be rescheduled only after network errors and 5xx.
+- **Scheduling:** `WidgetScheduler` keeps the persisted periodic job 1 (network required) while any widget exists and the refresh isn't off (15 minutes to 6 hours, 30 by default), and doesn't reschedule an identical pending job, which would restart its period. The refresh button runs the one-shot job 2. A package with a placed widget stays in the active standby bucket, so the job isn't throttled.
+- An update or a force-stop cancels the app's jobs: `PackageReplacedReceiver` reschedules and redraws after an update, and the `APPWIDGET_UPDATE` the system sends after a force-stop does the same.
+
+### Self-update
+
+The app is sideloaded from GitHub Releases and updates itself from them (`Update/`).
+- `UpdateFlow` (owned by `MainActivity`) checks when the app comes to the foreground, at most every 6 hours, if the setting is on. A failed check isn't recorded, so the next start tries again. Settings has the switch and "Check now".
+- `UpdateChecker` lists the repository's releases through the GitHub API with the token built into the APK (`UpdaterToken`; without one there is no updater). `UpdateSelection.Pick` (pure, tested in `Notes.API.Tests`) takes the highest `android-v` release that isn't a draft or prerelease, has 2–4 version numbers and a `notes-<version>.apk` asset, and is newer than the installed version (compared as numbers).
+- "Check now" in Settings hands a found update to `MainActivity` (`UpdateChecker.Offer`), so one place owns the install. The prompt names the new and the installed version and the size; Later only dismisses it.
+- On Update it first makes sure Notes may install apps ("Install unknown apps"), then `UpdateInstaller` streams the APK into a `PackageInstaller` session, following GitHub's redirect without the token (the storage host refuses a second credential). `InstallResultReceiver` starts the system's confirmation when it is needed and reports failures. Once Notes is its own installer of record and holds `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, updates install without the confirmation.
+- Android installs only an APK signed with the same key and a version code that isn't lower, so a wrong file can't replace the app.
+- The trimmed Release build shows .NET's exception messages as resource keys (`net_http_request_timedout`), so never show the `Message` of an `HttpClient` failure without mapping it: the checker reports `HTTP <code>` and `timeout`.

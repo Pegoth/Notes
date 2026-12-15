@@ -43,7 +43,7 @@ public sealed class AppSettings(Context context)
     public static readonly string DefaultServerUrl = GetMetadata("NotesServerUrl")!;
 
     /// <summary>
-    ///     The GitHub token the self-update reads the releases with (plan §4.7); null when the build has none, which turns the updater off.
+    ///     The GitHub token the self-update reads the releases with; null when the build has none, which turns the updater off.
     /// </summary>
     public static readonly string? UpdaterToken = GetMetadata("UpdaterToken");
 

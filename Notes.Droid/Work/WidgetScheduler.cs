@@ -8,7 +8,7 @@ using Enum = System.Enum;
 namespace Notes.Droid.Work;
 
 /// <summary>
-///     Schedules <see cref="WidgetRefreshJob" /> (plan §4.5): periodically while at least one widget exists, and once for the refresh button.
+///     Schedules <see cref="WidgetRefreshJob" />: periodically while at least one widget exists, and once for the refresh button.
 /// </summary>
 public static class WidgetScheduler
 {

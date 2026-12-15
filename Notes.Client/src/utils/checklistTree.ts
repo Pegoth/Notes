@@ -1,7 +1,7 @@
 import type { ChecklistItemData } from "@/models/api.ts"
 import { findFormatPairs, type FormatPair, isSeparatorLine } from "@/utils/textFormat.ts"
 
-// The server's checklist limits (plan §2.4)
+// The server's checklist limits
 export const MAX_CHECKLIST_ITEMS = 2000
 export const MAX_CHECKLIST_DEPTH = 8
 export const MAX_ITEM_TEXT_LENGTH = 2000
@@ -444,7 +444,7 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
 
 /**
  * Text as a checklist, the inverse of checklistToText.
- * - A line indented at least 4 spaces past the entry before it continues that entry's text, and so does a line inside code (plan §3.11), as typed: code stays in one entry.
+ * - A line indented at least 4 spaces past the entry before it continues that entry's text, and so does a line inside code, as typed: code stays in one entry.
  * - Every other line is an entry. It can be at most one level deeper than the entry before it and at most 8 levels deep; extra indentation stays in its text. A "[x] " or "[ ] " marker sets whether it is checked; without one it is unchecked.
  * - A text format that runs from one entry into the next is closed and opened again between them (see balanceFormats).
  * @param newId Creates the entry ids.
@@ -511,7 +511,7 @@ interface EntrySource {
 }
 
 /**
- * Text formats (plan §3.11) may run across lines, but each entry is formatted on its own: a format that runs past an entry is closed at its end and opened again at the next entry's start.
+ * Text formats may run across lines, but each entry is formatted on its own: a format that runs past an entry is closed at its end and opened again at the next entry's start.
  * Entries without text are left alone, and so are separators, which tags would turn into text. Tags that don't pair up stay as they are.
  * @returns false when an entry gets longer than MAX_ITEM_TEXT_LENGTH.
  */

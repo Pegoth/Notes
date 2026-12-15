@@ -10,7 +10,7 @@ using IOException = Java.IO.IOException;
 namespace Notes.Droid.Work;
 
 /// <summary>
-///     Fetches GET /api/Widget with the device token and re-renders the widgets when the data changed (plan §4.5).
+///     Fetches GET /api/Widget with the device token and re-renders the widgets when the data changed.
 /// </summary>
 [Service(Name = "link.pegoth.notes.work.WidgetRefreshJob", Permission = "android.permission.BIND_JOB_SERVICE", Exported = false)]
 public sealed class WidgetRefreshJob : JobService

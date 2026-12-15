@@ -12,7 +12,7 @@ export interface FormatEdit {
 }
 
 /**
- * What a format button does to the selection (plan §3.11):
+ * What a format button does to the selection:
  * - When a pair of the command's tags wraps the selection exactly (just outside it, or as its first and last characters), it is removed; for a colour or a size with another value, only the opening tag changes.
  * - Otherwise the selection is wrapped in the tags; with nothing selected the caret goes between them.
  * - Code works differently, see toggleCode. Inside code the tags would be text, so a selection that starts or ends in code gets no other format.

@@ -13,7 +13,7 @@ import type { SyncApi } from "@/sync/engine.ts"
 import { ApiError } from "@/services/apiError.ts"
 
 /**
- * An in-memory server with the sync rules of plan §2.7, for the engine tests. Validation is left to `rejectNote`.
+ * An in-memory server with the server's sync rules (ARCHITECTURE.md), for the engine tests. Validation is left to `rejectNote`.
  */
 export class FakeSyncServer {
   revision = 0

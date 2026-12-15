@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<!-- A separator line or entry of the Single note widget (plan §3.11), about as tall as a text row -->
+<!-- A separator line or entry of the Single note widget, about as tall as a text row -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
              android:id="@+id/separator_row"
              android:layout_width="match_parent"

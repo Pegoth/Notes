@@ -51,7 +51,7 @@
             android:layout_marginTop="16dp"
             android:text="@string/save" />
 
-        <!-- Shown only when the build has an update token (plan §4.7) -->
+        <!-- Shown only when the build has an update token -->
         <LinearLayout
             android:id="@+id/updates_section"
             android:layout_width="match_parent"

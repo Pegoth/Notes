@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<!-- updatePeriodMillis is 0: WidgetRefreshJob refreshes the widgets (plan §4.5) -->
+<!-- updatePeriodMillis is 0: WidgetRefreshJob refreshes the widgets -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
                     android:description="@string/widget_note_description"
                     android:initialLayout="@layout/widget"

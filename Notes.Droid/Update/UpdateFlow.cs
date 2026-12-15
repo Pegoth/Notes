@@ -10,7 +10,7 @@ using String = Java.Lang.String;
 namespace Notes.Droid.Update;
 
 /// <summary>
-///     MainActivity's side of the self-update (plan §4.7): the check when the app comes to the foreground, the prompt, the "Install unknown
+///     MainActivity's side of the self-update: the check when the app comes to the foreground, the prompt, the "Install unknown
 ///     apps" round trip and the download dialog.
 /// </summary>
 public sealed class UpdateFlow(Activity activity, AppSettings settings)

@@ -18,7 +18,7 @@ using Object = Java.Lang.Object;
 namespace Notes.Droid;
 
 /// <summary>
-///     Hosts the SPA in a WebView (plan §4.2).
+///     Hosts the SPA in a WebView.
 /// </summary>
 [Activity(Name = "link.pegoth.notes.MainActivity",
           Label = "@string/app_name",

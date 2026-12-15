@@ -86,7 +86,7 @@ interface Batch {
 }
 
 /**
- * Syncs one user's local database with the server (plan §3.7). All merge policy lives here and in `merge.ts`; the server only checks revisions.
+ * Syncs one user's local database with the server. All merge policy lives here and in `merge.ts`; the server only checks revisions.
  */
 export class SyncEngine {
   private readonly options: SyncEngineOptions

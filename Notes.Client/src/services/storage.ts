@@ -1,4 +1,4 @@
-// Persistent storage (plan §3.10): the browser then keeps the local data even when space runs low
+// Persistent storage: the browser then keeps the local data even when space runs low
 
 /**
  * Whether the local data is persistent. Undefined until checked, and where the browser doesn't support it.

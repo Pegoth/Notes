@@ -3,7 +3,7 @@ import { mergeChecklist } from "@/sync/checklistMerge.ts"
 import { mergeText } from "@/sync/textMerge.ts"
 import { itemsEqual } from "@/utils/checklistTree.ts"
 
-// The server's title limit (plan §2.4)
+// The server's title limit
 export const MAX_TITLE_LENGTH = 500
 
 /**
@@ -91,7 +91,7 @@ export function mergeGroup(base: GroupFields | null, local: GroupFields, server:
 }
 
 /**
- * Merges a note changed on both sides since `base` (null: no common version), by the rules of plan §3.8.
+ * Merges a note changed on both sides since `base` (null: no common version), by the merge rules in ARCHITECTURE.md.
  */
 export function mergeNote(base: NoteFields | null, local: NoteFields, server: NoteFields): NoteMergeResult {
   const shortcut = mergeShortcut(base, local, server, notesEqual)

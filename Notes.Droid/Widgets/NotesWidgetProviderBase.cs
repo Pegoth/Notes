@@ -6,7 +6,7 @@ using Notes.Droid.Work;
 namespace Notes.Droid.Widgets;
 
 /// <summary>
-///     The widgets' shared provider (plan §4.4): renders from the cache and keeps the refresh job scheduled. Never touches the network.
+///     The widgets' shared provider: renders from the cache and keeps the refresh job scheduled. Never touches the network.
 /// </summary>
 public abstract class NotesWidgetProviderBase : AppWidgetProvider
 {

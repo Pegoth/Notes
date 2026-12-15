@@ -11,7 +11,7 @@ using Uri = Android.Net.Uri;
 namespace Notes.Droid.Bridge;
 
 /// <summary>
-///     The JS bridge (plan §4.3): <c>window.NotesNative</c> in pages of the server's origin, talking to services/native.ts.
+///     The JS bridge: <c>window.NotesNative</c> in pages of the server's origin, talking to services/native.ts.
 /// </summary>
 public sealed class NativeBridge(MainActivity activity, AppSettings settings) : Object, WebViewCompat.IWebMessageListener
 {

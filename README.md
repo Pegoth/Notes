@@ -1,0 +1,135 @@
+# Notes
+
+A self-hosted, multi-user notes service: plain-text and nested-checklist notes that work offline in the browser and on Android, with home-screen widgets.
+
+- **Server:** an ASP.NET Core API (.NET 11) with a SQLite database, shipped as one Docker image that also serves the web app.
+- **Web app:** a Vue 3 + Vuetify progressive web app. It keeps a local copy of your notes, works offline and syncs when it can.
+- **Android app:** a thin WebView shell around the web app, with three native home-screen widgets and its own update check.
+
+## Features
+
+- **Two kinds of notes:** plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. A note can be turned into the other kind and back without losing its entries.
+- **Organising:** optional groups, which can be reordered and hidden from the home page; pinned notes, which come first; a manual order for everything, set by dragging; and a filter that finds notes by every word you type, ignores accents and forgives small typing errors, and marks what it found.
+- **Text formatting:** bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](#text-formatting)). A format bar inserts them, and a preview shows the result.
+- **Local first:** every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
+- **Card or continuous view**, light and dark themes, English and Hungarian.
+- **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, and see and end their sessions on other devices.
+- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format).
+- **Android widgets:** all notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app.
+
+## Running the server
+
+The server is the Docker image `ghcr.io/pegoth/notes`, which CI builds from every `v*` release tag (tagged with the version, such as `1.5.0`, and `latest`).
+
+```sh
+docker run -d --name notes \
+  -v /srv/notes:/data \
+  -e DEFAULT_USER=admin \
+  -e DEFAULT_PASS='choose-a-password' \
+  -e DATABASE_KEY='a long random passphrase' \
+  -p 8080:8080 \
+  ghcr.io/pegoth/notes:latest
+```
+
+- The app listens on plain HTTP, port 8080. Put a reverse proxy that terminates TLS in front of it: outside Development the session cookie is `Secure` and plain HTTP requests are redirected to HTTPS.
+- Serve it at the root of its own (sub)domain, such as `https://notes.example.com/`. The service worker and the session cookie (`__Host-` prefixed, `Path=/`) need the whole origin.
+- The database lives in the `/data` volume (`/data/notes.db`). The container runs as user 1654, so that user must be able to write the folder (`chown 1654 /srv/notes`), or run the container as the folder's owner (for example `--user 99:100` on Unraid with a `nobody:users` folder).
+- On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. The two variables do nothing once a user exists.
+- Database migrations run automatically at startup.
+
+### Behind a reverse proxy
+
+- Proxy everything on the site to `http://<container>:8080`. The proxy should send `X-Forwarded-For`, `X-Forwarded-Proto` and `Host` (SWAG's standard `proxy.conf` does).
+- Tell the app which proxy to trust, so rate limits and the session list see the real client addresses instead of the proxy's: set `ForwardedHeaders__KnownIPNetworks__0` to the proxy's Docker network (for example `172.18.0.0/16`, from `docker network inspect <network>`) or `ForwardedHeaders__KnownProxies__0` to its address.
+- Don't put a single sign-on layer (Authelia, Authentik) in front of the site: the app has its own login, and an SSO redirect breaks the API, the offline app and the widgets.
+- Check with `curl -I https://notes.example.com/` that no security header is sent twice. The app sets `X-Content-Type-Options`, `Referrer-Policy` and `Content-Security-Policy: frame-ancestors 'none'`, and some proxy configurations add their own.
+
+### Encrypting the database
+
+Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multiple Ciphers in the SQLCipher 4 format.
+
+- A new database is created encrypted. An existing plain database is encrypted in place on the first start with a key: it is copied to `notes.db.plain-backup` first, checked after the conversion, and the copy is deleted only when the check passes.
+- A wrong or missing key stops the server at startup with "wrong or missing DATABASE_KEY", and leaves the file alone.
+- **Back up the key apart from the data.** Without it the database can't be opened.
+- DB Browser for SQLite (its SQLCipher edition, with the SQLCipher 4 defaults) and the `sqlcipher` command line open the file with the key.
+- The key protects a stolen database file or backup. It doesn't protect against someone who controls the running server or can read the container's environment.
+
+### Updating and backing up
+
+- **Update:** pull the new image and recreate the container. The data in `/data` stays, and migrations run at startup.
+- **Back up** the whole `/data` folder (`notes.db` and its `-wal` and `-shm` files) while the container is stopped, and keep `DATABASE_KEY` somewhere else.
+
+### Configuration
+
+Settings come from `appsettings.json` and environment variables; in an environment variable, `__` separates the levels (`Auth__WebSessionDays`).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Database` | `/data/notes.db` in the image | The SQLite file. Required; must end in `.db`. |
+| `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. |
+| `DATABASE_KEY` | – | Encrypts the database file (see above). Set it only in the container's environment, never in a config file. |
+| `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
+| `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays` | 30, 180, 365 | Session lifetimes for browsers, the Android app and its widgets. Each use extends them. |
+| `Auth:ReauthenticationMinutes` | 10 | How long the admin pages stay open after the password was entered. |
+| `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
+| `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. |
+| `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
+| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions and old deleted notes are purged. |
+| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. |
+| `Maintenance:Disable` | false | Turns maintenance off. |
+| `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
+| `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
+
+The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per address otherwise, and 10 password checks a minute per address.
+
+## The web app
+
+Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced every minute while the page is visible, shortly after each edit, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
+
+Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the sync status and the app's version. Admins also get the Admin page for users.
+
+### Text formatting
+
+Formats are tags in a note's text or in a checklist entry: `${name}` opens one and `${/name}` closes it. The tags are ordinary text, so every device and the server keep them as typed.
+
+| Short | Full | Value | Effect |
+|---|---|---|---|
+| `b` | `bold` | | **bold** |
+| `i` | `italic` | | *italic* |
+| `u` | `underline` | | underlined |
+| `c` | `color` | a colour name | coloured text |
+| `s` | `size` | `0`–`4` | 0.8×, 1×, 1.25×, 1.5× or 2× the normal size |
+| `pow` | `power` | | superscript |
+| `sub` | `subscript` | | subscript |
+| `code` | | | code, shown as typed |
+
+- A value follows a colon or an equals sign: `${c:red}warning${/c}`, `${size=3}Title${/size}`. Short and full names can be mixed (`${color:red}…${/c}`), and case doesn't matter.
+- The colours are red, orange, yellow, green, teal, blue, purple, pink, brown and grey, each with a shade for the light and the dark theme.
+- Formats may span lines and overlap, and the same format nests: the innermost colour or size wins.
+- `${code}` shows everything up to the next `${/code}` as typed, tags included. With both tags alone on their lines it is a code block, with a Copy button.
+- A line of three or more hyphens and nothing else (`---`) is drawn as a separator line.
+- A tag that has no partner or isn't valid is shown as typed. Titles are never formatted.
+
+The editor's Help button shows all of this with examples.
+
+## The Android app
+
+The app needs Android 15 or later. Each `android-v*` release tag builds a signed APK, `notes-<version>.apk`, attached to the GitHub Release; install it from there (Android asks once to allow installing apps from the browser or file manager you use).
+
+- **Server:** the app opens the server it was built for (`NotesServerUrl`, `https://notes.pegoth.link` unless the build sets another). To use another one, open the app's Settings (Settings → Android app → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`.
+- **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
+- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → Android app changes it or turns it off). The refresh button on a widget refreshes it now.
+- **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
+
+## Versions
+
+The server and web app share one version (`v1.5.0` tags); the Android app has its own (`android-v1.4.1` tags), because it only changes when its native side does. [CHANGELOG.md](CHANGELOG.md) lists what each release changed.
+
+## Development
+
+- [DEVELOPMENT.md](DEVELOPMENT.md): setting up, running, testing and releasing.
+- [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces work, including the sync protocol and the Android app.
+
+## License
+
+[MIT](LICENSE)

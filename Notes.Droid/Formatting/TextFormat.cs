@@ -64,7 +64,7 @@ public sealed record FormatRun
 }
 
 /// <summary>
-///     Text formatting (plan §3.11): <c>${name}</c> or <c>${name:value}</c> (also <c>${name=value}</c>) opens a format and <c>${/name}</c> closes it.
+///     Text formatting: <c>${name}</c> or <c>${name:value}</c> (also <c>${name=value}</c>) opens a format and <c>${/name}</c> closes it.
 ///     A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
 ///     A line of three or more hyphens and nothing else is a separator.
 ///     Code is raw: <c>${code}</c> pairs with the next <c>${/code}</c>, and the tags and separators between them are text. With both tags alone on their lines it is a block.

@@ -1,0 +1,66 @@
+# Changelog
+
+The server and the web app share one version, released with `v*` tags (the Docker image). The Android app has its own, released with `android-v*` tags (the APK). Each entry says which of them it covers.
+
+Changes that aren't released yet are listed under Unreleased; a release turns them into its entry.
+
+## Unreleased
+
+## 1.5.0: server and web app (2026-12-15)
+
+- A **Filter** field in the notes toolbar: it shows the notes that contain every typed word, ignores case and accents, forgives small typing errors, and marks the matches on the cards.
+- The **Notes view** select (Card or Continuous) moved from the notes toolbar to Settings → This device.
+- The cards' **Edit** button is shown only while "Open notes only with Editor button" is on (the setting was "… with the Edit button"); otherwise a click on the card opens the note. A card without a title, pin or Edit button has no empty header row.
+
+## 1.4.1: server and web app (2026-12-13)
+
+- Checklist entries are one line of text apart on the cards and in the editor, like the lines of a text note (they were 40 px apart on touch screens and in the editor).
+
+## Android app 1.4.1 (2026-12-13)
+
+- Wrapped and multi-line checklist entries continue under the entry's text in the widgets, instead of under its box.
+- Inline code and code blocks in the widgets: monospace and tinted.
+
+## 1.4.0: server and web app (2026-12-13)
+
+- **Code:** `${code}…${/code}` shows text as typed; with the tags on lines of their own it is a code block with a Copy button. The format bar has a Code button.
+- Settings has a **This device** card with "Open notes only with the Edit button", which replaces the rule that only phones open notes with the Edit button.
+- The Sync card shows the space the app uses on the device, with clearer texts about the local copy.
+
+## Android app 1.4.0 (2026-12-12)
+
+- The app **updates itself** from the GitHub Releases: it checks when it opens (at most every 6 hours) and offers a newer version. Settings has the switch and "Check now".
+
+## 1.3.0: server, web app and Android app (2026-12-12)
+
+- **Separator lines:** a line of three or more hyphens is drawn as a line across the note, on the cards, in the editor's preview and in the widgets.
+
+## 1.2.0: server, web app and Android app (2026-12-12)
+
+- **Text formatting** with tags: bold, italic, underline, colours, sizes, superscript and subscript. The editor has a format bar, a preview and a help page; the cards and the widgets show the formats.
+
+## 1.1.1: server and web app (2026-12-12)
+
+- Tooltips on the pin marker of a card and on the hidden-group mark in the menu.
+
+## 1.1.0: server, web app and Android app (2026-12-11)
+
+- **Pinned notes**, shown first in their own section.
+- **Group order**, set by dragging in Settings, and groups hidden from the home page (and from the All notes widget).
+- A click on a card opens the note (from 600 px wide; phones use the Edit button).
+- In the editor, Tab and Shift+Tab move between the title and the body, and indent and outdent checklist entries. New notes start in the title.
+- Pull down to sync on touch screens, and an always-visible scrollbar in the cards there.
+- The widgets show a pin on pinned notes.
+- Sync protocol 2: older cached web apps update themselves before they sync again.
+
+## Android app 1.0.1 (2026-12-11)
+
+- Asks for Android 17's local network permission when the server's address is on the local network, so the server can be reached at home.
+
+## 1.0.0: server, web app and Android app (2026-12-11)
+
+The first release:
+- text and nested checklist notes, groups, manual order by dragging, the card and continuous views;
+- a local-first PWA that works offline and merges concurrent edits, with conflict copies for text that can't be merged;
+- users, sessions, admin pages and optional encryption of the database file;
+- the Android app with the All notes, Group and Note widgets.

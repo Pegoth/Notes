@@ -11,7 +11,7 @@ using String = Java.Lang.String;
 namespace Notes.Droid;
 
 /// <summary>
-///     The native settings: the server address, checked with GET /api/Info before it is saved (plan §4.2), and the self-update (plan §4.7).
+///     The native settings: the server address, checked with GET /api/Info before it is saved, and the self-update.
 /// </summary>
 [Activity(Name = "link.pegoth.notes.SettingsActivity",
           Label = "@string/settings_title",

@@ -40,7 +40,7 @@ export function closeNoteDialog(router: Router) {
 }
 
 /**
- * Opens and closes the note editor, which follows the `note` query (plan §3.5). Opening pushes a history entry, so Back closes the dialog.
+ * Opens and closes the note editor, which follows the `note` query. Opening pushes a history entry, so Back closes the dialog.
  */
 export function useNoteDialog() {
   const route = useRoute()

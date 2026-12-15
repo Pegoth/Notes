@@ -3,7 +3,7 @@ import type { NoteFields } from "@/sync/merge.ts"
 import { v7 as uuidv7 } from "uuid"
 import { checklistToText, hasItemText, textToChecklist } from "@/utils/checklistTree.ts"
 
-// The server's limits (plan §2.4, §2.7)
+// The server's limits
 export const MAX_TEXT_LENGTH = 100_000
 export const MAX_GROUP_NAME_LENGTH = 100
 

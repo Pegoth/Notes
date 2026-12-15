@@ -8,7 +8,7 @@ using Object = Java.Lang.Object;
 namespace Notes.Droid.Widgets;
 
 /// <summary>
-///     Chooses the group or note of a widget from the cached data (plan §4.4). The launcher opens it when the widget is placed and when it is
+///     Chooses the group or note of a widget from the cached data. The launcher opens it when the widget is placed and when it is
 ///     reconfigured; the widget opens it when its group or note was deleted.
 /// </summary>
 public abstract class WidgetConfigureActivityBase : Activity

@@ -8,7 +8,7 @@ using String = Java.Lang.String;
 namespace Notes.Droid.Update;
 
 /// <summary>
-///     Gets the result of an update's PackageInstaller session (plan §4.7). On success the system stops the app, and PackageReplacedReceiver
+///     Gets the result of an update's PackageInstaller session. On success the system stops the app, and PackageReplacedReceiver
 ///     restores the widgets.
 /// </summary>
 [BroadcastReceiver(Name = "link.pegoth.notes.update.InstallResultReceiver", Exported = false)]

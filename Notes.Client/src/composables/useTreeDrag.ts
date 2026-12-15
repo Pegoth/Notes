@@ -53,7 +53,7 @@ function scrollParent(element: HTMLElement | null): HTMLElement | undefined {
 }
 
 /**
- * Drags tree entries with pointer events (plan §3.6). The target row comes from the pointer's height and the depth from its horizontal offset.
+ * Drags tree entries with pointer events. The target row comes from the pointer's height and the depth from its horizontal offset.
  * The rows don't move during a drag; `indicator` shows where the entry would go. Esc cancels, and the list scrolls near its edges.
  */
 export function useTreeDrag(options: TreeDragOptions) {

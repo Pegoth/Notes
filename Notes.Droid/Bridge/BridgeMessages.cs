@@ -3,7 +3,7 @@ using Notes.Droid.Widgets;
 namespace Notes.Droid.Bridge;
 
 /// <summary>
-///     The message types of the JS bridge (plan §4.3, services/native.ts).
+///     The message types of the JS bridge (services/native.ts).
 /// </summary>
 public static class MessageTypes
 {

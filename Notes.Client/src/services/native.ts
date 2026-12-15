@@ -9,7 +9,7 @@ import { useNotesStore } from "@/stores/notes.ts"
 import { useSessionStore } from "@/stores/session.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 
-// The Android app's JS bridge (plan §4.3). The app injects window.NotesNative into the pages of its server; in a browser it is missing.
+// The Android app's JS bridge. The app injects window.NotesNative into the pages of its server; in a browser it is missing.
 
 interface NativeObject extends EventTarget {
   postMessage: (message: string) => void
@@ -218,7 +218,7 @@ function setHasDeviceToken(hasDeviceToken: boolean) {
 }
 
 /**
- * Gives the widgets a device session when they have none (plan §4.3). After a login it always makes a new one, because the stored token may
+ * Gives the widgets a device session when they have none. After a login it always makes a new one, because the stored token may
  * belong to an earlier session.
  */
 async function ensureDeviceToken(afterLogin = false) {
@@ -255,7 +255,7 @@ function scheduleSnapshot() {
 }
 
 /**
- * Sends the signed-in user's local data to the app, which shows it in the widgets at once (plan §3.7 step 6).
+ * Sends the signed-in user's local data to the app, which shows it in the widgets at once.
  */
 async function publishSnapshot() {
   const notesStore = useNotesStore()

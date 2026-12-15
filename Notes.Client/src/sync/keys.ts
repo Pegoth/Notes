@@ -1,6 +1,6 @@
 import { generateKeyBetween } from "fractional-indexing"
 
-// What the server accepts as a sort key (plan §2.7)
+// What the server accepts as a sort key
 const keyPattern = /^[0-9A-Z]{1,256}$/i
 
 /**

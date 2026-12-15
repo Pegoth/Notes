@@ -17,7 +17,7 @@ public enum UpdateCheckStatus
 public sealed record UpdateCheckResult(UpdateCheckStatus Status, AvailableUpdate? Update = null, string? Error = null);
 
 /// <summary>
-///     Asks GitHub for the repository's releases and picks the one to offer (plan §4.7).
+///     Asks GitHub for the repository's releases and picks the one to offer.
 /// </summary>
 public static class UpdateChecker
 {

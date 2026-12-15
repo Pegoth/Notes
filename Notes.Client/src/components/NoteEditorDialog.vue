@@ -544,7 +544,7 @@
     }
   }
 
-  // A format button: wraps the selection of the text field that had the focus last in the tags, or takes them off (plan §3.11)
+  // A format button: wraps the selection of the text field that had the focus last in the tags, or takes them off
   function applyFormat(command: FormatCommand, value?: string) {
     const fields = model.value
     if (!fields || preview.value) {

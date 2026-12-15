@@ -18,7 +18,7 @@ using Object = Java.Lang.Object;
 namespace Notes.Droid.Widgets;
 
 /// <summary>
-///     The three kinds of widget (plan §4.4).
+///     The three kinds of widget.
 /// </summary>
 public enum WidgetKind
 {
@@ -28,7 +28,7 @@ public enum WidgetKind
 }
 
 /// <summary>
-///     Builds the widgets' views from the cache (plan §4.4). Never touches the network.
+///     Builds the widgets' views from the cache. Never touches the network.
 /// </summary>
 public static class WidgetRenderer
 {
@@ -41,7 +41,7 @@ public static class WidgetRenderer
     // The font of a checklist entry's box, set by a span, so the launcher draws it as wide as it was measured whatever its own default font
     private const string BoxFont = "sans-serif";
 
-    // Code (plan §3.11): a font whose characters are all equally wide, at the SPA's size
+    // Code: a font whose characters are all equally wide, at the SPA's size
     private const string CodeFont = "monospace";
     private const float  CodeSize = 0.875f;
 
@@ -70,7 +70,7 @@ public static class WidgetRenderer
 
     #region Colours
     // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
-    // Separator is the line a note's text draws (plan §3.11) and Code the tint behind code, as in the SPA; Divider is the line between notes
+    // Separator is the line a note's text draws and Code the tint behind code, as in the SPA; Divider is the line between notes
     private sealed record Palette
     (
         Color Header,
@@ -550,7 +550,7 @@ public static class WidgetRenderer
             => builder.SetSpan(new ForegroundColorSpan(colors.Current.Muted), start, end, SpanTypes.ExclusiveExclusive);
         #endregion
 
-        #region Formatted text (plan §3.11)
+        #region Formatted text
         /// <summary>
         ///     Appends formatted text, cut after <paramref name="maxLines" /> lines or <paramref name="maxChars" /> shown characters.
         ///     Muted text gets the muted colour, and its coloured runs the muted colour's alpha, so no two colour spans overlap.

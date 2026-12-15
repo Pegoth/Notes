@@ -6,7 +6,7 @@ using Android.Util;
 namespace Notes.Droid.Update;
 
 /// <summary>
-///     Downloads a release's APK straight into a PackageInstaller session and commits it (plan §4.7).
+///     Downloads a release's APK straight into a PackageInstaller session and commits it.
 /// </summary>
 public static class UpdateInstaller
 {

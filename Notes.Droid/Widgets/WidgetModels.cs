@@ -78,7 +78,7 @@ public enum WidgetSource
 }
 
 /// <summary>
-///     widget-cache.json (plan §4.5).
+///     The contents of widget-cache.json.
 /// </summary>
 public sealed class WidgetCacheData
 {

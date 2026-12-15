@@ -29,7 +29,7 @@ export interface ChecklistMergeResult {
 }
 
 /**
- * Merges two versions of a checklist entry by entry (plan §3.8). It never fails to merge, but the result can have too many entries.
+ * Merges two versions of a checklist entry by entry. It never fails to merge, but the result can have too many entries.
  * - Fields: the local value wins if it changed relative to the base; otherwise the server's.
  * - Entries added on either side are kept. An entry deleted on one side survives if the other side edited it.
  * - An entry whose parent is gone moves to its nearest surviving ancestor, at the parent's place.

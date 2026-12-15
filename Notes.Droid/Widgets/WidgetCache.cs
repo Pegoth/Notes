@@ -5,7 +5,7 @@ using Android.Util;
 namespace Notes.Droid.Widgets;
 
 /// <summary>
-///     The widgets' data, in FilesDir/widget-cache.json (plan §4.5). Every access goes through one process-wide lock, and the last state is kept in memory.
+///     The widgets' data, in FilesDir/widget-cache.json. Every access goes through one process-wide lock, and the last state is kept in memory.
 /// </summary>
 public static class WidgetCache
 {

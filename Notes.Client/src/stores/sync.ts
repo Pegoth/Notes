@@ -6,7 +6,7 @@ import { useApi } from "@/services/api.ts"
 import { useNotesStore } from "@/stores/notes.ts"
 import { SyncEngine, type SyncStatus } from "@/sync/engine.ts"
 
-// The title suffix of conflict copies (plan §3.8)
+// The title suffix of conflict copies
 const conflictSuffixes: Record<SupportedLanguages, string> = {
   en: " (conflict copy)",
   hu: " (ütköző másolat)"

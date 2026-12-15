@@ -17,7 +17,7 @@ export interface SentChange<TChange> {
 }
 
 /**
- * The sync bookkeeping kept next to the synced fields of a record (plan §3.7).
+ * The sync bookkeeping kept next to the synced fields of a record.
  */
 export interface SyncState<TFields, TData, TChange> {
   id: string

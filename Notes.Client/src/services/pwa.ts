@@ -1,6 +1,6 @@
 import { registerSW } from "virtual:pwa-register"
 
-// The service worker (plan §3.10). Only production builds register one; in dev the register module is a stub.
+// The service worker. Only production builds register one; in dev the register module is a stub.
 
 // How often an open page looks for a new version
 const UPDATE_INTERVAL = 60 * 60 * 1000

@@ -32,7 +32,7 @@
   import { FORMAT_COLORS, FORMAT_SIZES, type FormatRun, parseFormatted, SCRIPT_SIZE } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
-    // Text with format tags (plan §3.11)
+    // Text with format tags
     text: string
   }>()
 

@@ -1,5 +1,5 @@
 /**
- * Text formatting (plan §3.11): `${name}` or `${name:value}` (also `${name=value}`) opens a format and `${/name}` closes it.
+ * Text formatting: `${name}` or `${name:value}` (also `${name=value}`) opens a format and `${/name}` closes it.
  * A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
  * A line of three or more hyphens and nothing else is a separator.
  * Code is raw: `${code}` pairs with the next `${/code}`, and the tags and separators between them are text. With both tags alone on their lines it is a block.
