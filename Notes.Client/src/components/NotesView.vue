@@ -49,6 +49,7 @@
             <NotesGrid
               v-if="pinnedNotes.length > 0"
               :class="{ 'mb-4': otherNotes.length > 0 }"
+              :highlight="terms"
               :notes="pinnedNotes"
               :show-groups="groupId === undefined"
               :view="appStore.notesView"
@@ -57,6 +58,7 @@
 
             <NotesGrid
               v-if="otherNotes.length > 0"
+              :highlight="terms"
               :notes="otherNotes"
               :show-groups="groupId === undefined"
               :view="appStore.notesView"

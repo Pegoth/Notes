@@ -9,7 +9,7 @@
   >
     <!-- Left out when it would be empty; the content then starts lower -->
     <div v-if="header" class="d-flex align-start">
-      <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1">{{ note.title }}</v-card-title>
+      <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1"><HighlightedText :text="note.title" /></v-card-title>
       <v-spacer v-else />
 
       <Tooltip v-if="note.pinned" location="bottom" :text="t('pinned')">

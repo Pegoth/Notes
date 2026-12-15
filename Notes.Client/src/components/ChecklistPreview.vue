@@ -35,7 +35,7 @@
           class="checklist-preview__text"
           :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': isWide(item.text) }"
           @click="onTextClick(item.id)"
-        ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><template v-else>{{ item.text }}</template></span>
+        ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
     </div>
 
@@ -47,6 +47,7 @@
 <script setup lang="ts">
   import type { ChecklistItemData } from "@/models/api.ts"
   import { useIntersectionObserver } from "@vueuse/core"
+  import { useHighlight } from "@/composables/useHighlight.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
   import { hasCodeBlock, hasFormatting, isSeparatorLine } from "@/utils/textFormat.ts"
@@ -61,6 +62,8 @@
   const BATCH_SIZE = 100
 
   const notesStore = useNotesStore()
+  // The filter's terms on the notes page; plain entries need HighlightedText only while there are some
+  const highlight = useHighlight()
   const more = useTemplateRef("more")
   // The rows rendered so far; the next batch comes when the end of the list scrolls into view (in the card or in the page)
   const limit = ref(BATCH_SIZE)

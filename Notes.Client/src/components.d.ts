@@ -24,6 +24,7 @@ declare module 'vue' {
     FormatHelpDialog: typeof import('./components/FormatHelpDialog.vue')['default']
     FormattedText: typeof import('./components/FormattedText.vue')['default']
     GroupNameDialog: typeof import('./components/GroupNameDialog.vue')['default']
+    HighlightedText: typeof import('./components/HighlightedText.vue')['default']
     Menu: typeof import('./components/Menu.vue')['default']
     NoteCard: typeof import('./components/NoteCard.vue')['default']
     NoteEditorDialog: typeof import('./components/NoteEditorDialog.vue')['default']
