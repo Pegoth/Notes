@@ -1,5 +1,5 @@
 <template>
-  <!-- A click on the card opens the editor too, unless this device's setting leaves that to Edit alone -->
+  <!-- A click on the card opens the editor, unless this device's setting leaves that to the Edit button, which is shown only then -->
   <v-card
     ref="card"
     class="note-card d-flex flex-column"
@@ -7,7 +7,8 @@
     :data-note-id="note.id"
     variant="outlined"
   >
-    <div class="d-flex align-start">
+    <!-- Left out when it would be empty; the content then starts lower -->
+    <div v-if="header" class="d-flex align-start">
       <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1">{{ note.title }}</v-card-title>
       <v-spacer v-else />
 
@@ -24,7 +25,7 @@
         </template>
       </Tooltip>
 
-      <Tooltip location="bottom" :text="t('edit')">
+      <Tooltip v-if="appStore.openWithEditOnly" location="bottom" :text="t('edit')">
         <template #activator="{ props: tooltipProps }">
           <v-btn
             :aria-label="t('edit')"
@@ -41,7 +42,7 @@
     </div>
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
-    <div class="note-card__content px-4" @touchstart="onContentTouch">
+    <div class="note-card__content px-4" :class="{ 'pt-3': !header }" @touchstart="onContentTouch">
       <div v-if="note.type === 'Text'" class="note-card__text text-body-2"><FormattedText :text="note.text ?? ''" /></div>
       <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
 
@@ -109,6 +110,8 @@
   }
 
   const empty = computed(() => isNoteEmpty(props.note))
+  // The title, the pin marker or the Edit button
+  const header = computed(() => props.note.title.trim() !== "" || props.note.pinned || appStore.openWithEditOnly)
 </script>
 
 <style scoped>

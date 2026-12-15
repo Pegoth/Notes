@@ -667,7 +667,7 @@ builder.Build().Run();
   - Inside the app, it sends `kind: App` and the device name from the bridge.
   - On success: open the per-user DB, run the first sync, then redirect.
 - **`index.vue`:**
-  - Toolbar at the top right (P7.1): a compact **View** select (Card or Continuous, §3.4), then **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile.
+  - Toolbar (P7.1, P17): the **Filter** field (§3.4), which takes the room the buttons leave, then **New note** (`mdi-note-plus-outline`) and **New checklist** (`mdi-checkbox-marked-outline`). Icon-only with tooltips on mobile. From P7.1 to P17 the toolbar was at the top right and started with the View select, which P17 moved to Settings → This device.
   - Then the notes: the pinned ones first in their own `NotesGrid`, then the rest (§3.4). The home page leaves out the notes of groups hidden from it (P11).
 - **`groups/[id].vue`:** the same view, filtered to one group.
   - The title is the group name.
@@ -675,7 +675,7 @@ builder.Build().Run();
   - An unknown or deleted group redirects to `/`.
 - **`settings.vue`** sections, in this order (Groups first since P7.1):
   - **Groups** (`#groups`): add (at the end), rename, delete (confirm dialog; notes are kept). Since P11 also a drag handle to reorder them and an eye button that hides a group from the home page and the All widget ("not on the home page" in its subtitle).
-  - **This device** (`#device`, P15): the switch "Open notes only with the Edit button" (§3.4). It is kept in the app store, so in the browser's local storage, like the theme and the view mode.
+  - **This device** (`#device`, P15): the **Notes view** select (Card or Continuous, §3.4; in the notes toolbar until P17), then the switch "Open notes only with Editor button" (§3.4; "… with the Edit button" until P17). Both are kept in the app store, so in the browser's local storage, like the theme.
   - **Account:** change username and password.
   - **Sessions:** kind icon, device, last seen, a "current" badge, revoke, and "Log out everywhere".
   - **Sync and storage:** unsynced count, last sync, the space used on the device (P15), `storage.persist` status, "Sync now".
@@ -688,7 +688,7 @@ builder.Build().Run();
 ### 3.4 Notes grid and ordering
 **Layout**
 - Row-major CSS grid, so reading order matches the manual order: `repeat(auto-fill, minmax(260px, 1fr))` with a 16 px gap.
-- **View modes** (P7.1), chosen with the toolbar's View select and kept per device in the persisted app store (`appStore.notesView`, like the theme and the language):
+- **View modes** (P7.1), chosen with the Notes view select (Settings → This device since P17, the notes toolbar before) and kept per device in the persisted app store (`appStore.notesView`, like the theme and the language):
   - **Card** (the default): cards are capped at about 360 px tall, and their content scrolls inside them (thin scrollbar). Nothing is cut off.
     - On touch screens (`pointer: coarse`, P11) the scrollbar is always shown: a 4 px `::-webkit-scrollbar`. Chromium ignores those rules while `scrollbar-width` is set, so it is `auto` there.
   - **Continuous:** one full-width column (`minmax(0, 1fr)`); every card is shown whole (`NoteCard` `full`: no height cap, no title clamp).
@@ -697,14 +697,22 @@ builder.Build().Run();
 - **Pull down to sync** (P11): on touch screens Vuetify's `VPullToRefresh` wraps the notes and runs `syncStore.syncNow()`, like the sync button. The scroll area has `overscroll-behavior-y: contain`, so the browser doesn't reload the page instead. Details below.
 
 **Card content**
-- A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. The row is there even without a title.
+- A header row: the title (clamped to 3 lines in Card mode), and an **Edit** button (`mdi-pencil-outline`, with a tooltip) at the top right that pushes `?note=<id>`. Since P17 the button is there only while the device's setting "Open notes only with Editor button" is on, because otherwise a click on the card opens the note. A card with no title, no pin and no Edit button has no header row; its content starts 12 px down instead (before P17 the row was always there).
 - A pinned note has an `mdi-pin` marker (label "Pinned") before Edit (P11).
 - The content:
   - text notes: `pre-wrap`, with their formats (P12, §3.11), separator lines (P13, §3.11) and code (P16, §3.11);
   - checklists: every *visible* entry, indented by depth, with checked entries muted and struck through. Children of collapsed entries are hidden. Entry texts show their formats too (P12), and a separator entry is only its line (P13).
 - A group chip (home page only).
 - A drag handle (`mdi-drag`).
-- **Opening by a click** (P11, a setting since P15): unless the device's setting "Open notes only with the Edit button" (`appStore.openWithEditOnly`, Settings → This device) is on, a click on the card opens the editor too, with a pointer cursor. Until the setting is saved, it starts on below 600 px (`xs`, where P11 let only Edit open a note) and off from 600 px. A click that ends a text selection, or lands on a control (`a`, `button`, `input`, `textarea`, `[role=button]`) or on an entry's text, doesn't open it. It is a plain `click` listener: `@click` on `v-card` would make the card a link, with a ripple over text being selected. From P7.1 to P11 the card had no click handler at all.
+- **Opening by a click** (P11, a setting since P15): unless the device's setting "Open notes only with Editor button" (`appStore.openWithEditOnly`, Settings → This device) is on, a click on the card opens the editor, with a pointer cursor. Until the setting is saved, it starts on below 600 px (`xs`, where P11 let only Edit open a note) and off from 600 px. A click that ends a text selection, or lands on a control (`a`, `button`, `input`, `textarea`, `[role=button]`) or on an entry's text, doesn't open it. It is a plain `click` listener: `@click` on `v-card` would make the card a link, with a ripple over text being selected. From P7.1 to P11 the card had no click handler at all.
+
+**Filter** (P17, `utils/noteSearch.ts`)
+- The toolbar's Filter field (`mdi-magnify`, clearable) narrows the page's notes on this device only; nothing is stored or synced. It applies 150 ms after typing stops, and a change of group (or of page) empties it.
+- Matching notes are shown whole and in their usual order, in their pinned and other sections; dragging works as in a group view (`keyForDrop` uses the global order). With no match, the empty state says "No notes match the filter."
+- The query is split into words, and a note must contain every one, in its title or its content. The content is what the card shows: text without format tags and separator lines, and every checklist entry, the children of collapsed ones too. Group names aren't searched.
+- Both sides are folded: lower case, accents dropped (NFD without marks), so "bevasarlas" finds "Bevásárlás".
+- A word matches anywhere as typed (also inside a word), or, from the start of a word, with typing errors (a missing, extra or wrong character, or two swapped ones, as an optimal string alignment distance with a free end): none up to 4 characters, 1 from 5, 2 from 9. Errors inside a word aren't tried, and short words get none, because they would match too much.
+- The folded text of each note is cached per record object (a `WeakMap`), so typing only runs the matching.
 
 **Interactive checklist preview** (`ChecklistPreview`, also the editor's preview of a checklist since P12; text is never editable here)
 - Each entry has a compact checkbox (`mdi-checkbox-blank-outline`/`mdi-checkbox-marked-outline`). Toggling it applies the same cascade as the editor (§3.6), through the same `checklistTree.ts` function and the same field-level Dexie write, so it syncs like any other edit.
@@ -1514,6 +1522,7 @@ Debug builds are signed with the machine's own debug keystore. An APK signed wit
 | P14 | App self-update (added after 1.3.0) | `UpdateSelection`, `UpdateChecker`, `UpdateInstaller`, `InstallResultReceiver` and `UpdateFlow` (§4.7); the Settings "Updates" section; `REQUEST_INSTALL_PACKAGES` (§4.1); the `UPDATER_TOKEN` secret in `android.yml` (§5); app version 1.4.0 (the server and the SPA stay at 1.3.0) | `dotnet test`: the `UpdateSelection` cases; emulator, against a fake releases server whose storage URL refuses a second credential: the prompt, the "Install unknown apps" round trip, the download and the confirmation, an update with the widgets kept, a second update, Later, the switch, Check now, a declined confirmation, an APK signed with another key, a refused token, offline, Cancel during the download, both languages; a manual `android.yml` run with the real token reports "up to date" |
 | P15 | Device settings and widget wrapping (added after 1.4.0) | The Settings "This device" card with "Open notes only with the Edit button" in place of the 600 px rule (§3.3, §3.4); "Space used on this device" and clearer storage texts in the Sync card (§3.10); wrapped checklist lines under the entry's text in the widgets (§4.4); SPA and server 1.4.0, app 1.4.1 | vitest; Playwright at 1280 and 400 px: card clicks with the setting off and on (text, an entry's text, its box, the space beside it, the title), the default by width while the setting isn't saved, the cards in both languages; emulator: the All widget's cards with long, nested, collapsed, multi-line and ticked entries |
 | P16 | Code (added after P15, in the same release) | Inline code and code blocks in both parsers with shared cases (§3.11); `CodeBlock` with Copy, the Code button, help, and code kept in one entry in text ↔ checklist (§3.4, §3.5, §3.11); code in the widgets (§4.4); no version change (SPA and server 1.4.0, app 1.4.1) | vitest: the shared cases, `toggleFormat` with code, the conversion; `dotnet test`: the shared cases, `SplitLines` and `Strip` with code; Playwright at 1200: cards with inline code and blocks (in a text note, an entry, a nested ticked entry), Copy (the clipboard, the tick, nothing opened or ticked), the Code button (a block, inline code, taking it away, Bold inside code, Ctrl+Z), the preview's sideways scroll, help, text → checklist → text; emulator: the All widget's cards, the Single widget's rows for a text note, Copy in the app pasted back from the Android clipboard |
+| P17 | Filter and device view (added after 1.4.1) | The notes toolbar's Filter field with folded, typo-tolerant matching of whole notes (§3.3, §3.4); the Notes view select moved to Settings → This device (§3.3); the Edit button only while "Open notes only with Editor button" is on, and the renamed setting (§3.3, §3.4); SPA and server 1.5.0 | vitest: folding, the query, `containsTerm` with each kind of error and the limits, the searchable text of both note types; the built-in browser at 800 px and 375×812: a typo, a body match, upper case, several words, no match, Clear, the filter emptied by a group change, the Notes view select and the switch in Settings, Continuous and Edit with the switch on, an untitled card without its header row, a card click opening the editor, both languages |
 
 ## 7. Progress tracking (required by the pre-plan)
 **CLAUDE.md** sections:
