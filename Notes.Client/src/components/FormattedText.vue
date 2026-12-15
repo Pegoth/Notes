@@ -4,7 +4,15 @@
     <template v-for="(run, i) in runs" :key="i">
       <span v-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
 
-      <CodeBlock v-else-if="run.code === 'block'" :class="classOf(run)" :style="styleOf(run)" :text="run.text" />
+      <CodeBlock
+        v-else-if="run.code === 'block'"
+        :class="classOf(run)"
+        :ranges="matches?.[i]"
+        :style="styleOf(run)"
+        :text="run.text"
+      />
+
+      <span v-else-if="matches?.[i]?.length" :class="classOf(run)" :style="styleOf(run)"><HighlightedText :ranges="matches[i]" :text="run.text" /></span>
 
       <span
         v-else
@@ -19,6 +27,8 @@
 <script setup lang="ts">
   import type { StyleValue } from "vue"
   import { useTheme } from "vuetify/framework"
+  import { useHighlight } from "@/composables/useHighlight.ts"
+  import { findMatches, rangesWithin, type TextRange } from "@/utils/noteSearch.ts"
   import { FORMAT_COLORS, FORMAT_SIZES, type FormatRun, parseFormatted, SCRIPT_SIZE } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
@@ -35,6 +45,26 @@
 
   const theme = useTheme()
   const runs = computed(() => parseFormatted(props.text))
+  const terms = useHighlight()
+
+  // The filter's matches in each run, found in the text the runs show together, so a match can go on from one run into the next; undefined when there are none
+  const matches = computed<TextRange[][] | undefined>(() => {
+    if (terms.value.length === 0) {
+      return undefined
+    }
+
+    const shown = runs.value.map(run => run.separator ? "" : run.text)
+    const ranges = findMatches(shown.join(""), terms.value)
+    if (ranges.length === 0) {
+      return undefined
+    }
+
+    let start = 0
+    return shown.map(text => {
+      start += text.length
+      return rangesWithin(ranges, start - text.length, start)
+    })
+  })
 
   function classOf(run: FormatRun) {
     return {

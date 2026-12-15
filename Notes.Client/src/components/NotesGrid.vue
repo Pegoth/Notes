@@ -26,6 +26,7 @@
   import type { NoteRecord } from "@/db/database.ts"
   import type { NotesViewMode } from "@/stores/app.ts"
   import { type DraggableEvent, VueDraggable } from "vue-draggable-plus"
+  import { provideHighlight } from "@/composables/useHighlight.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { keyForDrop } from "@/sync/keys.ts"
 
@@ -34,6 +35,8 @@
     notes: NoteRecord[]
     // Show each note's group (the home page)
     showGroups?: boolean
+    // The filter's terms, highlighted in the notes' text
+    highlight?: readonly string[]
     view: NotesViewMode
   }>()
 
@@ -43,6 +46,7 @@
   }>()
 
   const notesStore = useNotesStore()
+  provideHighlight(computed(() => props.highlight ?? []))
   // The displayed order. The drag library reorders it on drop, before the new key reaches the database.
   const list = ref<NoteRecord[]>([])
   let dragging = false

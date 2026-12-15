@@ -1,16 +1,15 @@
 <template>
   <div class="page">
     <div class="d-flex align-center ga-2 pa-2">
-      <v-spacer />
-
-      <v-select
-        v-model="appStore.notesView"
-        class="notes-view__mode flex-grow-0"
+      <!-- Takes the room the buttons leave -->
+      <v-text-field
+        v-model="filter"
+        class="notes-view__filter"
+        clearable
         density="compact"
         hide-details
-        :items="views"
-        :label="t('view')"
-        :prepend-inner-icon="viewIcons[appStore.notesView]"
+        :label="t('filter')"
+        prepend-inner-icon="mdi-magnify"
         variant="outlined"
       />
 
@@ -50,6 +49,7 @@
             <NotesGrid
               v-if="pinnedNotes.length > 0"
               :class="{ 'mb-4': otherNotes.length > 0 }"
+              :highlight="terms"
               :notes="pinnedNotes"
               :show-groups="groupId === undefined"
               :view="appStore.notesView"
@@ -58,12 +58,15 @@
 
             <NotesGrid
               v-if="otherNotes.length > 0"
+              :highlight="terms"
               :notes="otherNotes"
               :show-groups="groupId === undefined"
               :view="appStore.notesView"
               @drag="value => dragging = value"
             />
           </template>
+
+          <v-empty-state v-else-if="terms.length > 0 && pageNotes.length > 0" icon="mdi-magnify" :text="t('noMatch')" />
 
           <v-empty-state v-else-if="notesStore.loaded" icon="mdi-note-multiple-outline" :text="groupId === undefined ? t('empty') : t('emptyGroup')" />
         </div>
@@ -76,12 +79,13 @@
 
 <script setup lang="ts">
   import type { NoteType } from "@/models/api.ts"
-  import { useMediaQuery } from "@vueuse/core"
+  import { refDebounced, useMediaQuery } from "@vueuse/core"
   import { useDisplay } from "vuetify/framework"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
-  import { type NotesViewMode, useAppStore } from "@/stores/app.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
+  import { noteMatches, parseQuery } from "@/utils/noteSearch.ts"
 
   const props = defineProps<{
     // Shows only this group's notes, and new notes go into it
@@ -99,22 +103,21 @@
   // A note is being dragged, which mustn't pull the page
   const dragging = ref(false)
 
+  // Only on this page: it is empty again on another page or group. Clearing makes it null.
+  const filter = ref<string | null>("")
+  // The list follows a pause in typing, not every key
+  const appliedFilter = refDebounced(filter, 150)
+  const terms = computed(() => parseQuery(appliedFilter.value ?? ""))
+  watch(() => props.groupId, () => {
+    filter.value = ""
+  })
+
   // The home page leaves out the groups hidden from it
-  const notes = computed(() => props.groupId === undefined ? notesStore.homeNotes : notesStore.liveNotes.filter(note => note.groupId === props.groupId))
+  const pageNotes = computed(() => props.groupId === undefined ? notesStore.homeNotes : notesStore.liveNotes.filter(note => note.groupId === props.groupId))
+  // Whole notes, in their usual order
+  const notes = computed(() => terms.value.length === 0 ? pageNotes.value : pageNotes.value.filter(note => noteMatches(note, terms.value)))
   const pinnedNotes = computed(() => notes.value.filter(note => note.pinned))
   const otherNotes = computed(() => notes.value.filter(note => !note.pinned))
-
-  const viewIcons: Record<NotesViewMode, string> = {
-    card: "mdi-view-grid-outline",
-    continuous: "mdi-view-agenda-outline"
-  }
-
-  // Vuetify hands each item's props to its list item
-  const views = computed(() => (Object.keys(viewIcons) as NotesViewMode[]).map(view => ({
-    title: t(`views.${view}`),
-    value: view,
-    props: { prependIcon: viewIcons[view] }
-  })))
 
   const actions = computed(() => [
     { type: "Text" as NoteType, icon: "mdi-note-plus-outline", text: t("newNote"), color: "primary" },
@@ -132,8 +135,10 @@
 </script>
 
 <style scoped>
-  .notes-view__mode {
-    width: 180px;
+  /* Grows into the room the buttons leave, and shrinks on a narrow screen */
+  .notes-view__filter {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   /* Contained, so the browser doesn't reload the page when a pull goes past the top */
@@ -162,11 +167,8 @@
   "newChecklist": "New checklist",
   "empty": "No notes yet.",
   "emptyGroup": "No notes in this group yet.",
-  "view": "View",
-  "views": {
-    "card": "Card",
-    "continuous": "Continuous"
-  }
+  "filter": "Filter",
+  "noMatch": "No notes match the filter."
 }
 </i18n>
 
@@ -176,10 +178,7 @@
   "newChecklist": "Új teendőlista",
   "empty": "Még nincsenek jegyzetek.",
   "emptyGroup": "Ebben a csoportban még nincsenek jegyzetek.",
-  "view": "Nézet",
-  "views": {
-    "card": "Kártya",
-    "continuous": "Folyamatos"
-  }
+  "filter": "Szűrés",
+  "noMatch": "Egy jegyzet sem felel meg a szűrésnek."
 }
 </i18n>

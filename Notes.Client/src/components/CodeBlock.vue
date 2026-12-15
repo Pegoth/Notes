@@ -1,7 +1,8 @@
 <template>
   <!-- As wide as the text, like a separator: FormattedText keeps the line breaks around it, so it takes lines of its own -->
   <span class="code-block format-code">
-    <span class="code-block__lines" v-text="text" />
+    <span v-if="ranges?.length" class="code-block__lines"><HighlightedText :ranges="ranges" :text="text" /></span>
+    <span v-else class="code-block__lines" v-text="text" />
 
     <Tooltip location="bottom" :text="copied ? t('copied') : t('copy')">
       <template #activator="{ props: tooltipProps }">
@@ -22,11 +23,15 @@
 </template>
 
 <script setup lang="ts">
+  import type { TextRange } from "@/utils/noteSearch.ts"
+
   import { useClipboard } from "@vueuse/core"
 
   defineProps<{
     // The block's lines, as typed
     text: string
+    // The filter's matches in them
+    ranges?: readonly TextRange[]
   }>()
 
   const { t } = useI18n()

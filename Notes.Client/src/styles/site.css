@@ -46,3 +46,14 @@ body.tree-dragging * {
 .format-code {
     background-color: rgba(var(--v-theme-on-surface), 0.06);
 }
+
+/* Text the notes filter matched (plan §3.4), over any format: only the background changes */
+.search-match {
+    background-color: rgba(255, 196, 0, 0.45);
+    border-radius: 2px;
+    color: inherit;
+}
+
+.v-theme--dark .search-match {
+    background-color: rgba(255, 196, 0, 0.35);
+}
