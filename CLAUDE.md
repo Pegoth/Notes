@@ -37,15 +37,15 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Status
 
-- **Released:** server and web app 1.5.0 (`v1.5.0` on `35d5778`, 2026-12-15); Android app 1.4.1 (`android-v1.4.1` on `2d1f15a`, 2026-12-13). The app needed no release for the web-only 1.4.1 and 1.5.0.
-- **Production:** Unraid at `https://notes.pegoth.link`, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.5.0 image is up to the user.
+- **Released:** server and web app 1.6.0 (`v1.6.0` on `f551c66`, 2026-12-16); Android app 1.5.0 (`android-v1.5.0` on `f551c66`, 2026-12-16).
+- **Production:** Unraid at `https://notes.pegoth.link`, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.6.0 image is up to the user.
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
-  - Sliders and calculations (on `dev`, not released yet) were checked in the built-in browser at 800 px and 375×812. The widgets' calculations are covered by the C# tests only, not checked on the emulator.
-  - The phone runs a manual-run 1.4.0 build, installed by hand, so 1.4.1 is its first real self-update: it asks for the system confirmation once. Whether Play Protect asks about the CI-signed APK is still to be seen.
+  - Sliders and calculations (1.6.0, app 1.5.0) were checked in the built-in browser at 800 px and 375×812, and by the user on the dev stack (browser and the emulator's Debug build). The widgets' calculations are covered by the C# tests; no check on a placed widget is recorded.
+  - The phone ran a manual-run 1.4.0 build, installed by hand, so its first self-update to a CI release asks for the system confirmation once. Whether Play Protect asks about the CI-signed APK is still to be seen.
 - **Open questions:** none.
-- **Phases:** the project was built from a plan in phases, which commit messages and the notes below still name. P1–P10 (with P7.1 and P7.2) → 1.0.0; P11 → 1.1.0; P12 → 1.2.0; P13 → 1.3.0; P14 → app 1.4.0; P15 and P16 → server and web app 1.4.0, app 1.4.1; P17 → 1.5.0.
+- **Phases:** the project was built from a plan in phases, which commit messages and the notes below still name. P1–P10 (with P7.1 and P7.2) → 1.0.0; P11 → 1.1.0; P12 → 1.2.0; P13 → 1.3.0; P14 → app 1.4.0; P15 and P16 → server and web app 1.4.0, app 1.4.1; P17 → 1.5.0; P18 → 1.6.0, app 1.5.0.
 
 ## Verified in real environments
 
