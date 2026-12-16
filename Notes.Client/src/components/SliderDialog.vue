@@ -1,6 +1,21 @@
 <template>
   <v-dialog v-model="visible" max-width="100%" width="500px">
     <v-card prepend-icon="mdi-tune-variant" :title="t('title')">
+      <template #append>
+        <Tooltip location="bottom" :text="t('close')">
+          <template #activator="{ props: tooltipProps }">
+            <v-btn
+              :aria-label="t('close')"
+              density="comfortable"
+              icon="mdi-close"
+              variant="text"
+              v-bind="tooltipProps"
+              @click="visible = false"
+            />
+          </template>
+        </Tooltip>
+      </template>
+
       <v-form :key="formKey" @submit.prevent="insert">
         <v-card-text>
           <v-text-field
