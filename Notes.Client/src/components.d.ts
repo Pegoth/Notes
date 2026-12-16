@@ -47,6 +47,7 @@ declare module 'vue' {
     SettingsGroups: typeof import('./components/SettingsGroups.vue')['default']
     SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']
     SettingsSync: typeof import('./components/SettingsSync.vue')['default']
+    SliderDialog: typeof import('./components/SliderDialog.vue')['default']
     SyncStatus: typeof import('./components/SyncStatus.vue')['default']
     Tooltip: typeof import('./components/Tooltip.vue')['default']
     UserMenu: typeof import('./components/UserMenu.vue')['default']

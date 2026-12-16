@@ -246,10 +246,10 @@ export function rangesWithin(ranges: readonly TextRange[], start: number, end: n
     .map(range => ({ start: Math.max(range.start, start) - start, end: Math.min(range.end, end) - start }))
 }
 
-// The text a note shows, without format tags and separator lines
+// The text a note shows, without format tags and separator lines; a slider shows its label, which may be formatted too
 function shownText(text: string): string {
   return hasFormatting(text)
-    ? parseFormatted(text).filter(run => !run.separator).map(run => run.text).join("")
+    ? parseFormatted(text).filter(run => !run.separator).map(run => run.slider ? shownText(run.text) : run.text).join("")
     : text
 }
 

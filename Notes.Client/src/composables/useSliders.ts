@@ -60,8 +60,16 @@ export function provideSliders(noteId: MaybeRefOrGetter<string | undefined>, tex
 }
 
 /**
- * The sliders of the note around this component; outside a note (the format help's examples), those of the given text, with values kept only while it lives.
+ * The sliders of the note around this component; outside a note, those of the given text, with values kept only while it lives.
+ * Such a scope is provided too, so a slider's label inside the text calculates with the text's sliders.
  */
 export function useSliders(text: MaybeRefOrGetter<string>): SliderScope {
-  return inject(slidersKey, null) ?? createScope(undefined, () => [toValue(text)])
+  const injected = inject(slidersKey, null)
+  if (injected) {
+    return injected
+  }
+
+  const scope = createScope(undefined, () => [toValue(text)])
+  provide(slidersKey, scope)
+  return scope
 }

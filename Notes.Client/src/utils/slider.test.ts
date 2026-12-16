@@ -1,6 +1,6 @@
 import type { SliderDefinition } from "./textFormat.ts"
 import { describe, expect, it } from "vitest"
-import { clampSlider, sliderDecimals, sliderValues, stepSlider } from "./slider.ts"
+import { clampSlider, freeSliderName, sliderDecimals, sliderTag, sliderValues, stepSlider } from "./slider.ts"
 import { findSliders, hasSlider, isSliderOnly } from "./textFormat.ts"
 
 const quarter: SliderDefinition = { name: "x", min: 1, value: 5, max: 10, step: 0.25 }
@@ -58,5 +58,26 @@ describe("hasSlider and isSliderOnly", () => {
     expect(isSliderOnly("${slider:x/1/2/3}label${/slider}")).toBe(true)
     expect(isSliderOnly("${slider:x/1/2/3}\n")).toBe(false)
     expect(isSliderOnly("a${slider:x/1/2/3}")).toBe(false)
+  })
+})
+
+describe("freeSliderName", () => {
+  it("suggests x, y and z first, then the other letters, then numbered names", () => {
+    expect(freeSliderName(new Set())).toBe("x")
+    expect(freeSliderName(new Set(["x", "z"]))).toBe("y")
+    expect(freeSliderName(new Set(["x", "y", "z"]))).toBe("a")
+    const letters = new Set("abcdefghijklmnopqrstuvwxyz")
+    expect(freeSliderName(letters)).toBe("x2")
+    expect(freeSliderName(new Set([...letters].concat("x2")))).toBe("x3")
+  })
+})
+
+describe("sliderTag", () => {
+  it("writes the tag the parser reads back", () => {
+    expect(sliderTag(quarter, "Servings")).toBe("${slider:x/1/5/10/0.25}Servings${/slider}")
+    expect(sliderTag({ name: "n", min: -2, value: 0, max: 2, step: 1 }, "")).toBe("${slider:n/-2/0/2}")
+    expect(sliderTag({ name: "t", min: 0, value: 0.0000001, max: 1, step: 0.0000001 }, "")).toBe("${slider:t/0/0.0000001/1/0.0000001}")
+    expect(sliderTag({ name: "s", min: 0.1 + 0.2, value: 1, max: 2, step: 1 }, "")).toBe("${slider:s/0.3/1/2}")
+    expect(isSliderOnly(sliderTag(quarter, "${calc:x} Servings"))).toBe(true)
   })
 })

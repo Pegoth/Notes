@@ -126,7 +126,8 @@ ${calc:4.7/5*x} dl water
 - `${calc:formula}` (or `${calculate:…}`) shows the formula's result, with at most 2 decimals, in the language's number format (`4.7` in English, `4,7` in Hungarian). A formula has numbers with a decimal point, the note's slider names, `+ - * / ^`, parentheses, and the functions `round(x)` or `round(x, digits)`, `floor`, `ceil`, `abs`, `min` and `max`, whose arguments are separated by commas. Spaces don't matter.
 - A formula that can't be calculated (a division by zero, an unknown name) shows "calculation error", or the text before an optional `${/calc}`: `${calc:x/y}n/a${/calc}`.
 - Calculations use the sliders anywhere in the note: in the text, or in any entry of a checklist. Sliders of the same name share one value, with the first one's range and default.
-- The tags stay on one line, and a slider's label and a calculation's fallback are shown as typed, tags included. A checklist entry that is only a slider has no checkbox.
+- The tags stay on one line. A slider's label may hold formats and calculations: `${slider:x/1/5/10}${calc:x} servings${/slider}` shows the slider's value before the label. A calculation's fallback is shown as typed, tags included. A checklist entry that is only a slider has no checkbox.
+- The editor's **Slider** button (next to Code) opens a slider creator with fields for the label, the name and the numbers, and a preview. It puts the slider on a line of its own at the caret; text selected on one line becomes its label.
 - A slider's value is kept on the device until you change it again, reset it or log out, so each device can scale differently. Editing the note keeps it, moved into the new range if it falls outside.
 - The Android widgets show no sliders, and their calculations use each slider's default.
 

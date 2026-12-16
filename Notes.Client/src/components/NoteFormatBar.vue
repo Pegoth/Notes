@@ -85,6 +85,22 @@
       </template>
     </Tooltip>
 
+    <Tooltip location="bottom" :text="t('slider')">
+      <template #activator="{ props: tooltipProps }">
+        <v-btn
+          :aria-label="t('slider')"
+          density="comfortable"
+          :disabled="preview"
+          icon="mdi-tune-variant"
+          size="small"
+          variant="text"
+          v-bind="tooltipProps"
+          @click="emit('slider')"
+          @mousedown.prevent
+        />
+      </template>
+    </Tooltip>
+
     <v-spacer />
 
     <Tooltip location="bottom" :text="preview ? t('edit') : t('preview')">
@@ -129,6 +145,8 @@
   const emit = defineEmits<{
     // A format button or a colour or size from the menus; value is the colour name or the size level
     format: [command: FormatCommand, value?: string]
+    // The slider button, which opens the slider creator
+    slider: []
   }>()
 
   // The editor shows the formatted note instead of the text fields; the format buttons are off meanwhile
@@ -168,6 +186,7 @@
   "power": "Superscript",
   "subscript": "Subscript",
   "code": "Code",
+  "slider": "Slider",
   "preview": "Preview",
   "edit": "Edit",
   "help": "Formatting help",
@@ -197,6 +216,7 @@
   "power": "Felső index",
   "subscript": "Alsó index",
   "code": "Kód",
+  "slider": "Csúszka",
   "preview": "Előnézet",
   "edit": "Szerkesztés",
   "help": "Formázási súgó",

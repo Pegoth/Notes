@@ -1,7 +1,8 @@
 <template>
   <!-- A line of its own, as wide as the text, like a separator. Clicks stay here: on a card they would open the note, on a checklist entry tick it. -->
   <span ref="root" class="note-slider" @click.stop @pointerdown="onPointerDown">
-    <span v-if="label" class="note-slider__label"><HighlightedText v-if="ranges?.length" :ranges="ranges" :text="label" /><template v-else>{{ label }}</template></span>
+    <!-- The label may hold formats and calculations; FormattedText marks the filter's matches in it too. Only hyphens would be a separator line there, so they stay text. -->
+    <span v-if="label" class="note-slider__label"><template v-if="isSeparatorLine(label)">{{ label }}</template><FormattedText v-else :text="label" /></span>
 
     <span class="note-slider__controls">
       <v-btn
@@ -15,7 +16,7 @@
       />
 
       <v-slider
-        :aria-label="label || slider.name"
+        :aria-label="name"
         class="note-slider__track"
         color="primary"
         density="compact"
@@ -39,7 +40,7 @@
 
       <!-- Takes the device's decimal separator; a value out of range is taken back into it when the field loses the focus -->
       <v-number-input
-        :aria-label="label || slider.name"
+        :aria-label="name"
         class="note-slider__input"
         control-variant="hidden"
         density="compact"
@@ -72,20 +73,17 @@
 </template>
 
 <script setup lang="ts">
-  import type { TextRange } from "@/utils/noteSearch.ts"
-  import type { SliderDefinition } from "@/utils/textFormat.ts"
   import { useLocale } from "vuetify/framework"
   import { formatNumber } from "@/utils/calc.ts"
   import { sliderDecimals, stepSlider } from "@/utils/slider.ts"
+  import { isSeparatorLine, parseFormatted, type SliderDefinition } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     slider: SliderDefinition
     // The variable's value
     value: number
-    // The text between the slider's tags
+    // The text between the slider's tags, with its format tags
     label: string
-    // The filter's matches in the label
-    ranges?: readonly TextRange[]
   }>()
 
   const emit = defineEmits<{
@@ -96,6 +94,9 @@
   const { decimalSeparator } = useLocale()
 
   const resetText = computed(() => t("reset", { value: formatNumber(props.slider.value, decimalSeparator.value, sliderDecimals(props.slider)) }))
+
+  // What the controls are called: the label's text without its tags (and its calculations), else the variable's name
+  const name = computed(() => parseFormatted(props.label).map(run => run.text).join("").trim() || props.slider.name)
 
   const root = useTemplateRef("root")
 
@@ -144,17 +145,21 @@
   .note-slider__controls {
     align-items: center;
     display: flex;
-    gap: 2px;
   }
 
   .note-slider__track {
     flex: 1 1 0;
-    margin-inline: 4px;
     min-width: 48px;
+  }
+
+  /* Vuetify keeps 8px beside the track for the thumb; the buttons' own padding leaves it room enough */
+  .note-slider__track :deep(.v-input__control) {
+    margin-inline: 4px;
   }
 
   .note-slider__input {
     flex: 0 0 76px;
+    margin-inline-start: 4px;
   }
 </style>
 

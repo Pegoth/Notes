@@ -1,6 +1,43 @@
 import type { SliderDefinition } from "@/utils/textFormat.ts"
 import { cleanNumber } from "@/utils/calc.ts"
 
+// The names the slider creator suggests, in order; after them x2, x3…
+const SUGGESTED_NAMES = ["x", "y", "z", ..."abcdefghijklmnopqrstuvw"]
+
+/**
+ * A name no slider of the note has yet.
+ * @param used The note's slider names, in lower case.
+ */
+export function freeSliderName(used: ReadonlySet<string>): string {
+  const name = SUGGESTED_NAMES.find(candidate => !used.has(candidate))
+  if (name) {
+    return name
+  }
+
+  let index = 2
+  while (used.has(`x${index}`)) {
+    index++
+  }
+
+  return `x${index}`
+}
+
+/**
+ * The tag of a slider, with its label between the tags: `${slider:name/min/default/max/step}label${/slider}`. A step of 1 and an empty label are left out.
+ */
+export function sliderTag(slider: SliderDefinition, label: string): string {
+  const numbers = [slider.min, slider.value, slider.max, ...(slider.step === 1 ? [] : [slider.step])]
+  const open = `\${slider:${[slider.name, ...numbers.map(number => tagNumber(number))].join("/")}}`
+  return label ? `${open}${label}\${/slider}` : open
+}
+
+// A number as a slider's tag takes it: with a decimal point, never an exponent
+function tagNumber(value: number): string {
+  const clean = cleanNumber(value)
+  const text = String(clean)
+  return text.includes("e") ? clean.toFixed(15).replace(/\.?0+$/, "") : text
+}
+
 /**
  * The value within the slider's range.
  */

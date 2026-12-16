@@ -8,7 +8,6 @@
       <NoteSlider
         v-else-if="run.slider"
         :label="run.text"
-        :ranges="matches?.[i]"
         :slider="sliders.get(run.slider.name) ?? run.slider"
         :value="values.get(run.slider.name) ?? run.slider.value"
         @update="setValue(run, $event)"
@@ -75,7 +74,8 @@
       return undefined
     }
 
-    const shown = runs.value.map(run => run.separator ? "" : run.text)
+    // A slider is a line of its own, and its label marks its own matches
+    const shown = runs.value.map(run => run.separator || run.slider ? "" : run.text)
     const ranges = findMatches(shown.join(""), terms.value)
     if (ranges.length === 0) {
       return undefined

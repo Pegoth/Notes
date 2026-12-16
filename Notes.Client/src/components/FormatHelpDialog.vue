@@ -146,7 +146,7 @@
   const codeExample = "${code}\nfor (let i = 0; i < 3; i++) {\n  print(\"---\" + i)\n}\n${/code}"
   const sliderTags = computed(() => `\${slider:${t("tagName")}/min/${t("tagDefault")}/max/${t("tagStep")}}${t("tagLabel")}\${/slider}`)
   const calcTags = computed(() => `\${calc:${t("tagFormula")}}\n\${calculate:${t("tagFormula")}}${t("tagFallback")}\${/calculate}`)
-  const sliderExample = computed(() => `\${slider:x/1/4/12}${t("servings")}\${/slider}\n\${calc:500/4*x} ${t("flour")}\n\${calc:round(3/4*x)} ${t("eggs")}`)
+  const sliderExample = computed(() => `\${slider:x/1/4/12}\${calc:x} ${t("servings")}\${/slider}\n\${calc:500/4*x} ${t("flour")}\n\${calc:round(3/4*x)} ${t("eggs")}`)
 
   // The example's slider is its own, not one of the note being edited
   provideSliders(undefined, () => [sliderExample.value])
@@ -198,7 +198,7 @@
   "code": "Code",
   "codeText": "Code is shown as typed, in a font whose characters are all equally wide: tags and hyphens inside it stay text. When its two tags are alone on their lines, it is a box of its own with a Copy button.",
   "slider": "Sliders and calculations",
-  "sliderText": "A slider sets a number of the note. Its tag holds the number's name (letters, digits and _, starting with a letter), the smallest, the default and the largest value, and the step, which is 1 when left out, separated by slashes. Numbers take a decimal point. Text up to a closing tag on the same line is its label. The slider takes a line of its own.",
+  "sliderText": "A slider sets a number of the note. Its tag holds the number's name (letters, digits and _, starting with a letter), the smallest, the default and the largest value, and the step, which is 1 when left out, separated by slashes. Numbers take a decimal point. Text up to a closing tag on the same line is its label, which may hold formats and calculations. The slider takes a line of its own. The Slider button of the format bar creates one.",
   "calcText": "A calculation shows the result of a formula, which can use the sliders of the note by name: numbers, + - * / ^, parentheses, and round, floor, ceil, min, max and abs, with commas between arguments (round's second argument is the number of decimals). The result shows at most 2 decimals. Text up to a closing tag on the same line is shown instead when the formula fails, such as when it divides by zero.",
   "sliderExample": "For example:",
   "sliderDevice": "The value a slider is set to is kept on this device only. The Android widgets don't show sliders; their calculations use the default values.",
@@ -208,7 +208,7 @@
   "tagLabel": "label",
   "tagFormula": "formula",
   "tagFallback": "error text",
-  "servings": "Servings",
+  "servings": "servings",
   "flour": "g flour",
   "eggs": "eggs",
   "rules": "Rules",
@@ -248,7 +248,7 @@
   "code": "Kód",
   "codeText": "A kód úgy jelenik meg, ahogy begépelte, egyforma szélességű betűkkel: a benne lévő címkék és kötőjelek szövegek maradnak. Ha a két címkéje külön sorban áll, saját keretet kap Másolás gombbal.",
   "slider": "Csúszkák és számítások",
-  "sliderText": "A csúszka a jegyzet egy számát állítja. A címkéjében perjelekkel elválasztva áll a szám neve (betűk, számjegyek és _, betűvel kezdve), a legkisebb, az alap- és a legnagyobb érték, valamint a lépésköz, amely elhagyva 1. A számokban tizedespont áll. Az ugyanabban a sorban lévő záró címkéig tartó szöveg a felirata. A csúszka saját sort kap.",
+  "sliderText": "A csúszka a jegyzet egy számát állítja. A címkéjében perjelekkel elválasztva áll a szám neve (betűk, számjegyek és _, betűvel kezdve), a legkisebb, az alap- és a legnagyobb érték, valamint a lépésköz, amely elhagyva 1. A számokban tizedespont áll. Az ugyanabban a sorban lévő záró címkéig tartó szöveg a felirata, amelyben formázás és számítás is lehet. A csúszka saját sort kap. A formázósáv Csúszka gombjával is létrehozható.",
   "calcText": "A számítás egy képlet eredményét mutatja, amely név szerint használhatja a jegyzet csúszkáit: számok, + - * / ^, zárójelek, valamint round, floor, ceil, min, max és abs, az argumentumok között vesszővel (a round második argumentuma a tizedesjegyek száma). Az eredmény legfeljebb 2 tizedesjegyet mutat. Az ugyanabban a sorban lévő záró címkéig tartó szöveg jelenik meg helyette, ha a képlet hibás, például ha nullával oszt.",
   "sliderExample": "Például:",
   "sliderDevice": "A csúszka beállított értékét csak ez az eszköz őrzi meg. Az Android-widgetek nem mutatják a csúszkákat; a számításaik az alapértékeket használják.",
@@ -258,7 +258,7 @@
   "tagLabel": "felirat",
   "tagFormula": "képlet",
   "tagFallback": "hibaszöveg",
-  "servings": "Adag",
+  "servings": "adag",
   "flour": "g liszt",
   "eggs": "tojás",
   "rules": "Szabályok",

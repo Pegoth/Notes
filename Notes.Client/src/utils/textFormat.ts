@@ -130,7 +130,7 @@ const SLIDER_NAME = /^[A-Z]\w*$/i
 const SLIDER_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/
 
 // A slider's numbers stay below this, so their decimals are exact
-const MAX_SLIDER_NUMBER = 1e15
+export const MAX_SLIDER_NUMBER = 1e15
 
 // Spaces, tabs and no-break spaces around a value; spelled out, because trimming differs between JavaScript and .NET
 function trimSpaces(value: string): string {
@@ -495,6 +495,13 @@ function mayHaveSlider(text: string): boolean {
  */
 export function hasSlider(text: string): boolean {
   return mayHaveSlider(text) && findFormatPairs(text).some(pair => pair.slider)
+}
+
+/**
+ * Whether the name can name a slider: ASCII letters, digits and _, starting with a letter.
+ */
+export function isSliderName(name: string): boolean {
+  return SLIDER_NAME.test(name)
 }
 
 /**

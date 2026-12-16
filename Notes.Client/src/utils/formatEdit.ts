@@ -59,6 +59,22 @@ export function toggleFormat(text: string, start: number, end: number, command: 
   return { from: start, to: end, insert: open + selected + closingTag(command), selectionStart: start + open.length, selectionEnd: start + open.length + selected.length }
 }
 
+/**
+ * Puts a line of its own (a slider) in place of the selection: a line break goes before it unless it starts a line, and after it unless it ends one. The caret goes after it.
+ * @returns undefined where the line would be text: a selection that starts or ends in code, or in a slider's or a calculation's tags.
+ */
+export function insertLine(text: string, start: number, end: number, line: string): FormatEdit | undefined {
+  const raw = findFormatPairs(text).filter(pair => pair.command === "code" || isValuePair(pair))
+  if (raw.some(pair => isInside(pair, start) || isInside(pair, end))) {
+    return undefined
+  }
+
+  const before = start > 0 && text[start - 1] !== "\n" ? "\n" : ""
+  const after = end < text.length && text[end] !== "\n" ? "\n" : ""
+  const caret = start + before.length + line.length
+  return { from: start, to: end, insert: before + line + after, selectionStart: caret, selectionEnd: caret }
+}
+
 // Whether the position is between a pair's first and last character
 function isInside(pair: FormatPair, position: number) {
   return pair.open.start < position && position < pair.close.end
