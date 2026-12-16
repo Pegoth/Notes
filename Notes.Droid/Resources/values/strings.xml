@@ -58,6 +58,8 @@
     <string name="widget_group_missing">This group was deleted. Tap to choose another one.</string>
     <string name="widget_note_missing">This note was deleted. Tap to choose another one.</string>
     <string name="widget_more">More in the app…</string>
+    <string name="widget_calc_error">calculation error</string>
+    <string name="widget_decimal_separator">.</string>
     <string name="widget_preview_group">Shopping</string>
     <string name="widget_preview_title_1">Ideas</string>
     <string name="widget_preview_text_1">A weekend trip to the lake\nNew shelves for the hall</string>

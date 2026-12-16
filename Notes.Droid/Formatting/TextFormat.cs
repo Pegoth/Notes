@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Notes.Droid.Formatting;
@@ -22,9 +23,17 @@ public enum FormatCode
 }
 
 /// <summary>
+///     A slider's definition. The app draws a slider on a line of its own; the widgets leave it out and calculate with its default value.
+/// </summary>
+/// <param name="Name">The variable's name, in lower case.</param>
+/// <param name="Value">The default value.</param>
+public sealed record SliderDefinition(string Name, double Min, double Value, double Max, double Step);
+
+/// <summary>
 ///     A piece of text with one look. <see cref="Size" /> is null for the normal size.
 ///     A separator line is a run of its own, with its hyphens as the text and no look.
 ///     A code block's text is its lines, without the line breaks after its opening tag and before its closing one.
+///     A slider is a run of its own, with its label as the text and no look. A calculation is a run of its own with empty text, in the look around it.
 /// </summary>
 public sealed record FormatRun
 {
@@ -49,10 +58,22 @@ public sealed record FormatRun
 
     public FormatCode Code { get; init; }
 
-    // Separators and code blocks never join their neighbours
+    public SliderDefinition? Slider { get; init; }
+
+    // A calculation's expression, as typed without the spaces around it
+    public string? Calc { get; init; }
+
+    // The text a calculation shows when it fails, when its tag was closed
+    public string? Fallback { get; init; }
+
+    // Separators, code blocks, sliders and calculations never join their neighbours
     public bool HasSameStyle(FormatRun other)
         => !Separator
         && !other.Separator
+        && Slider is null
+        && other.Slider is null
+        && Calc is null
+        && other.Calc is null
         && Code != FormatCode.Block
         && Code == other.Code
         && Bold == other.Bold
@@ -68,6 +89,8 @@ public sealed record FormatRun
 ///     A closing tag closes the latest open tag of the same command; tags that don't pair up stay as text.
 ///     A line of three or more hyphens and nothing else is a separator.
 ///     Code is raw: <c>${code}</c> pairs with the next <c>${/code}</c>, and the tags and separators between them are text. With both tags alone on their lines it is a block.
+///     A slider (<c>${slider:name/min/default/max[/step]}</c>) and a calculation (<c>${calc:expression}</c>) need no closing tag. A closing tag on the same line, with no other tag of
+///     the command before it, ends the slider's label or the text shown when the calculation fails; the tags between are text, as in code.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat
@@ -93,8 +116,14 @@ public static partial class TextFormat
         ["power"]     = Command.Power,
         ["sub"]       = Command.Subscript,
         ["subscript"] = Command.Subscript,
-        ["code"]      = Command.Code
+        ["code"]      = Command.Code,
+        ["slider"]    = Command.Slider,
+        ["calc"]      = Command.Calc,
+        ["calculate"] = Command.Calc
     };
+
+    // A slider's numbers stay below this, so their decimals are exact
+    private const double MaxSliderNumber = 1e15;
 
     /// <summary>
     ///     The colours by name: readable on the light theme's white and on the dark theme's #212121.
@@ -125,7 +154,8 @@ public static partial class TextFormat
         => line.Length >= 3 && !line.AsSpan().ContainsAnyExcept('-');
 
     /// <summary>
-    ///     The text as runs of one look each, without the tags that pair up, and with each separator line as a run of its own. Text without tags and separators is one run; empty text has none.
+    ///     The text as runs of one look each, without the tags that pair up, and with each separator line, slider and calculation as a run of its own.
+    ///     Text without tags and separators is one run; empty text has none.
     /// </summary>
     public static List<FormatRun> Parse(string text)
     {
@@ -139,16 +169,19 @@ public static partial class TextFormat
                        ? []
                        : [new() { Text = text }];
 
-        // A code block's tags take the line breaks inside the block with them
+        // A code block's tags take the line breaks inside the block with them; a slider or a calculation is one stretch
         var tags = pairs.SelectMany(pair =>
                          {
+                             if (pair.IsValue)
+                                 return new[] { (Start: pair.OpenStart, End: pair.CloseEnd, Pair: pair, Kind: SweepKind.Value) };
+
                              var lineBreak = pair.Block
                                                  ? 1
                                                  : 0;
 
-                             return new[] { (pair.OpenStart, pair.OpenEnd + lineBreak, Pair: pair, Opening: true), (pair.CloseStart - lineBreak, pair.CloseEnd, Pair: pair, Opening: false) };
+                             return new[] { (Start: pair.OpenStart, End: pair.OpenEnd + lineBreak, Pair: pair, Kind: SweepKind.Opening), (Start: pair.CloseStart - lineBreak, End: pair.CloseEnd, Pair: pair, Kind: SweepKind.Closing) };
                          })
-                        .OrderBy(tag => tag.Item1)
+                        .OrderBy(tag => tag.Start)
                         .ToList();
 
         var runs   = new List<FormatRun>();
@@ -187,14 +220,41 @@ public static partial class TextFormat
             AddText(start, end);
         }
 
+        // The text between a value pair's tags is a slider's label, or what a calculation shows when it fails
+        void AddValue(Pair pair)
+        {
+            var inner = text[pair.OpenEnd..pair.CloseStart];
+            runs.Add(pair.Slider is {} slider
+                         ? new()
+                         {
+                             Text   = inner,
+                             Slider = slider
+                         }
+                         : StyleOf(active, "") with
+                         {
+                             Calc = pair.Calc,
+                             Fallback = pair.CloseEnd > pair.OpenEnd
+                                            ? inner
+                                            : null
+                         });
+        }
+
         var position = 0;
-        foreach (var (start, end, pair, opening) in tags)
+        foreach (var (start, end, pair, kind) in tags)
         {
             Add(position, start);
-            if (opening)
-                active.Add(pair);
-            else
-                active.RemoveAt(active.LastIndexOf(pair));
+            switch (kind)
+            {
+                case SweepKind.Opening:
+                    active.Add(pair);
+                    break;
+                case SweepKind.Closing:
+                    active.RemoveAt(active.LastIndexOf(pair));
+                    break;
+                case SweepKind.Value:
+                    AddValue(pair);
+                    break;
+            }
 
             position = end;
         }
@@ -208,6 +268,81 @@ public static partial class TextFormat
     /// </summary>
     public static string Strip(string text)
         => string.Concat(Parse(text).Select(run => run.Text));
+
+    /// <summary>
+    ///     The runs as the widgets show them. A slider is left out, with its line break when it is alone on its line, and a calculation becomes its result with the
+    ///     given values (the sliders' defaults), its fallback, or <paramref name="errorText" />.
+    /// </summary>
+    /// <param name="values">The values of the note's variables by name, in lower case.</param>
+    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, string decimalSeparator, string errorText)
+    {
+        var resolved = new List<FormatRun>();
+
+        // A slider alone on its line takes the line break after it
+        var dropLineBreak = false;
+        foreach (var run in runs)
+        {
+            if (run.Slider is not null)
+            {
+                dropLineBreak = resolved.Count == 0 || resolved[^1].Text.EndsWith('\n');
+                continue;
+            }
+
+            var text = run.Calc is {} expression
+                           ? Calc.Calculate(expression, values) is {} value
+                                 ? Calc.FormatNumber(value, decimalSeparator)
+                                 : run.Fallback ?? errorText
+                           : run.Text;
+
+            if (dropLineBreak && run.Code != FormatCode.Block && text.StartsWith('\n'))
+                text = text[1..];
+
+            dropLineBreak = false;
+            if (text.Length > 0 || run.Code == FormatCode.Block)
+                resolved.Add(run with
+                {
+                    Text = text,
+                    Calc = null,
+                    Fallback = null
+                });
+        }
+
+        // A slider alone on the last line takes the line break before it
+        if (dropLineBreak && resolved.Count > 0 && resolved[^1] is { Separator: false } last && last.Text.EndsWith('\n'))
+        {
+            if (last.Text.Length == 1 && last.Code != FormatCode.Block)
+                resolved.RemoveAt(resolved.Count - 1);
+            else
+                resolved[^1] = last with { Text = last.Text[..^1] };
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    ///     Whether the text is a slider and nothing else: a checklist entry like that is left out of the widgets.
+    /// </summary>
+    public static bool IsSliderOnly(string text)
+        => text.StartsWith("${slider", StringComparison.OrdinalIgnoreCase) && Parse(text) is [{ Slider: not null }];
+
+    /// <summary>
+    ///     The sliders of a note's texts by name: the first slider of a name defines it. Sliders inside code are text.
+    /// </summary>
+    public static Dictionary<string, SliderDefinition> FindSliders(IEnumerable<string> texts)
+    {
+        var sliders = new Dictionary<string, SliderDefinition>(StringComparer.Ordinal);
+        foreach (var text in texts)
+        {
+            if (!text.Contains("${slider", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            foreach (var pair in FindPairs(text))
+                if (pair.Slider is {} slider)
+                    sliders.TryAdd(slider.Name, slider);
+        }
+
+        return sliders;
+    }
 
     /// <summary>
     ///     The runs line by line: a run that holds a line break is cut there.
@@ -224,7 +359,7 @@ public static partial class TextFormat
                 if (i > 0)
                     lines.Add([]);
 
-                if (parts[i].Length > 0 || run.Code == FormatCode.Block)
+                if (parts[i].Length > 0 || run.Code == FormatCode.Block || run.Slider is not null || run.Calc is not null)
                     lines[^1].Add(run with { Text = parts[i] });
             }
         }
@@ -353,6 +488,35 @@ public static partial class TextFormat
                 continue;
             }
 
+            if (tag.Command is Command.Slider or Command.Calc)
+            {
+                // A closing tag without its opening one stays as text
+                if (tag.Closing)
+                    continue;
+
+                // The next tag of the command ends it when that is a closing tag on the same line; the tags between are text
+                var next   = tags.FindIndex(index + 1, other => other.Command == tag.Command);
+                var closed = next != -1 && tags[next].Closing && text.IndexOf('\n', tag.End, tags[next].Start - tag.End) == -1;
+                pairs.Add(new(tag.Command,
+                              null,
+                              tag.Start,
+                              tag.End,
+                              closed
+                                  ? tags[next].Start
+                                  : tag.End,
+                              closed
+                                  ? tags[next].End
+                                  : tag.End,
+                              false,
+                              tag.Slider,
+                              tag.Calc));
+
+                if (closed)
+                    index = next;
+
+                continue;
+            }
+
             if (!open.TryGetValue(tag.Command, out var stack))
                 open[tag.Command] = stack = new();
 
@@ -378,13 +542,34 @@ public static partial class TextFormat
             if (!Commands.TryGetValue(match.Groups[2].Value.ToLowerInvariant(), out var command))
                 continue;
 
-            var     closing  = match.Groups[1].Value == "/";
-            var     hasValue = match.Groups[3].Success;
-            string? value    = null;
-            if (closing || command is not (Command.Color or Command.Size))
+            var               closing  = match.Groups[1].Value == "/";
+            var               hasValue = match.Groups[3].Success;
+            string?           value    = null;
+            SliderDefinition? slider   = null;
+            string?           calc     = null;
+            if (closing || command is not (Command.Color or Command.Size or Command.Slider or Command.Calc))
             {
                 // Closing tags and the other commands take no value
                 if (hasValue)
+                    continue;
+            }
+            else if (command == Command.Slider)
+            {
+                slider = hasValue
+                             ? ReadSlider(match.Groups[3].Value)
+                             : null;
+
+                if (slider is null)
+                    continue;
+            }
+            else if (command == Command.Calc)
+            {
+                // Whether the expression can be calculated shows only when it is
+                calc = hasValue
+                           ? TrimSpaces(match.Groups[3].Value)
+                           : null;
+
+                if (string.IsNullOrEmpty(calc))
                     continue;
             }
             else
@@ -397,8 +582,37 @@ public static partial class TextFormat
                     continue;
             }
 
-            yield return new(match.Index, match.Index + match.Length, command, closing, value);
+            yield return new(match.Index,
+                             match.Index + match.Length,
+                             command,
+                             closing,
+                             value,
+                             slider,
+                             calc);
         }
+    }
+
+    // Spaces, tabs and no-break spaces around a value; spelled out, because trimming differs between JavaScript and .NET
+    private static string TrimSpaces(string value)
+        => value.Trim(' ', '\t', '\u00A0');
+
+    // A slider's definition, "name/min/default/max[/step]"; null when it isn't valid
+    private static SliderDefinition? ReadSlider(string value)
+    {
+        var parts = value.Split('/').Select(TrimSpaces).ToList();
+        if (parts.Count is < 4 or > 5 || !SliderNamePattern().IsMatch(parts[0]) || !parts.Skip(1).All(part => SliderNumberPattern().IsMatch(part)))
+            return null;
+
+        // Adding zero turns -0 into 0
+        var numbers = parts.Skip(1).Select(part => double.Parse(part, CultureInfo.InvariantCulture) + 0.0).ToList();
+        var (min, initial, max, step) = (numbers[0], numbers[1], numbers[2], numbers.Count > 3
+                                                                                 ? numbers[3]
+                                                                                 : 1);
+
+        if (numbers.Any(number => Math.Abs(number) >= MaxSliderNumber) || min >= max || initial < min || initial > max || step <= 0)
+            return null;
+
+        return new(parts[0].ToLowerInvariant(), min, initial, max, step);
     }
 
     // The value an opening tag of the command needs, in lower case; null when it isn't valid
@@ -418,12 +632,19 @@ public static partial class TextFormat
                    : null;
     }
 
-    // Anything shaped like a tag; ReadTags drops the ones that aren't valid. Names are ASCII letters only, as in the SPA.
-    [GeneratedRegex(@"\$\{(/?)([A-Za-z]+)(?:[:=]([^\s{}]*))?\}")]
+    // Anything shaped like a tag on one line; ReadTags drops the ones that aren't valid. Names are ASCII letters only, as in the SPA.
+    [GeneratedRegex(@"\$\{(/?)([A-Za-z]+)(?:[:=]([^{}\n]*))?\}")]
     private static partial Regex TagPattern();
 
     [GeneratedRegex("^[0-4]$")]
     private static partial Regex SizeValuePattern();
+
+    // A slider's name, and its numbers: a decimal point, no exponent. Spelled out, because \d and \w take any script's digits and letters in .NET.
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_]*$")]
+    private static partial Regex SliderNamePattern();
+
+    [GeneratedRegex(@"^-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$")]
+    private static partial Regex SliderNumberPattern();
 
     private enum Command
     {
@@ -434,23 +655,51 @@ public static partial class TextFormat
         Size,
         Power,
         Subscript,
-        Code
+        Code,
+        Slider,
+        Calc
     }
 
-    private readonly record struct Tag(int Start, int End, Command Command, bool Closing, string? Value);
+    // What Parse's sweep does at a place: opens or closes a pair, or puts a slider or a calculation
+    private enum SweepKind
+    {
+        Opening,
+        Closing,
+        Value
+    }
 
-    // A class, not a record: Parse finds the pair it closes by reference
+    private readonly record struct Tag
+    (
+        int               Start,
+        int               End,
+        Command           Command,
+        bool              Closing,
+        string?           Value,
+        SliderDefinition? Slider = null,
+        string?           Calc   = null
+    );
+
+    // A class, not a record: Parse finds the pair it closes by reference. A slider or a calculation without a closing tag has an empty close right after its opening tag.
     private sealed class Pair
     (
-        Command command,
-        string? value,
-        int     openStart,
-        int     openEnd,
-        int     closeStart,
-        int     closeEnd,
-        bool    block
+        Command           command,
+        string?           value,
+        int               openStart,
+        int               openEnd,
+        int               closeStart,
+        int               closeEnd,
+        bool              block,
+        SliderDefinition? slider = null,
+        string?           calc   = null
     )
     {
+        public SliderDefinition? Slider { get; } = slider;
+
+        public string? Calc { get; } = calc;
+
+        // A slider or a calculation: its tags and the text between them are one run
+        public bool IsValue => Command is Command.Slider or Command.Calc;
+
         public Command Command { get; } = command;
 
         public string? Value { get; } = value;

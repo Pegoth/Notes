@@ -72,8 +72,9 @@
   import type { NoteRecord } from "@/db/database.ts"
   import { unrefElement, useEventListener } from "@vueuse/core"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
+  import { provideSliders } from "@/composables/useSliders.ts"
   import { useAppStore } from "@/stores/app.ts"
-  import { isNoteEmpty } from "@/utils/noteContent.ts"
+  import { contentTexts, isNoteEmpty } from "@/utils/noteContent.ts"
 
   const props = defineProps<{
     note: NoteRecord
@@ -87,6 +88,9 @@
   const appStore = useAppStore()
   const { open } = useNoteDialog()
   const card = useTemplateRef("card")
+
+  // The note's sliders and the values set on this device, for the calculations anywhere in it
+  provideSliders(() => props.note.id, () => contentTexts(props.note))
 
   // A plain listener: a click handler on v-card would make it a link, with a ripple over text being selected
   useEventListener(() => unrefElement(card), "click", (event: MouseEvent) => {

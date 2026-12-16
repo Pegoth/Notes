@@ -117,7 +117,7 @@
         </template>
       </v-toolbar>
 
-      <NoteFormatBar v-model:preview="preview" @format="applyFormat" />
+      <NoteFormatBar v-model:preview="preview" @format="applyFormat" @slider="openSliderDialog" />
 
       <v-divider />
 
@@ -155,6 +155,7 @@
     </v-card>
 
     <GroupNameDialog v-model="groupDialog" @save="addGroup" />
+    <SliderDialog v-model="sliderDialog" :initial-label="sliderLabel" :used-names="sliderNames" @insert="insertSlider" />
   </v-dialog>
 </template>
 
@@ -162,18 +163,20 @@
   import type { NoteRecord } from "@/db/database.ts"
   import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
-  import type { FormatCommand } from "@/utils/textFormat.ts"
+  import type { FormatEdit } from "@/utils/formatEdit.ts"
   import { unrefElement, until } from "@vueuse/core"
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
+  import { provideSliders } from "@/composables/useSliders.ts"
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
-  import { applyEdit, editedLength, toggleFormat } from "@/utils/formatEdit.ts"
-  import { convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
+  import { applyEdit, editedLength, insertLine, toggleFormat } from "@/utils/formatEdit.ts"
+  import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
+  import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
 
   // The fields the editor changes
   type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId" | "pinned">
@@ -237,12 +240,20 @@
   const preview = ref(false)
   // The text field the format bar acts on: the text or a checklist entry, whichever had the focus last
   let formatTarget: HTMLTextAreaElement | undefined
+  // The slider creator, with the label it starts from, the names the note's sliders have, and where the slider goes
+  const sliderDialog = ref(false)
+  const sliderLabel = ref("")
+  const sliderNames = ref<ReadonlySet<string>>(new Set())
+  let sliderTarget: { textarea: HTMLTextAreaElement, start: number, end: number } | undefined
   let session: Session | undefined
   let closeRequestedAt = 0
   // The missing note the editor synced for, so it gives up after one sync
   let syncedFor: string | undefined
 
   const record = computed(() => noteId.value === undefined ? undefined : notesStore.notes.find(note => note.id === noteId.value))
+
+  // The preview's sliders share their values with the note's card
+  provideSliders(noteId, () => model.value ? contentTexts(model.value) : [])
 
   const groupItems = computed(() => [
     { title: t("noGroup"), value: NO_GROUP },
@@ -544,34 +555,68 @@
     }
   }
 
-  // A format button: wraps the selection of the text field that had the focus last in the tags, or takes them off
-  function applyFormat(command: FormatCommand, value?: string) {
-    const fields = model.value
-    if (!fields || preview.value) {
-      return
+  // The text field the format bar's buttons act on: the one that had the focus last. Before the first focus, a text note's buttons work on its text,
+  // where the caret starts; a checklist has no entry to choose yet.
+  function formatTextarea(): HTMLTextAreaElement | undefined {
+    if (!model.value || preview.value) {
+      return undefined
     }
 
-    // Before the first focus, a text note's buttons work on its text, where the caret starts; a checklist has no entry to choose yet
-    const textarea = formatTarget?.isConnected
+    return formatTarget?.isConnected
       ? formatTarget
-      : (fields.type === "Text" ? unrefElement(bodyField)?.querySelector("textarea") ?? undefined : undefined)
+      : (model.value.type === "Text" ? unrefElement(bodyField)?.querySelector("textarea") ?? undefined : undefined)
+  }
 
-    if (!textarea) {
-      return
-    }
-
-    // Nothing to do, for example a format inside code, whose tags would be text
-    const edit = toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
-    if (!edit) {
-      return
-    }
-
-    if (editedLength(textarea.value, edit) > (fields.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)) {
+  // Makes a format bar's edit, unless the text would get too long
+  function applyFormatEdit(textarea: HTMLTextAreaElement, edit: FormatEdit) {
+    if (editedLength(textarea.value, edit) > (model.value?.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)) {
       addAlert({ type: "warning", message: t("formatTooLong") })
       return
     }
 
     applyEdit(textarea, edit)
+  }
+
+  // A format button: wraps the selection of the text field that had the focus last in the tags, or takes them off
+  function applyFormat(command: FormatCommand, value?: string) {
+    const textarea = formatTextarea()
+    // Nothing to do, for example a format inside code, whose tags would be text
+    const edit = textarea && toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
+    if (textarea && edit) {
+      applyFormatEdit(textarea, edit)
+    }
+  }
+
+  // The slider button: opens the slider creator where a slider can go, with the selection as its label when it is on one line
+  function openSliderDialog() {
+    const textarea = formatTextarea()
+    if (!model.value || !textarea || !insertLine(textarea.value, textarea.selectionStart, textarea.selectionEnd, "")) {
+      return
+    }
+
+    const { selectionStart: start, selectionEnd: end } = textarea
+    const selected = textarea.value.slice(start, end)
+    sliderTarget = { textarea, start, end }
+    sliderLabel.value = selected.includes("\n") ? "" : selected.trim()
+    sliderNames.value = new Set(findSliders(contentTexts(model.value)).keys())
+    sliderDialog.value = true
+  }
+
+  // The new slider takes the selection's place when the selection became its label; otherwise it goes after the selection
+  function insertSlider(tag: string) {
+    const target = sliderTarget
+    sliderTarget = undefined
+    if (!target?.textarea.isConnected || preview.value) {
+      return
+    }
+
+    const { textarea } = target
+    const end = Math.min(target.end, textarea.value.length)
+    const start = sliderLabel.value ? Math.min(target.start, end) : end
+    const edit = insertLine(textarea.value, start, end, tag)
+    if (edit) {
+      applyFormatEdit(textarea, edit)
+    }
   }
 
   function setGroup(value: string) {

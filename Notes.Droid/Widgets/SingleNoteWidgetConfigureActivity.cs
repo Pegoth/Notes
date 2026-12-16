@@ -24,9 +24,10 @@ public sealed class SingleNoteWidgetConfigureActivity : WidgetConfigureActivityB
 
     protected override IEnumerable<Choice> GetChoices(WidgetResponse data)
     {
-        var groups = data.Groups.ToDictionary(g => g.Id, g => g.Name);
+        var groups   = data.Groups.ToDictionary(g => g.Id, g => g.Name);
+        var calcText = WidgetRenderer.CalcText.Of(this);
         return data.Notes.Select(note => new Choice(note.Id,
-                                                    WidgetRenderer.GetHeadline(note) ?? GetString(ResourceConstant.String.widget_note_untitled)!,
+                                                    WidgetRenderer.GetHeadline(note, calcText) ?? GetString(ResourceConstant.String.widget_note_untitled)!,
                                                     note.GroupId is {} groupId && groups.TryGetValue(groupId, out var group)
                                                         ? group
                                                         : null));

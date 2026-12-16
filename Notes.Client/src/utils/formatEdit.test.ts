@@ -1,6 +1,6 @@
 import type { FormatCommand } from "./textFormat.ts"
 import { describe, expect, it } from "vitest"
-import { editedLength, type FormatEdit, toggleFormat } from "./formatEdit.ts"
+import { editedLength, type FormatEdit, insertLine, toggleFormat } from "./formatEdit.ts"
 
 // The text after the edit, with the new selection marked by [ and ]
 function apply(text: string, edit: FormatEdit): string {
@@ -100,5 +100,28 @@ describe("editedLength", () => {
     const text = "abc"
     expect(editedLength(text, toggleFormat(text, 1, 2, "bold")!)).toBe(3 + "${b}${/b}".length)
     expect(editedLength("${b}x${/b}", toggleFormat("${b}x${/b}", 4, 5, "bold")!)).toBe(1)
+  })
+})
+
+describe("insertLine", () => {
+  const slider = "${slider:x/1/5/10}"
+
+  it("puts the line on a line of its own, with the caret after it", () => {
+    expect(insertLine("", 0, 0, slider)).toEqual({ from: 0, to: 0, insert: slider, selectionStart: slider.length, selectionEnd: slider.length })
+    expect(insertLine("ab", 1, 1, slider)?.insert).toBe(`\n${slider}\n`)
+    expect(insertLine("a\nb", 2, 2, slider)?.insert).toBe(`${slider}\n`)
+    expect(insertLine("a\nb", 1, 1, slider)?.insert).toBe(`\n${slider}`)
+    expect(insertLine("ab", 1, 1, slider)?.selectionStart).toBe(1 + 1 + slider.length)
+  })
+
+  it("takes the selection's place", () => {
+    expect(insertLine("a Servings b", 2, 10, slider)).toMatchObject({ from: 2, to: 10, insert: `\n${slider}\n` })
+  })
+
+  it("puts nothing where it would be text", () => {
+    expect(insertLine("${code}ab${/code}", 8, 8, slider)).toBeUndefined()
+    expect(insertLine("${calc:1+2}", 3, 3, slider)).toBeUndefined()
+    expect(insertLine("${slider:x/1/5/10}label${/slider}", 20, 20, slider)).toBeUndefined()
+    expect(insertLine("${code}ab${/code}", 0, 0, slider)).toBeDefined()
   })
 })

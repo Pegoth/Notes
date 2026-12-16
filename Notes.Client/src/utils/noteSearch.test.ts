@@ -75,6 +75,11 @@ describe("searchableText and noteMatches", () => {
     expect(noteMatches(note, parseQuery("---"))).toBe(false)
   })
 
+  it("reads a slider's label without its tags, but not the results of calculations", () => {
+    const note = textNote("", "${slider:x/1/5/10}${calc:x} ${b}Servings${/b}${/slider}\n${calc:200/5*x} g flour")
+    expect(searchableText(note)).toBe("\n servings\n g flour")
+  })
+
   it("reads every checklist entry, the children of collapsed ones too", () => {
     const note = checklist("Trip", [entry("Pack", [entry("${i}Passport${/i}")], true), entry("---"), entry("Tickets")])
     expect(searchableText(note)).toBe("trip\npack\npassport\n\ntickets")

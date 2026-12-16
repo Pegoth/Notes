@@ -13,6 +13,7 @@ declare module 'vue' {
   export interface GlobalComponents {
     AddUserDialog: typeof import('./components/AddUserDialog.vue')['default']
     AlertHolder: typeof import('./components/AlertHolder.vue')['default']
+    CalcValue: typeof import('./components/CalcValue.vue')['default']
     ChecklistCheckbox: typeof import('./components/ChecklistCheckbox.vue')['default']
     ChecklistChevron: typeof import('./components/ChecklistChevron.vue')['default']
     ChecklistEditor: typeof import('./components/ChecklistEditor.vue')['default']
@@ -30,6 +31,7 @@ declare module 'vue' {
     NoteEditorDialog: typeof import('./components/NoteEditorDialog.vue')['default']
     NoteFormatBar: typeof import('./components/NoteFormatBar.vue')['default']
     NotesGrid: typeof import('./components/NotesGrid.vue')['default']
+    NoteSlider: typeof import('./components/NoteSlider.vue')['default']
     NotesView: typeof import('./components/NotesView.vue')['default']
     PageTitle: typeof import('./components/PageTitle.vue')['default']
     PasswordField: typeof import('./components/PasswordField.vue')['default']
@@ -45,6 +47,7 @@ declare module 'vue' {
     SettingsGroups: typeof import('./components/SettingsGroups.vue')['default']
     SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']
     SettingsSync: typeof import('./components/SettingsSync.vue')['default']
+    SliderDialog: typeof import('./components/SliderDialog.vue')['default']
     SyncStatus: typeof import('./components/SyncStatus.vue')['default']
     Tooltip: typeof import('./components/Tooltip.vue')['default']
     UserMenu: typeof import('./components/UserMenu.vue')['default']
