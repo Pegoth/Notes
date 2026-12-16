@@ -1,4 +1,4 @@
-import type { NoteType } from "@/models/api.ts"
+import type { ChecklistItemData, NoteType } from "@/models/api.ts"
 import type { NoteFields } from "@/sync/merge.ts"
 import { v7 as uuidv7 } from "uuid"
 import { checklistToText, hasItemText, textToChecklist } from "@/utils/checklistTree.ts"
@@ -18,6 +18,26 @@ export function isNoteEmpty(note: Pick<NoteFields, "title"> & NoteContent): bool
   }
 
   return note.type === "Text" ? (note.text ?? "").trim() === "" : !hasItemText(note.items ?? [])
+}
+
+/**
+ * Every text of the content: a text note's text, or every checklist entry's, collapsed ones included.
+ */
+export function contentTexts(content: NoteContent): string[] {
+  if (content.type === "Text") {
+    return [content.text ?? ""]
+  }
+
+  const texts: string[] = []
+  function add(items: readonly ChecklistItemData[]) {
+    for (const item of items) {
+      texts.push(item.text)
+      add(item.children)
+    }
+  }
+
+  add(content.items ?? [])
+  return texts
 }
 
 /**

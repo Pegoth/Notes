@@ -13,6 +13,7 @@ declare module 'vue' {
   export interface GlobalComponents {
     AddUserDialog: typeof import('./components/AddUserDialog.vue')['default']
     AlertHolder: typeof import('./components/AlertHolder.vue')['default']
+    CalcValue: typeof import('./components/CalcValue.vue')['default']
     ChecklistCheckbox: typeof import('./components/ChecklistCheckbox.vue')['default']
     ChecklistChevron: typeof import('./components/ChecklistChevron.vue')['default']
     ChecklistEditor: typeof import('./components/ChecklistEditor.vue')['default']
@@ -30,6 +31,7 @@ declare module 'vue' {
     NoteEditorDialog: typeof import('./components/NoteEditorDialog.vue')['default']
     NoteFormatBar: typeof import('./components/NoteFormatBar.vue')['default']
     NotesGrid: typeof import('./components/NotesGrid.vue')['default']
+    NoteSlider: typeof import('./components/NoteSlider.vue')['default']
     NotesView: typeof import('./components/NotesView.vue')['default']
     PageTitle: typeof import('./components/PageTitle.vue')['default']
     PasswordField: typeof import('./components/PasswordField.vue')['default']

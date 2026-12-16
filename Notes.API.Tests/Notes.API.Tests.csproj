@@ -21,9 +21,10 @@
     <ItemGroup>
         <ProjectReference Include="..\Notes.API\Notes.API.csproj" />
     </ItemGroup>
-    <!-- The Android app's text format parser, which this net11.0 project can't reference, with the cases the SPA's parser is tested against -->
+    <!-- The Android app's text format parser and calculator, which this net11.0 project can't reference, with the cases the SPA's are tested against -->
     <ItemGroup>
         <Compile Include="..\Notes.Droid\Formatting\TextFormat.cs" Link="Droid\TextFormat.cs" />
+        <Compile Include="..\Notes.Droid\Formatting\Calc.cs" Link="Droid\Calc.cs" />
         <None Include="..\Notes.Client\src\utils\textFormat.cases.json" Link="Droid\textFormat.cases.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
     <!-- The app's choice of the release to offer -->

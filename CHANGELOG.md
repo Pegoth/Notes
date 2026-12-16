@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Sliders and calculations** in notes (web app): `${slider:x/1/5/10}` draws a slider with −, + and reset buttons and a field for the value, and `${calc:200/5*x}` shows a result that follows it, for example to scale a recipe. Slider values are kept on each device. The Help dialog explains both.
+- The widgets show calculations with the sliders' defaults, and leave the sliders out (Android app).
+
 ## 1.5.0: server and web app (2026-12-15)
 
 - A **Filter** field in the notes toolbar: it shows the notes that contain every typed word, ignores case and accents, forgives small typing errors, and marks the matches on the cards.

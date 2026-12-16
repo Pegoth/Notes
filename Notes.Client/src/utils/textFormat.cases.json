@@ -238,6 +238,164 @@
     { "name": "an unclosed code tag stays as typed", "input": "${code}a ${b}b${/b}", "runs": [{ "text": "${code}a " }, { "text": "b", "bold": true }] },
     { "name": "a closing tag inside code closes nothing", "input": "${b}a${code}${/b}${/code}", "runs": [{ "text": "${b}a" }, { "text": "${/b}", "code": "inline" }] },
     { "name": "code next to code is joined", "input": "${code}a${/code}${code}b${/code}", "runs": [{ "text": "ab", "code": "inline" }] },
-    { "name": "code takes no value", "input": "${code:js}a${/code}", "runs": [{ "text": "${code:js}a${/code}" }] }
+    { "name": "code takes no value", "input": "${code:js}a${/code}", "runs": [{ "text": "${code:js}a${/code}" }] },
+    { "name": "a slider", "input": "${slider:x/1/5/10/0.25}", "runs": [{ "text": "", "slider": { "name": "x", "min": 1, "value": 5, "max": 10, "step": 0.25 } }] },
+    {
+      "name": "a slider with a label",
+      "input": "${slider:x/1/5/10/0.25}adag (dkg)${/slider}",
+      "runs": [{ "text": "adag (dkg)", "slider": { "name": "x", "min": 1, "value": 5, "max": 10, "step": 0.25 } }]
+    },
+    {
+      "name": "a slider's step is 1 when left out, and names ignore case",
+      "input": "${SLIDER:Adag/1/2/3}",
+      "runs": [{ "text": "", "slider": { "name": "adag", "min": 1, "value": 2, "max": 3, "step": 1 } }]
+    },
+    {
+      "name": "negative and decimal slider numbers, with spaces",
+      "input": "${slider: t / -10.5 / 0 / .5 / 0.5 }",
+      "runs": [{ "text": "", "slider": { "name": "t", "min": -10.5, "value": 0, "max": 0.5, "step": 0.5 } }]
+    },
+    {
+      "name": "invalid sliders stay as typed",
+      "input": "${slider:x/5/1/10}${slider:x/1/5}${slider:1x/1/2/3}${slider:x/1/2/3/0}${slider:x/1/2/3/-1}${slider:x/1/2/3/1/2}${slider:x/1,5/2/3}${slider:x/3/3/3}${slider:x/1e2/2/300}${slider:x/1/2/3/}${slider:á/1/2/3}${slider}${slider:}",
+      "runs": [
+        {
+          "text": "${slider:x/5/1/10}${slider:x/1/5}${slider:1x/1/2/3}${slider:x/1/2/3/0}${slider:x/1/2/3/-1}${slider:x/1/2/3/1/2}${slider:x/1,5/2/3}${slider:x/3/3/3}${slider:x/1e2/2/300}${slider:x/1/2/3/}${slider:á/1/2/3}${slider}${slider:}"
+        }
+      ]
+    },
+    {
+      "name": "an extra closing slider tag stays as typed",
+      "input": "${slider:x/1/2/3}a${/slider}${/slider}",
+      "runs": [{ "text": "a", "slider": { "name": "x", "min": 1, "value": 2, "max": 3, "step": 1 } }, { "text": "${/slider}" }]
+    },
+    {
+      "name": "another opening slider tag first",
+      "input": "${slider:a/1/2/3}${slider:b/1/2/3}c${/slider}",
+      "runs": [
+        { "text": "", "slider": { "name": "a", "min": 1, "value": 2, "max": 3, "step": 1 } },
+        { "text": "c", "slider": { "name": "b", "min": 1, "value": 2, "max": 3, "step": 1 } }
+      ]
+    },
+    { "name": "a calculation", "input": "${calc:200/5*x}g por", "runs": [{ "text": "", "calc": "200/5*x" }, { "text": "g por" }] },
+    {
+      "name": "a recipe",
+      "input": "${slider:x/1/5/10/0.25}adag (dkg)${/slider}\n${calc:200/5*x}g por\n${calc:4.7/5*x}dl víz",
+      "runs": [
+        { "text": "adag (dkg)", "slider": { "name": "x", "min": 1, "value": 5, "max": 10, "step": 0.25 } },
+        { "text": "\n" },
+        { "text": "", "calc": "200/5*x" },
+        { "text": "g por\n" },
+        { "text": "", "calc": "4.7/5*x" },
+        { "text": "dl víz" }
+      ]
+    },
+    { "name": "a calculation's fallback", "input": "${calc:1/0}customerror${/calc}", "runs": [{ "text": "", "calc": "1/0", "fallback": "customerror" }] },
+    { "name": "an empty fallback", "input": "${calc:1/0}${/calc}!", "runs": [{ "text": "", "calc": "1/0", "fallback": "" }, { "text": "!" }] },
+    {
+      "name": "the full spelling, an equals sign and spaces",
+      "input": "${calculate= 2 * 3 }${/CALC}",
+      "runs": [{ "text": "", "calc": "2 * 3", "fallback": "" }]
+    },
+    { "name": "a calculation takes the look around it", "input": "${b}${c:red}${calc:x}${/c}${/b}", "runs": [{ "text": "", "bold": true, "color": "red", "calc": "x" }] },
+    {
+      "name": "a calculation joins no neighbour",
+      "input": "${b}a${calc:1}b${/b}${calc:2}${calc:3}",
+      "runs": [
+        { "text": "a", "bold": true },
+        { "text": "", "bold": true, "calc": "1" },
+        { "text": "b", "bold": true },
+        { "text": "", "calc": "2" },
+        { "text": "", "calc": "3" }
+      ]
+    },
+    { "name": "a closing calculation tag on another line closes nothing", "input": "${calc:x}a\nb${/calc}", "runs": [{ "text": "", "calc": "x" }, { "text": "a\nb${/calc}" }] },
+    {
+      "name": "another opening calculation tag first",
+      "input": "${calc:a}${calc:b}c${/calc}",
+      "runs": [
+        { "text": "", "calc": "a" },
+        { "text": "", "calc": "b", "fallback": "c" }
+      ]
+    },
+    {
+      "name": "tags inside a label or a fallback are text",
+      "input": "${slider:x/1/2/3}${b}a${/b}${/slider}\n${b}${calc:x}${/b}${/calc}",
+      "runs": [
+        { "text": "${b}a${/b}", "slider": { "name": "x", "min": 1, "value": 2, "max": 3, "step": 1 } },
+        { "text": "\n${b}" },
+        { "text": "", "calc": "x", "fallback": "${/b}" }
+      ]
+    },
+    { "name": "closing slider and calculation tags alone stay as typed", "input": "x${/slider}${/calc}", "runs": [{ "text": "x${/slider}${/calc}" }] },
+    { "name": "a calculation needs a formula", "input": "${calc}${calc:}${calc: }${/calc}", "runs": [{ "text": "${calc}${calc:}${calc: }${/calc}" }] },
+    { "name": "a closing calculation tag with a value", "input": "${calc:1}a${/calc:1}", "runs": [{ "text": "", "calc": "1" }, { "text": "a${/calc:1}" }] },
+    {
+      "name": "sliders and calculations inside code are text",
+      "input": "${code}${slider:x/1/2/3}${calc:x}${/code}",
+      "runs": [{ "text": "${slider:x/1/2/3}${calc:x}", "code": "inline" }]
+    },
+    {
+      "name": "a slider next to a separator",
+      "input": "${slider:x/1/2/3}\n---",
+      "runs": [{ "text": "", "slider": { "name": "x", "min": 1, "value": 2, "max": 3, "step": 1 } }, { "text": "\n" }, { "text": "---", "separator": true }]
+    },
+    { "name": "braces and line breaks can't be in a value", "input": "${calc:{x}}${calc:1\n}", "runs": [{ "text": "${calc:{x}}${calc:1\n}" }] }
+  ],
+  "calculations": [
+    { "expression": "200/5*x", "variables": { "x": 5 }, "result": "200" },
+    { "expression": "200/5*x", "variables": { "x": 5.25 }, "result": "210" },
+    { "expression": "4.7/5*x", "variables": { "x": 5 }, "result": "4.7" },
+    { "expression": "4.7/5*x", "variables": { "x": 1.25 }, "result": "1.18" },
+    { "expression": "1 + 2 * 3", "result": "7" },
+    { "expression": "(1 + 2) * 3", "result": "9" },
+    { "expression": "2 ^ 3 ^ 2", "result": "512" },
+    { "expression": "-2^2", "result": "-4" },
+    { "expression": "2^-1", "result": "0.5" },
+    { "expression": "--3", "result": "3" },
+    { "expression": "+3 - -2", "result": "5" },
+    { "expression": "10 / 4", "result": "2.5" },
+    { "expression": "1/3", "result": "0.33" },
+    { "expression": "2/3", "result": "0.67" },
+    { "expression": "0.1 + 0.2", "result": "0.3" },
+    { "expression": "1.005", "result": "1.01" },
+    { "expression": "-1.005", "result": "-1.01" },
+    { "expression": "-0.001", "result": "0" },
+    { "expression": ".5 + 0.25", "result": "0.75" },
+    { "expression": "X * Adag", "variables": { "x": 2, "adag": 3 }, "result": "6" },
+    { "expression": "round(2.5)", "result": "3" },
+    { "expression": "round(-2.5)", "result": "-3" },
+    { "expression": "round(1234.5, -2)", "result": "1200" },
+    { "expression": "round(2.345, 1)", "result": "2.3" },
+    { "expression": "floor(4.35 * 100)", "result": "435" },
+    { "expression": "ceil(0.1 * 3 * 10)", "result": "3" },
+    { "expression": "floor(-1.5)", "result": "-2" },
+    { "expression": "ceil(-1.5)", "result": "-1" },
+    { "expression": "abs(-3)", "result": "3" },
+    { "expression": "min(3, 1, 2)", "result": "1" },
+    { "expression": "max(3, x, 2)", "variables": { "x": 7 }, "result": "7" },
+    { "expression": "MAX(1, 2)", "result": "2" },
+    { "expression": "2 ^ 0.5", "result": "1.41" },
+    { "expression": "1000000 * 1000", "result": "1000000000" },
+    { "expression": "1/0", "result": null },
+    { "expression": "0/0", "result": null },
+    { "expression": "1 / (x - x)", "variables": { "x": 2 }, "result": null },
+    { "expression": "y + 1", "result": null },
+    { "expression": "abs", "result": null },
+    { "expression": "foo(1)", "result": null },
+    { "expression": "round(1, 2, 3)", "result": null },
+    { "expression": "round(1, 0.5)", "result": null },
+    { "expression": "round(1, 11)", "result": null },
+    { "expression": "min()", "result": null },
+    { "expression": "1 +", "result": null },
+    { "expression": "(1 + 2", "result": null },
+    { "expression": "1 + 2)", "result": null },
+    { "expression": "2 x", "result": null },
+    { "expression": "4,7", "result": null },
+    { "expression": "1e3", "result": null },
+    { "expression": "(-8) ^ (1/3)", "result": null },
+    { "expression": "10 ^ 400", "result": null },
+    { "expression": "10 ^ 15", "result": null },
+    { "expression": "1 ÷ 2", "result": null }
   ]
 }

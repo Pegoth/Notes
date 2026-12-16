@@ -4,6 +4,25 @@
     <template v-for="(run, i) in runs" :key="i">
       <span v-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
 
+      <!-- A later slider of the same name shows the first one's -->
+      <NoteSlider
+        v-else-if="run.slider"
+        :label="run.text"
+        :ranges="matches?.[i]"
+        :slider="sliders.get(run.slider.name) ?? run.slider"
+        :value="values.get(run.slider.name) ?? run.slider.value"
+        @update="setValue(run, $event)"
+      />
+
+      <CalcValue
+        v-else-if="run.calc !== undefined"
+        :class="classOf(run)"
+        :expression="run.calc"
+        :fallback="run.fallback"
+        :style="styleOf(run)"
+        :values="values"
+      />
+
       <CodeBlock
         v-else-if="run.code === 'block'"
         :class="classOf(run)"
@@ -28,6 +47,7 @@
   import type { StyleValue } from "vue"
   import { useTheme } from "vuetify/framework"
   import { useHighlight } from "@/composables/useHighlight.ts"
+  import { useSliders } from "@/composables/useSliders.ts"
   import { findMatches, rangesWithin, type TextRange } from "@/utils/noteSearch.ts"
   import { FORMAT_COLORS, FORMAT_SIZES, type FormatRun, parseFormatted, SCRIPT_SIZE } from "@/utils/textFormat.ts"
 
@@ -46,6 +66,8 @@
   const theme = useTheme()
   const runs = computed(() => parseFormatted(props.text))
   const terms = useHighlight()
+  // The note's sliders and variables, which the calculations use wherever they are in the note
+  const { sliders, values, set } = useSliders(() => props.text)
 
   // The filter's matches in each run, found in the text the runs show together, so a match can go on from one run into the next; undefined when there are none
   const matches = computed<TextRange[][] | undefined>(() => {
@@ -65,6 +87,12 @@
       return rangesWithin(ranges, start - text.length, start)
     })
   })
+
+  function setValue(run: FormatRun, value: number) {
+    if (run.slider) {
+      set(run.slider.name, value)
+    }
+  }
 
   function classOf(run: FormatRun) {
     return {

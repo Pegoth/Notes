@@ -1,5 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { findFormatPairs, type FormatPair, isSeparatorLine } from "@/utils/textFormat.ts"
+import { findFormatPairs, type FormatPair, isSeparatorLine, isValuePair } from "@/utils/textFormat.ts"
 
 // The server's checklist limits
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -516,7 +516,8 @@ interface EntrySource {
  * @returns false when an entry gets longer than MAX_ITEM_TEXT_LENGTH.
  */
 function balanceFormats(text: string, sources: readonly EntrySource[]): boolean {
-  const pairs = findFormatPairs(text)
+  // A slider or a calculation never runs past its line
+  const pairs = findFormatPairs(text).filter(pair => !isValuePair(pair))
   if (pairs.length === 0) {
     return true
   }

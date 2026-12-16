@@ -11,6 +11,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 - **Two kinds of notes:** plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. A note can be turned into the other kind and back without losing its entries.
 - **Organising:** optional groups, which can be reordered and hidden from the home page; pinned notes, which come first; a manual order for everything, set by dragging; and a filter that finds notes by every word you type, ignores accents and forgives small typing errors, and marks what it found.
 - **Text formatting:** bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](#text-formatting)). A format bar inserts them, and a preview shows the result.
+- **Sliders and calculations:** a slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](#sliders-and-calculations)). Each device keeps its own slider values.
 - **Local first:** every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
 - **Card or continuous view**, light and dark themes, English and Hungarian.
 - **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, and see and end their sessions on other devices.
@@ -110,6 +111,25 @@ Formats are tags in a note's text or in a checklist entry: `${name}` opens one a
 - A line of three or more hyphens and nothing else (`---`) is drawn as a separator line.
 - A tag that has no partner or isn't valid is shown as typed. Titles are never formatted.
 
+#### Sliders and calculations
+
+A slider sets a number, and calculations in the same note use it. A recipe for 5 servings that scales:
+
+```
+${slider:x/1/5/10/0.25}Servings${/slider}
+${calc:200/5*x} g flour
+${calc:4.7/5*x} dl water
+```
+
+- `${slider:name/min/default/max}` or `${slider:name/min/default/max/step}` draws a slider across the whole width, on a line of its own, with − and + buttons (to the next step), a field to type any value in the range, and a button that resets it to the default. The step is 1 unless given. An optional `${/slider}` ends the slider's label: the text between the tags, shown above it.
+- A name is ASCII letters, digits and `_`, starting with a letter, and case doesn't matter. The numbers use a decimal point and may be negative. A slider is shown as typed when its minimum isn't below its maximum, its default isn't between them, or its step isn't above zero.
+- `${calc:formula}` (or `${calculate:…}`) shows the formula's result, with at most 2 decimals, in the language's number format (`4.7` in English, `4,7` in Hungarian). A formula has numbers with a decimal point, the note's slider names, `+ - * / ^`, parentheses, and the functions `round(x)` or `round(x, digits)`, `floor`, `ceil`, `abs`, `min` and `max`, whose arguments are separated by commas. Spaces don't matter.
+- A formula that can't be calculated (a division by zero, an unknown name) shows "calculation error", or the text before an optional `${/calc}`: `${calc:x/y}n/a${/calc}`.
+- Calculations use the sliders anywhere in the note: in the text, or in any entry of a checklist. Sliders of the same name share one value, with the first one's range and default.
+- The tags stay on one line, and a slider's label and a calculation's fallback are shown as typed, tags included. A checklist entry that is only a slider has no checkbox.
+- A slider's value is kept on the device until you change it again, reset it or log out, so each device can scale differently. Editing the note keeps it, moved into the new range if it falls outside.
+- The Android widgets show no sliders, and their calculations use each slider's default.
+
 The editor's Help button shows all of this with examples.
 
 ## The Android app
@@ -118,7 +138,7 @@ The app needs Android 15 or later. Each `android-v*` release tag builds a signed
 
 - **Server:** the app opens the server it was built for (`NotesServerUrl`, `https://notes.pegoth.link` unless the build sets another). To use another one, open the app's Settings (Settings → Android app → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`.
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
-- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → Android app changes it or turns it off). The refresh button on a widget refreshes it now.
+- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → Android app changes it or turns it off). The refresh button on a widget refreshes it now.
 - **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
 
 ## Versions

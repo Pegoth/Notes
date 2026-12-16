@@ -53,6 +53,16 @@ export const MetaKeys = {
   // When the last sync finished (ISO date)
   lastSyncAt: "lastSyncAt"
 } as const
+
+/**
+ * The value a note's slider is set to on this device; never synced. A slider at its default value has none.
+ */
+export interface SliderRecord {
+  noteId: string
+  // The variable's name, in lower case
+  name: string
+  value: number
+}
 // #endregion
 
 /**
@@ -62,6 +72,7 @@ export class NotesDatabase extends Dexie {
   notes!: Table<NoteRecord, string>
   groups!: Table<GroupRecord, string>
   meta!: Table<MetaRecord, string>
+  sliders!: Table<SliderRecord, [string, string]>
 
   constructor(name: string) {
     super(name)
@@ -97,6 +108,9 @@ export class NotesDatabase extends Dexie {
       // The server didn't raise the revisions of its records, so only a full pull brings their new fields
       await transaction.table<MetaRecord, string>("meta").delete(MetaKeys.cursor)
     })
+
+    // The values of the notes' sliders (1.6)
+    this.version(3).stores({ ...stores, sliders: "[noteId+name]" })
   }
 }
 

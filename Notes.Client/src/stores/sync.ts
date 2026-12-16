@@ -4,6 +4,7 @@ import { closeDatabase, countUnsynced, currentDatabase, deleteDatabase, openData
 import i18n, { type SupportedLanguages } from "@/plugins/i18n.ts"
 import { useApi } from "@/services/api.ts"
 import { useNotesStore } from "@/stores/notes.ts"
+import { useSlidersStore } from "@/stores/sliders.ts"
 import { SyncEngine, type SyncStatus } from "@/sync/engine.ts"
 
 // The title suffix of conflict copies
@@ -40,6 +41,7 @@ export const useSyncStore = defineStore("sync", {
       this.stop()
       const db = openDatabase(userId)
       useNotesStore().bind(db)
+      useSlidersStore().load(db).catch((error: unknown) => console.error(error))
       engine = new SyncEngine({
         db,
         api: useApi().syncApi,
@@ -67,6 +69,7 @@ export const useSyncStore = defineStore("sync", {
       engine = undefined
       firstRun = undefined
       useNotesStore().unbind()
+      useSlidersStore().unload()
       closeDatabase()
       this.$reset()
     },

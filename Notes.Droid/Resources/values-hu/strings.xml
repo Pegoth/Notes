@@ -58,6 +58,8 @@
     <string name="widget_group_missing">Ezt a csoportot törölték. Koppints, és válassz egy másikat.</string>
     <string name="widget_note_missing">Ezt a jegyzetet törölték. Koppints, és válassz egy másikat.</string>
     <string name="widget_more">A többi az alkalmazásban…</string>
+    <string name="widget_calc_error">számítási hiba</string>
+    <string name="widget_decimal_separator">,</string>
     <string name="widget_preview_group">Bevásárlás</string>
     <string name="widget_preview_title_1">Ötletek</string>
     <string name="widget_preview_text_1">Hétvégi kirándulás a tóhoz\nÚj polcok az előszobába</string>

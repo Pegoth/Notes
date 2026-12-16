@@ -167,13 +167,14 @@
   import { mergeProps } from "vue"
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
+  import { provideSliders } from "@/composables/useSliders.ts"
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
   import { applyEdit, editedLength, toggleFormat } from "@/utils/formatEdit.ts"
-  import { convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
+  import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
 
   // The fields the editor changes
   type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId" | "pinned">
@@ -243,6 +244,9 @@
   let syncedFor: string | undefined
 
   const record = computed(() => noteId.value === undefined ? undefined : notesStore.notes.find(note => note.id === noteId.value))
+
+  // The preview's sliders share their values with the note's card
+  provideSliders(noteId, () => model.value ? contentTexts(model.value) : [])
 
   const groupItems = computed(() => [
     { title: t("noGroup"), value: NO_GROUP },

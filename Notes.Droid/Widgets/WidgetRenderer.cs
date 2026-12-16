@@ -205,6 +205,9 @@ public static class WidgetRenderer
         private readonly int separatorLine  = Dip(context, 1);
         private readonly int separatorSpace = Dip(context, 8);
 
+        // How calculations are shown
+        private readonly CalcText calcText = CalcText.Of(localized);
+
         private static TextPaint CreateBoxPaint(Context context)
         {
             var paint = new TextPaint(PaintFlags.AntiAlias) { TextSize = context.Resources!.GetDimension(ResourceConstant.Dimension.widget_text_size) };
@@ -297,7 +300,7 @@ public static class WidgetRenderer
         }
 
         private string GetNoteTitle(WidgetNoteData note)
-            => GetHeadline(note) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
+            => GetHeadline(note, calcText) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
 
         #region All and Group: note cards
         private void AddCards(RemoteViews.RemoteCollectionItems.Builder items, IEnumerable<WidgetNoteData> notes, Guid? groupId)
@@ -354,11 +357,12 @@ public static class WidgetRenderer
         // The start of the note: at most MaxCardLines lines and MaxCardChars characters
         private SpannableStringBuilder GetCardBody(WidgetNoteData note)
         {
-            var body = new SpannableStringBuilder();
+            var body   = new SpannableStringBuilder();
+            var values = GetSliderDefaults(note);
             if (note.Type == NoteType.Checklist)
             {
                 var lines = 0;
-                foreach (var entry in GetVisibleEntries(note.Items ?? []))
+                foreach (var entry in GetShownEntries(note))
                 {
                     if (lines >= MaxCardLines || body.Length() >= MaxCardChars)
                     {
@@ -369,11 +373,11 @@ public static class WidgetRenderer
                     if (body.Length() > 0)
                         body.Append("\n");
 
-                    AppendEntry(body, entry, MaxCardChars - body.Length());
+                    AppendEntry(body, entry, values, MaxCardChars - body.Length());
                     lines += 1 + entry.Item.Text.Count(c => c == '\n');
                 }
             }
-            else if (AppendRuns(body, TrimEnd(TextFormat.Parse(note.Text ?? "")), MaxCardChars, MaxCardLines, false))
+            else if (AppendRuns(body, TrimEnd(calcText.Resolve(note.Text ?? "", values)), MaxCardChars, MaxCardLines, false))
                 AppendEllipsis(body);
 
             if (body.Length() == 0)
@@ -402,8 +406,9 @@ public static class WidgetRenderer
                 return true;
             }
 
+            var values = GetSliderDefaults(note);
             if (note.Type == NoteType.Checklist)
-                foreach (var entry in GetVisibleEntries(note.Items ?? []))
+                foreach (var entry in GetShownEntries(note))
                 {
                     if (IsFull())
                         return;
@@ -413,7 +418,7 @@ public static class WidgetRenderer
                     else
                     {
                         var text = new SpannableStringBuilder();
-                        AppendEntry(text, entry, int.MaxValue);
+                        AppendEntry(text, entry, values, int.MaxValue);
                         totalChars += text.Length();
                         items.AddItem(GetStableId(entry.Item.Id), CreateRow(text, note.Id));
                     }
@@ -423,7 +428,7 @@ public static class WidgetRenderer
             else if (!string.IsNullOrEmpty(note.Text))
 
                 // A format may run across lines, so the whole text is parsed before it is cut into rows
-                foreach (var line in TextFormat.SplitLines(TrimEnd(TextFormat.Parse(note.Text))))
+                foreach (var line in TextFormat.SplitLines(TrimEnd(calcText.Resolve(note.Text, values))))
                 {
                     if (IsFull())
                         return;
@@ -489,7 +494,8 @@ public static class WidgetRenderer
         ///     A ticked entry is struck through and muted, its coloured text included. A separator entry is only its line.
         ///     As in the app, the entry's wrapped lines and further paragraphs start under its text, not under its box.
         /// </summary>
-        private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, int maxChars)
+        /// <param name="values">The note's slider defaults, which calculations use.</param>
+        private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, IReadOnlyDictionary<string, double> values, int maxChars)
         {
             if (TextFormat.IsSeparator(entry.Item.Text))
             {
@@ -513,7 +519,7 @@ public static class WidgetRenderer
                 Mute(builder, start, textStart);
 
             var cut = AppendRuns(builder,
-                                 TextFormat.Parse(entry.Item.Text),
+                                 calcText.Resolve(entry.Item.Text, values),
                                  Math.Max(maxChars, 0),
                                  int.MaxValue,
                                  isChecked,
@@ -720,21 +726,57 @@ public static class WidgetRenderer
     }
 
     /// <summary>
-    ///     What names a note: its title, else its first line or entry without format tags and separators; null for an empty note.
+    ///     How the widgets show a calculation: in the language's number format, or as a text that says it failed.
     /// </summary>
-    public static string? GetHeadline(WidgetNoteData note)
+    public sealed record CalcText(string DecimalSeparator, string Error)
+    {
+        public static CalcText Of(Context localized)
+            => new(localized.GetString(ResourceConstant.String.widget_decimal_separator)!, localized.GetString(ResourceConstant.String.widget_calc_error)!);
+
+        /// <summary>
+        ///     The text's runs as the widgets show them: without its sliders, and with each calculation's result.
+        /// </summary>
+        /// <param name="values">The note's slider defaults.</param>
+        public List<FormatRun> Resolve(string text, IReadOnlyDictionary<string, double> values)
+            => TextFormat.Resolve(TextFormat.Parse(text), values, DecimalSeparator, Error);
+    }
+
+    /// <summary>
+    ///     What names a note: its title, else its first line or entry as shown, without format tags, separators and sliders; null for an empty note.
+    /// </summary>
+    public static string? GetHeadline(WidgetNoteData note, CalcText calcText)
     {
         if (!string.IsNullOrWhiteSpace(note.Title))
             return note.Title.Trim();
 
         var first = note.Type == NoteType.Checklist
-                        ? note.Items?.FirstOrDefault(item => !TextFormat.IsSeparator(item.Text))?.Text
+                        ? note.Items?.FirstOrDefault(item => !TextFormat.IsSeparator(item.Text) && !TextFormat.IsSliderOnly(item.Text))?.Text
                         : note.Text;
 
         return first is null
                    ? null
-                   : TextFormat.Strip(first).Split('\n').FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !TextFormat.IsSeparator(line))?.Trim();
+                   : string.Concat(calcText.Resolve(first, GetSliderDefaults(note)).Select(run => run.Text))
+                           .Split('\n')
+                           .FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !TextFormat.IsSeparator(line))
+                          ?.Trim();
     }
+
+    /// <summary>
+    ///     The values the widgets calculate with: each slider's default, since a slider's value is kept only on the device that set it.
+    /// </summary>
+    private static Dictionary<string, double> GetSliderDefaults(WidgetNoteData note)
+        => TextFormat.FindSliders(note.Type == NoteType.Checklist
+                                      ? GetAllTexts(note.Items ?? [])
+                                      : [note.Text ?? ""])
+                     .ToDictionary(pair => pair.Key, pair => pair.Value.Value);
+
+    // Every entry's text, collapsed ones included, parents first
+    private static IEnumerable<string> GetAllTexts(List<ChecklistItemData> items)
+        => items.SelectMany(item => GetAllTexts(item.Children).Prepend(item.Text));
+
+    // The entries a widget shows: an entry that is only a slider has nothing to show
+    private static IEnumerable<VisibleEntry> GetShownEntries(WidgetNoteData note)
+        => GetVisibleEntries(note.Items ?? []).Where(entry => !TextFormat.IsSliderOnly(entry.Item.Text));
 
     private static int Dip(Context context, float value)
         => (int) TypedValue.ApplyDimension(ComplexUnitType.Dip, value, context.Resources!.DisplayMetrics);

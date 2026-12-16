@@ -42,6 +42,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
+  - Sliders and calculations (on `dev`, not released yet) were checked in the built-in browser at 800 px and 375×812. The widgets' calculations are covered by the C# tests only, not checked on the emulator.
   - The phone runs a manual-run 1.4.0 build, installed by hand, so 1.4.1 is its first real self-update: it asks for the system confirmation once. Whether Play Protect asks about the CI-signed APK is still to be seen.
 - **Open questions:** none.
 - **Phases:** the project was built from a plan in phases, which commit messages and the notes below still name. P1–P10 (with P7.1 and P7.2) → 1.0.0; P11 → 1.1.0; P12 → 1.2.0; P13 → 1.3.0; P14 → app 1.4.0; P15 and P16 → server and web app 1.4.0, app 1.4.1; P17 → 1.5.0.
@@ -76,6 +77,7 @@ Things learned while building it that the docs don't say.
 - `gh` isn't installed on this machine; the remote is `https://github.com/Pegoth/Notes.git`.
 - JSON can put a null into a non-nullable property, so `SyncService`'s checks take nullable parameters (`IsLength(string?)`, `ContainsNull()`), which ReSharper's cleanup leaves alone.
 - `Timeout.InfiniteTimeSpan` is −1 ms, so `delay <= TimeSpan.Zero` is true for it: `MaintenanceService` once treated "disabled" as "due" and ran in a tight loop (`MaintenanceTests.Disabled_NeverRuns`).
+- The file tools can write a `\u00A0` escape as a literal no-break space. Check new files with `grep -lP '\xC2\xA0'`.
 - A SQLite command line comes with the Android SDK (`platform-tools\sqlite3`, 3.50, on PATH). A `-readonly` open of `dev.db` is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes.
 
 **Client**
@@ -93,7 +95,7 @@ Things learned while building it that the docs don't say.
 
 **Checking in the browser** (Playwright MCP or the built-in browser)
 - The Playwright MCP server can write only inside the repo; its output goes to the git-ignored `.playwright-mcp/`.
-- The dev database is the repo-root `dev.db`, and browser checks change it. `admin`/`admin` holds the test data of earlier checks: a few notes (one a conflict copy), a 17-entry checklist, the nested "P7 test"; the pinned "Shopping list", "P8 offline note", "Widget wrap test" (long, nested, collapsed, multi-line and ticked entries), "P16 code text" and "P16 code list"; "P11 focus test…", "P11 indent test", "P12 format test" and an untitled note with every format ("Plain, bold, …"), "P13 separator text" and "P13 separator list"; and the groups Bevásárlás, Utazás (hidden from the home page) and Munka, in that order.
+- The dev database is the repo-root `dev.db`, and browser checks change it. `admin`/`admin` holds the test data of earlier checks: a few notes (one a conflict copy), a 17-entry checklist, the nested "P7 test"; the pinned "Shopping list", "P8 offline note", "Widget wrap test" (long, nested, collapsed, multi-line and ticked entries), "P16 code text" and "P16 code list"; "P11 focus test…", "P11 indent test", "P12 format test" and an untitled note with every format ("Plain, bold, …"), "P13 separator text" and "P13 separator list"; "P18 recipe" and "P18 slider list" (sliders and calculations); and the groups Bevásárlás, Utazás (hidden from the home page) and Munka, in that order.
 - Two profiles: open the second with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own store, so a check can create and edit notes directly.
 - A fresh full pull: the profile's IndexedDB keeps its old copy and pulls only changes, so use `browser.newContext()` in `browser_run_code_unsafe`, log in there, and close the context afterwards.
 - Note drags: `locator.dragTo` works (Sortable uses native HTML5 drag on desktop); raw `page.mouse` moves don't start one. Touch drags work through CDP `Input.dispatchTouchEvent` in a `browser.newContext({ hasTouch: true, isMobile: true })`: hold longer than the 200 ms touch delay, then move. Wait for the 1.5 s sync before closing such a context, or its edits are lost. A cancelled drag: CDP `Input.setInterceptDrags`, then `Input.dispatchDragEvent` with `dragCancel`.

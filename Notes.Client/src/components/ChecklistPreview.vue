@@ -19,6 +19,9 @@
       <!-- A separator entry is only its line, from its indentation to the end of the row -->
       <div v-if="isSeparatorLine(item.text)" class="checklist-preview__separator format-separator" role="separator" />
 
+      <!-- So is a slider entry: there is nothing to tick -->
+      <div v-else-if="isSliderOnly(item.text)" class="checklist-preview__slider"><FormattedText :text="item.text" /></div>
+
       <template v-else>
         <div v-if="nested && item.children.length === 0" class="checklist-preview__control" />
 
@@ -50,7 +53,7 @@
   import { useHighlight } from "@/composables/useHighlight.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
-  import { hasCodeBlock, hasFormatting, isSeparatorLine } from "@/utils/textFormat.ts"
+  import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
@@ -91,9 +94,9 @@
     }
   }
 
-  // A multi-line entry with a separator line among its lines, or one with a code block
+  // A multi-line entry with a separator line among its lines, or one with a code block or a slider
   function isWide(text: string) {
-    return (text.includes("---") && text.split("\n").some(line => isSeparatorLine(line))) || hasCodeBlock(text)
+    return (text.includes("---") && text.split("\n").some(line => isSeparatorLine(line))) || hasCodeBlock(text) || hasSlider(text)
   }
 
   function toggleCollapsed(id: string) {
@@ -136,6 +139,13 @@
 
   .checklist-preview__entry:has(> .checklist-preview__separator) {
     min-height: var(--checklist-row-height);
+  }
+
+  /* From its indentation to the end of the row */
+  .checklist-preview__slider {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline-start: 2px;
   }
 
   .checklist-preview__more {
