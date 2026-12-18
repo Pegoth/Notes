@@ -3,6 +3,8 @@
 <resources>
     <string name="app_name">Notes</string>
     <string name="error_title">Can\'t open Notes</string>
+    <string name="no_server_title">Choose a server</string>
+    <string name="no_server_text">Enter the address of your Notes server in the settings.</string>
     <string name="error_text">The server didn\'t answer. Check the connection, or the server address in the settings.</string>
     <string name="local_network_text">The server is on the local network, and Notes isn\'t allowed to reach it. Tap Retry and allow it, or allow it in the app\'s Android settings.</string>
     <string name="retry">Retry</string>
@@ -10,6 +12,7 @@
     <string name="settings_title">Server</string>
     <string name="server_url">Server address</string>
     <string name="server_url_default">Default: %1$s</string>
+    <string name="server_url_none">The address of your Notes server, such as https://notes.example.com.</string>
     <string name="save">Save</string>
     <string name="checking">Checking the server…</string>
     <string name="invalid_url">Enter an http or https address without a path, such as https://notes.example.com.</string>

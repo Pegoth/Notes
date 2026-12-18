@@ -181,7 +181,7 @@ public sealed class MainActivity : Activity
         if (GetWidgetTarget(intent) is not {} target)
             return;
 
-        if (loadedOrigin != settings.ServerUrl)
+        if (loadedOrigin is null || loadedOrigin != settings.ServerUrl)
             LoadServer(target);
         else if (bridge.IsConnected)
             bridge.PostOpen(target.Type, target.Id);
@@ -267,7 +267,13 @@ public sealed class MainActivity : Activity
 
     private void LoadServer(WidgetTarget? target)
     {
-        var origin = settings.ServerUrl;
+        // A build without a default server asks for one: the settings open, and the view behind them leads back there
+        if (settings.ServerUrl is not {} origin)
+        {
+            ShowError(ResourceConstant.String.no_server_title, ResourceConstant.String.no_server_text, false);
+            OpenSettings();
+            return;
+        }
 
         // The bridge is injected only into pages of this origin, so it is registered before loading
         bridge.Register(webView, origin);
@@ -316,13 +322,13 @@ public sealed class MainActivity : Activity
         {
             Log.Warn(LogTag, "The local network permission was denied");
             hasLoadFailed = true;
-            ShowError(ResourceConstant.String.local_network_text);
+            ShowError(ResourceConstant.String.error_title, ResourceConstant.String.local_network_text, true);
         }
     }
 
     private void Retry()
     {
-        if (loadedOrigin != settings.ServerUrl)
+        if (loadedOrigin is null || loadedOrigin != settings.ServerUrl)
             LoadServer(null);
         else
             Load(webView.Url is {} url && IsAppUrl(url)
@@ -337,7 +343,7 @@ public sealed class MainActivity : Activity
     {
         Log.Warn(LogTag, $"Main frame failed to load: {description}");
         hasLoadFailed = true;
-        ShowError(ResourceConstant.String.error_text);
+        ShowError(ResourceConstant.String.error_title, ResourceConstant.String.error_text, true);
     }
 
     private void OnLoadFinished()
@@ -354,12 +360,17 @@ public sealed class MainActivity : Activity
         }
     }
 
-    private void ShowError(int text)
+    private void ShowError(int title, int text, bool canRetry)
     {
         // Set here, so they follow the app's language even after it changed
-        FindViewById<TextView>(ResourceConstant.Id.error_title)!.SetText(ResourceConstant.String.error_title);
+        var retry = FindViewById<Button>(ResourceConstant.Id.error_retry)!;
+        FindViewById<TextView>(ResourceConstant.Id.error_title)!.SetText(title);
         FindViewById<TextView>(ResourceConstant.Id.error_text)!.SetText(text);
-        FindViewById<Button>(ResourceConstant.Id.error_retry)!.SetText(ResourceConstant.String.retry);
+        retry.SetText(ResourceConstant.String.retry);
+        retry.Visibility = canRetry
+                               ? ViewStates.Visible
+                               : ViewStates.Gone;
+
         FindViewById<Button>(ResourceConstant.Id.error_settings)!.SetText(ResourceConstant.String.settings);
         errorView.Visibility = ViewStates.Visible;
     }

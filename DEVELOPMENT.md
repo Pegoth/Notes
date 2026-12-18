@@ -185,7 +185,7 @@ Install it with the Visual Studio Installer (Visual Studio 2026 → Modify → "
 - Widgets: `adb shell dumpsys appwidget` lists the placed ones, and `adb shell dumpsys jobscheduler link.pegoth.notes` shows job 1 (the periodic refresh) and job 2 (the refresh button). `adb shell cmd jobscheduler run -f link.pegoth.notes 1` runs the refresh now.
 - `-t:Install` and `-t:Run` force-stop the app after installing, which cancels its jobs until a widget updates. To test what an update does, install a Release APK with `adb install -r` instead (a Debug APK keeps its assemblies outside the APK and crashes when installed that way).
 - An APK signed with another key can't update the installed one: Android uninstalls first, which removes the login and the placed widgets. Debug builds are signed with the machine's debug keystore, CI builds with the release keystore.
-- Release builds (`dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android`, with the signing properties of `android.yml` for a signed APK) are trimmed and not debuggable: use logcat and screenshots.
+- Release builds (`dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android`, with the signing properties of `android.yml` for a signed APK) are trimmed and not debuggable: use logcat and screenshots. They have no server unless built with `-p:NotesServerUrl=...`, so a fresh install asks for one.
 - Airplane mode doesn't cut an emulator off from the PC, because `adb reverse` runs over adb. To make the server unreachable, remove the reverse (`adb reverse --remove tcp:9851`).
 
 ### Testing the self-update locally
@@ -237,7 +237,7 @@ docker build --build-arg NUGET_USER=<github user> --build-arg NUGET_PASS=<token>
 | `ANDROID_KEYSTORE_BASE64` | The release keystore, base64-encoded. Without it the run fails. |
 | `ANDROID_STORE_PASS`, `ANDROID_KEY_PASS` | The keystore's password (a PKCS12 store has one, so both are the same). |
 | `UPDATER_TOKEN` | The GitHub token the app reads its releases with. Without it the run warns, and the APK has no updater. |
-| `NOTES_SERVER_URL` (a variable, optional) | The server the app opens by default, instead of `https://notes.pegoth.link`. |
+| `NOTES_SERVER_URL` (a variable, optional) | The server the app opens by default. Without it the app asks for a server on its first start. The address ends up in the APK, which anyone who can download the release can read. |
 
 **The release keystore** is created once, outside the repo (`*.keystore` and `*.jks` are git-ignored):
 1. ```powershell
