@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.7.1: server and web app (2026-12-18)
+
 - **History** (web app): a deleted note's card is tinted red and its title struck through, like its text.
 
 ## 1.7.0: server and web app (2026-12-18)
