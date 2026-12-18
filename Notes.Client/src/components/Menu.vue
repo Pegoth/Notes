@@ -60,6 +60,7 @@
 
       <v-spacer />
       <v-divider />
+      <v-list-item link prepend-icon="mdi-history" :title="t('pages./history')" to="/history" />
       <v-list-item link prepend-icon="mdi-cog-outline" :title="t('pages./settings')" to="/settings" />
     </v-list>
   </v-navigation-drawer>

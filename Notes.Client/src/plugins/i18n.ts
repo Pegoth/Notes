@@ -66,6 +66,7 @@ const i18n = createI18n({
         "/": "Notes",
         "/admin": "Admin",
         "/groups": "Groups",
+        "/history": "History",
         "/login": "Log in",
         "/settings": "Settings"
       }
@@ -108,6 +109,7 @@ const i18n = createI18n({
         "/": "Jegyzetek",
         "/admin": "Adminisztráció",
         "/groups": "Csoportok",
+        "/history": "Előzmények",
         "/login": "Bejelentkezés",
         "/settings": "Beállítások"
       }
