@@ -105,7 +105,8 @@ describe("diffNote", () => {
   })
 
   it("shows a deleted checklist as all removed", () => {
-    const diff = diffNote({ type: "Checklist", title: "", items: [item("a", "A")] }, null)
+    const diff = diffNote({ type: "Checklist", title: "Shopping list", items: [item("a", "A")] }, null)
+    expect(diff.title).toEqual([{ kind: "removed", text: "Shopping list" }])
     expect(diff.parts).toEqual([{ type: "Checklist", rows: [{ kind: "removed", id: "a", depth: 0, checked: false, text: "A" }] }])
   })
 
