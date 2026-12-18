@@ -150,6 +150,15 @@ Run the formatting pass after a change, then build, type-check and test again:
 - Controllers return `Task<IActionResult>`, declare every response with `[ProducesResponseType<T>]`, take `[FromQuery]`/`[FromBody]` explicitly, and end with `CancellationToken cancellationToken = default`. Errors are `ErrorResponse { code, message? }`, with the codes in `Utils/ErrorCodes.cs`.
 - A required property in the sync change DTOs is a protocol change: raise `ClientProtocol` on the server and `PROTOCOL_VERSION` in `services/api.ts` together (see [ARCHITECTURE.md](ARCHITECTURE.md#client-version-and-protocol)).
 
+### Documentation images
+
+The screenshots in `images/` show the features in [README.md](README.md), each under the feature it shows. A new feature gets an image, and a change to a feature's look replaces the images that show it.
+- **Names:** `<feature>[-<detail>][-phone].png`, such as `history.png`, `history-undo.png`, `checklist-editor-phone.png`. Settings cards are `settings-<card>.png`. Keep a name when its image is replaced, so the README needs no change.
+- **Data:** a database of its own, so `dev.db` keeps the test data: start the API with the `Database` setting pointing elsewhere (`$env:Database = "C:/temp/demo.db"`) and `bun dev`, log in as `admin`, and paste `images/demo-data.js` into the page's console. Its comments list the edits the History and Admin images need. Use that data (and add to it) rather than test notes, so the images look alike.
+- **Shots:** the web app at 1280×860 (Playwright MCP or the built-in browser), English and the light theme unless the image is about the theme or the language, no mouse hover or tooltip, and the sync status green. Phone shots are 375×812 at a device scale factor of 2, in a mobile context. A single card is an element screenshot of it.
+- **Android shots** (`android-*.png`): the emulator (see [Android](#android)) running a Debug build against the same stack, logged in as `admin`, with the three widgets placed (Group: Work, Note: Pancakes). Take them with `adb exec-out screencap -p` (1440×3120), then scale whole screens to 750 px wide, and crop widgets out of the home screen at 0.6 (the wallpaper makes full home screens large), with `System.Drawing` in PowerShell.
+- The README shows thumbnails that link to the full image: `<a href="images/x.png"><img src="images/x.png" alt="…" height="160"></a>`, all of a feature's images in one `<p>` under its bullet. They are sized by height, so a row lines up: 160 px for screenshots (three fit in a row), 90–100 px for the wide Settings cards, 260 px for the overview at the top.
+
 ## Android
 
 ### Toolchain

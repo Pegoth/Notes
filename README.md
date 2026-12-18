@@ -2,22 +2,55 @@
 
 A self-hosted, multi-user notes service: plain-text and nested-checklist notes that work offline in the browser and on Android, with home-screen widgets.
 
+> The code was written by Claude, an AI model, under the owner's direction (see [AI notice](#ai-notice)). Back up the database often (see [Updating and backing up](#updating-and-backing-up)).
+
 - **Server:** an ASP.NET Core API (.NET 11) with a SQLite database, shipped as one Docker image that also serves the web app.
 - **Web app:** a Vue 3 + Vuetify progressive web app. It keeps a local copy of your notes, works offline and syncs when it can.
 - **Android app:** a thin WebView shell around the web app, with three native home-screen widgets and its own update check.
 
+<p><a href="images/notes-cards.png"><img src="images/notes-cards.png" alt="The notes in the card view" height="260"></a> <a href="images/notes-phone.png"><img src="images/notes-phone.png" alt="The notes on a phone" height="260"></a> <a href="images/menu-phone.png"><img src="images/menu-phone.png" alt="The menu on a phone" height="260"></a> <a href="images/login-phone.png"><img src="images/login-phone.png" alt="The login page on a phone" height="260"></a></p>
+
 ## Features
 
 - **Two kinds of notes:** plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. A note can be turned into the other kind and back without losing its entries.
+
+  <p><a href="images/checklist-editor.png"><img src="images/checklist-editor.png" alt="Editing a nested checklist" height="160"></a> <a href="images/checklist-editor-phone.png"><img src="images/checklist-editor-phone.png" alt="Editing a checklist on a phone" height="160"></a></p>
+
 - **Organising:** optional groups, which can be reordered and hidden from the home page; pinned notes, which come first; a manual order for everything, set by dragging; and a filter that finds notes by every word you type, ignores accents and forgives small typing errors, and marks what it found.
+
+  <p><a href="images/groups-page.png"><img src="images/groups-page.png" alt="A group's page" height="160"></a> <a href="images/filter.png"><img src="images/filter.png" alt="The filter marking its matches" height="160"></a> <a href="images/settings-groups.png"><img src="images/settings-groups.png" alt="Reordering and hiding groups in Settings" height="100"></a></p>
+
 - **Text formatting:** bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](#text-formatting)). A format bar inserts them, and a preview shows the result.
+
+  <p><a href="images/text-formatting-editor.png"><img src="images/text-formatting-editor.png" alt="The editor with the format bar and the tags" height="160"></a> <a href="images/text-formatting-preview.png"><img src="images/text-formatting-preview.png" alt="The editor's preview of the same note" height="160"></a> <a href="images/text-formatting-help.png"><img src="images/text-formatting-help.png" alt="The formatting help" height="160"></a></p>
+
 - **Sliders and calculations:** a slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](#sliders-and-calculations)). Each device keeps its own slider values.
+
+  <p><a href="images/sliders-calculations.png"><img src="images/sliders-calculations.png" alt="A recipe scaled by a slider" height="160"></a> <a href="images/sliders-dialog.png"><img src="images/sliders-dialog.png" alt="The slider creator" height="160"></a></p>
+
 - **Local first:** every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
+
+  <p><a href="images/settings-sync.png"><img src="images/settings-sync.png" alt="The sync status in Settings" height="100"></a></p>
+
 - **History:** every change to a note is kept, with the device that made it. The History page shows the changes on a timeline, marks added and removed text, undoes a single change while keeping later edits, restores a note as it was, and brings deleted notes back. It works offline too.
+
+  <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a></p>
+
 - **Card or continuous view**, light and dark themes, English and Hungarian.
+
+  <p><a href="images/notes-continuous.png"><img src="images/notes-continuous.png" alt="The continuous view" height="160"></a> <a href="images/notes-dark.png"><img src="images/notes-dark.png" alt="The dark theme" height="160"></a> <a href="images/settings-hungarian.png"><img src="images/settings-hungarian.png" alt="Settings in Hungarian" height="160"></a></p>
+
 - **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, and see and end their sessions on other devices.
-- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format).
+
+  <p><a href="images/admin-users.png"><img src="images/admin-users.png" alt="The Admin page" height="160"></a> <a href="images/settings-sessions.png"><img src="images/settings-sessions.png" alt="The sessions in Settings" height="90"></a> <a href="images/settings-account.png"><img src="images/settings-account.png" alt="Changing the user name and password" height="100"></a></p>
+
+- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password again after 10 minutes.
+
+  <p><a href="images/admin-reauthentication.png"><img src="images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="160"></a></p>
+
 - **Android widgets:** all notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app.
+
+  <p><a href="images/android-widget-all-notes.png"><img src="images/android-widget-all-notes.png" alt="The All notes widget" height="160"></a> <a href="images/android-widgets.png"><img src="images/android-widgets.png" alt="A Group widget and a Note widget" height="160"></a> <a href="images/android-widget-configure.png"><img src="images/android-widget-configure.png" alt="Choosing the note of a Note widget" height="160"></a></p>
 
 ## Running the server
 
@@ -94,6 +127,8 @@ History shows what changed: a timeline of dots at the top, one for each burst of
 
 Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the sync status and the app's version. Admins also get the Admin page for users.
 
+<p><a href="images/settings.png"><img src="images/settings.png" alt="The Settings page" height="160"></a></p>
+
 ### Text formatting
 
 Formats are tags in a note's text or in a checklist entry: `${name}` opens one and `${/name}` closes it. The tags are ordinary text, so every device and the server keep them as typed.
@@ -142,6 +177,8 @@ The editor's Help button shows all of this with examples.
 
 The app needs Android 15 or later. Each `android-v*` release tag builds a signed APK, `notes-<version>.apk`, attached to the GitHub Release; install it from there (Android asks once to allow installing apps from the browser or file manager you use).
 
+<p><a href="images/android-app.png"><img src="images/android-app.png" alt="The Android app" height="160"></a></p>
+
 - **Server:** the app opens the server it was built for (`NotesServerUrl`, `https://notes.pegoth.link` unless the build sets another). To use another one, open the app's Settings (Settings → Android app → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`.
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
 - **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → Android app changes it or turns it off). The refresh button on a widget refreshes it now.
@@ -155,6 +192,10 @@ The server and web app share one version (`v1.5.0` tags); the Android app has it
 
 - [DEVELOPMENT.md](DEVELOPMENT.md): setting up, running, testing and releasing.
 - [ARCHITECTURE.md](ARCHITECTURE.md): how the pieces work, including the sync protocol and the Android app.
+
+## AI notice
+
+This software was written by [Claude](https://www.anthropic.com/claude), Anthropic's AI model, using [Claude Code](https://www.anthropic.com/claude-code). That covers the code, the tests and the documentation, including the screenshots. The project's owner set the requirements, made the design decisions, and tested and released it.
 
 ## License
 

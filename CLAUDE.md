@@ -10,8 +10,11 @@ Notes is a self-hosted, multi-user notes service: plain-text and nested-checklis
 - `DEVELOPMENT.md`: setup, commands, tests, conventions, the Android toolchain, releases. Imported below.
 - `ARCHITECTURE.md`: how it works: auth, data model, sync protocol and merge rules, the client, text formatting, the Android app. Imported below. It replaced `docs/plan.md` (the original spec, deleted on 2026-12-15) as the reference for decisions.
 - `CHANGELOG.md`: one entry per release, by version stream.
+- `images/`: screenshots of the features, shown in `README.md`'s feature list (`DEVELOPMENT.md`, "Documentation images").
 
 Keep them current: a change to behaviour, configuration, commands or design updates the doc that describes it in the same commit, and a change users would notice adds its line under `## Unreleased` in `CHANGELOG.md` (`DEVELOPMENT.md`, "Versions").
+- **New features are documented:** a new feature adds its bullet to `README.md`'s feature list (and its section, if it needs one), with a new image in `images/` under the bullet.
+- **Images stay current:** a change to how a feature looks retakes the images that show it, under the same names. Check `README.md` for every image of that feature.
 
 @DEVELOPMENT.md
 @ARCHITECTURE.md

@@ -1,0 +1,138 @@
+// The demo data of the documentation images (DEVELOPMENT.md, "Documentation images").
+// Paste it into the browser console of the `bun dev` page (http://localhost:9853), logged in to an empty database.
+// It uses the app's own store, so it works only in `bun dev`.
+await (async () => {
+  const { useNotesStore } = await import("/src/stores/notes.ts");
+  const s = useNotesStore();
+  const it = (text, checked = false, children = [], collapsed = false) => ({
+    id: crypto.randomUUID(),
+    text,
+    checked,
+    collapsed,
+    children,
+  });
+
+  const home = await s.addGroup("Home");
+  const work = await s.addGroup("Work");
+  const travel = await s.addGroup("Travel");
+  const archive = await s.addGroup("Archive");
+  await s.updateGroup(archive, { hiddenFromHome: true });
+
+  // Added in reverse display order: each new note goes to the top of its section
+  await s.addNote({
+    type: "Text",
+    groupId: archive,
+    title: "Old flat handover",
+    text: "Meter readings sent, keys returned on 3 March.",
+  });
+  await s.addNote({
+    type: "Checklist",
+    title: "Books to read",
+    items: [
+      it("The Left Hand of Darkness", true),
+      it("Piranesi"),
+      it("A Psalm for the Wild-Built"),
+      it("Project Hail Mary", true),
+      it("The Overstory"),
+    ],
+  });
+  await s.addNote({
+    type: "Text",
+    title: "Guest Wi-Fi",
+    text: "Network: ${code}Notes-Guest${/code}\nPassword: ${code}correct-horse-battery${/code}",
+  });
+  await s.addNote({
+    type: "Text",
+    groupId: travel,
+    title: "Trip budget",
+    text: "${slider:n/1/4/14}${calc:n} nights${/slider}\n${slider:p/1/2/6}${calc:p} people${/slider}\nHotel: ${calc:95*n} €\nFood: ${calc:35*n*p} €\n---\n${b}Total: ${calc:95*n+35*n*p} €${/b}",
+  });
+  await s.addNote({
+    type: "Checklist",
+    groupId: travel,
+    title: "Packing for Lisbon",
+    items: [
+      it("Documents", false, [
+        it("Passport", true),
+        it("Boarding pass"),
+        it("Travel insurance", true),
+      ]),
+      it(
+        "Clothes",
+        false,
+        [it("T-shirts"), it("Light jacket"), it("Swimsuit")],
+        true,
+      ),
+      it("Phone charger"),
+      it("Sunscreen"),
+      it("Camera", false, [it("Spare battery"), it("SD card", true)]),
+    ],
+  });
+  await s.addNote({
+    type: "Text",
+    title: "Ideas",
+    text: "Learn to bake sourdough\nRepaint the balcony railing\nTry the ramen place on 5th street\nPlant herbs on the window sill",
+  });
+  await s.addNote({
+    type: "Text",
+    groupId: work,
+    title: "Weekly sync",
+    text: "${s:2}Thursday${/s}\n${b}Decisions${/b}\n- Ship ${u}version 1.8${/u} next week\n- ${c:green}Approved${/c}: the new onboarding flow\n- ${c:red}Blocked${/c}: payment provider review\n- ${c:orange}Moved${/c}: the design review to Monday\n---\n${b}Follow-ups${/b}\nRotate the ${code}API_KEY${/code} before ${i}Friday${/i}.\n${code}\ngit tag v1.8.0\ngit push origin v1.8.0\n${/code}",
+  });
+  await s.addNote({
+    type: "Checklist",
+    groupId: work,
+    title: "Sprint tasks",
+    items: [
+      it("Backend", false, [
+        it("Paginate the history API", true),
+        it("Rate limit the login", true),
+        it("Nightly backups"),
+      ]),
+      it("Frontend", false, [
+        it("History page", false, [
+          it("Timeline", true),
+          it("Diffs", true),
+          it("Restore dialog"),
+        ]),
+        it("Dark theme polish"),
+      ]),
+      it("Update the docs"),
+    ],
+  });
+  await s.addNote({
+    type: "Text",
+    groupId: home,
+    pinned: true,
+    title: "Pancakes",
+    text: "${slider:x/1/4/12}${calc:x} servings${/slider}\n${b}Ingredients${/b}\n${calc:250/4*x} g flour\n${calc:round(x/2)} eggs\n${calc:500/4*x} ml milk\n${calc:30/4*x} g butter\n---\n${b}Method${/b}\nWhisk everything into a smooth batter and let it rest for ${b}30 minutes${/b}.\nFry thin pancakes in a hot pan, ${i}about a minute a side${/i}.",
+  });
+  await s.addNote({
+    type: "Checklist",
+    groupId: home,
+    pinned: true,
+    title: "Shopping list",
+    items: [
+      it("Fruit and vegetables", false, [
+        it("Apples"),
+        it("Bananas", true),
+        it("Spinach"),
+      ]),
+      it("Dairy", false, [it("Milk", true), it("Greek yogurt")]),
+      it("Bread"),
+      it("Coffee beans"),
+      it("Dish soap", true),
+    ],
+  });
+  await s.addNote({
+    type: "Text",
+    title: "Parking",
+    text: "Level -2, spot B14",
+  });
+})();
+
+// Then, for the History page, from a second session with a phone user agent (a Playwright context with isMobile):
+//   Shopping list: tick "Apples" and "Greek yogurt", add "Eggs" after "Bread";
+//   Ideas: "…balcony railing in dark green", "Plant basil and mint on the window sill", add "Book a weekend in the mountains".
+// And back in the first session: delete "Parking".
+// For the Admin page: the users anna, ben and chris (an admin).
