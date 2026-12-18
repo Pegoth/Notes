@@ -12,12 +12,14 @@ public class MaintenanceService
 (
     ILogger<MaintenanceService>        logger,
     IOptionsMonitor<MaintenanceConfig> config,
+    IOptionsMonitor<HistoryConfig>     historyConfig,
     IDbContextFactory<NotesDbContext>  dbFactory,
     TimeProvider                       time
 ) : BackgroundService, IMaintenanceService
 {
     public const int DefaultIntervalInMinutes  = 60;
     public const int DefaultKeepDeletedForDays = 90;
+    public const int DefaultKeepVersions       = 1000;
 
     private static readonly TimeSpan ErrorDelay = TimeSpan.FromMinutes(1);
 
@@ -65,6 +67,7 @@ public class MaintenanceService
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
         await PurgeTombstones(db, cancellationToken);
+        await TrimHistory(db, cancellationToken);
 
         await db.SetStateValue(StateKeys.LastMaintenance, time.GetUtcNow().UtcDateTime, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -147,6 +150,49 @@ public class MaintenanceService
 
         activity?.SetTag("purged", purged);
         logger.LogInformation("Purged {Count} tombstones older than {Cutoff}.", purged, cutoff);
+    }
+
+    /// <summary>
+    ///     Keeps each user's newest <c>History:KeepVersions</c> note versions and every note's latest one, and deletes the rest. Raises the user's
+    ///     <c>HistoryFloor</c> to the oldest version kept by the count, so clients drop the same versions from their copy.
+    /// </summary>
+    private async Task TrimHistory(NotesDbContext db, CancellationToken cancellationToken)
+    {
+        using var activity = Telemetry.StartActivity("maintenance.trim_history");
+
+        var keep = historyConfig.CurrentValue.KeepVersions ?? DefaultKeepVersions;
+        var userIds = await db.NoteVersions
+                              .GroupBy(v => v.UserId)
+                              .Where(g => g.Count() > keep)
+                              .Select(g => g.Key)
+                              .ToListAsync(cancellationToken);
+
+        var trimmed = 0;
+        foreach (var userId in userIds)
+        {
+            // Immediate transaction, so a pull sees the versions and the floor change together
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+            var floor = await db.NoteVersions
+                                .Where(v => v.UserId == userId)
+                                .OrderByDescending(v => v.Id)
+                                .Skip(keep - 1)
+                                .Select(v => v.Id)
+                                .FirstAsync(cancellationToken);
+
+            trimmed += await db.NoteVersions
+                               .Where(v => v.UserId == userId && v.Id < floor && db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id))
+                               .ExecuteDeleteAsync(cancellationToken);
+
+            await db.Users
+                    .Where(u => u.Id == userId && u.HistoryFloor < floor)
+                    .ExecuteUpdateAsync(s => s.SetProperty(u => u.HistoryFloor, floor), cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        activity?.SetTag("trimmed", trimmed);
+        logger.LogInformation("Trimmed {Count} note versions, keeping {Keep} per user.", trimmed, keep);
     }
     #endregion
 }

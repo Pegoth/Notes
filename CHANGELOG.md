@@ -6,6 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.7.0: server and web app (2026-12-18)
+
+- **History** (server and web app): the server keeps the versions of every note, with the device that made them, and each device keeps a copy for offline use. The new History page shows the changes on a timeline, one dot per burst of edits, coloured by device; a dot shows the notes it changed with added text in green and removed text in red. A change can be undone on its own (later edits stay), a note can be restored as it was after a change, and deleted notes can be brought back. Each of these shows the result first. New settings: `History:KeepVersions` (1000) and `History:MergeWithinMinutes` (10).
+
 ## 1.6.0: server and web app (2026-12-16)
 
 - **Sliders and calculations** in notes: `${slider:x/1/5/10}` draws a slider with −, + and reset buttons and a field for the value, and `${calc:200/5*x}` shows a result that follows it, for example to scale a recipe. Slider values are kept on each device. A slider's label can hold formats and calculations, such as its own value. The editor's Slider button creates one, and the Help dialog explains both.

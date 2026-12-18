@@ -94,6 +94,16 @@ export interface GroupSyncResultData {
     message?: string | null;
 }
 
+export interface HistoryPullResponse {
+    cursor: number;
+    full: boolean;
+    more: boolean;
+    floor: number;
+    purgedRevision: number;
+    mergeWithinMinutes: number;
+    versions: NoteVersionData[];
+}
+
 export interface InfoResponse {
     version: string;
     protocolVersion: number;
@@ -153,6 +163,28 @@ export interface NoteSyncResultData {
 }
 
 export type NoteType = "Text" | "Checklist";
+
+export interface NoteVersionData {
+    id: number;
+    noteId: string;
+    revision: number;
+    kind: NoteVersionKind;
+    sessionId?: number | null;
+    sessionKind?: SessionKind | null;
+    deviceName?: string | null;
+    userAgent?: string | null;
+    createdAt: string;
+    updatedAt: string;
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: ChecklistItemData[] | null;
+    groupId?: string | null;
+    sortKey: string;
+    pinned: boolean;
+}
+
+export type NoteVersionKind = "Created" | "Edited" | "Deleted" | "Restored" | "Imported";
 
 export interface ReauthenticateRequest {
     password: string;

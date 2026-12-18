@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
+using Notes.API.Models.Configs;
 using Notes.API.Models.Requests.Sync;
 using Notes.API.Models.Requests.Sync.Sub;
 using Notes.API.Models.Responses.Sync;
@@ -15,11 +17,14 @@ namespace Notes.API.Services;
 
 public class SyncService
 (
-    NotesDbContext       db,
-    TimeProvider         time,
-    ILogger<SyncService> logger
+    NotesDbContext                 db,
+    TimeProvider                   time,
+    IOptionsMonitor<HistoryConfig> historyConfig,
+    ILogger<SyncService>           logger
 ) : ISyncService
 {
+    public const int DefaultMergeWithinMinutes = 10;
+
     public async Task<SyncPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("sync.pull");
@@ -81,7 +86,7 @@ public class SyncService
         return response;
     }
 
-    public async Task<SyncPushResponse?> Push(uint userId, SyncPushRequest request, CancellationToken cancellationToken)
+    public async Task<SyncPushResponse?> Push(uint userId, uint sessionId, SyncPushRequest request, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("sync.push");
 
@@ -92,7 +97,14 @@ public class SyncService
         if (user is null)
             return null;
 
-        var push = new PushState(user, time.GetUtcNow().UtcDateTime);
+        // Read inside the transaction, so a session revoked meanwhile isn't referenced by a new version
+        var session = await db.Sessions
+                              .Where(s => s.Id == sessionId && s.UserId == userId)
+                              .Select(s => new PushSession(s.Id, s.Kind, s.DeviceName, s.UserAgent))
+                              .FirstOrDefaultAsync(cancellationToken);
+
+        var mergeWindow = TimeSpan.FromMinutes(historyConfig.CurrentValue.MergeWithinMinutes ?? DefaultMergeWithinMinutes);
+        var push        = new PushState(user, time.GetUtcNow().UtcDateTime, session, mergeWindow);
 
         // Saved in between, so the notes see the groups of this push
         var groups = await PushGroups(push, request.Groups, cancellationToken);
@@ -130,11 +142,26 @@ public class SyncService
     /// <summary>
     ///     What one push shares between its changes.
     /// </summary>
-    private sealed class PushState(UserDbo user, DateTime now)
+    private sealed class PushState(UserDbo user, DateTime now, PushSession? session, TimeSpan mergeWindow)
     {
         public uint UserId => user.Id;
 
         public DateTime Now => now;
+
+        /// <summary>
+        ///     The pushing session, or null when it was revoked meanwhile.
+        /// </summary>
+        public PushSession? Session => session;
+
+        /// <summary>
+        ///     <c>History:MergeWithinMinutes</c>.
+        /// </summary>
+        public TimeSpan MergeWindow => mergeWindow;
+
+        /// <summary>
+        ///     The latest version of each note of the push, tracked.
+        /// </summary>
+        public Dictionary<Guid, NoteVersionDbo> LatestVersions { get; } = [];
 
         /// <summary>
         ///     The revision of this push, or null while nothing was applied.
@@ -152,6 +179,11 @@ public class SyncService
         public long GetRevision()
             => NewRevision ??= ++user.SyncRevision;
     }
+
+    /// <summary>
+    ///     What a note version copies from the pushing session.
+    /// </summary>
+    private sealed record PushSession(uint Id, SessionKind Kind, string? DeviceName, string? UserAgent);
 
     #region Limits
     public const int MaxChangesPerPush  = 200;
@@ -332,6 +364,15 @@ public class SyncService
                                     .Select(g => g.Id)
                                     .ToListAsync(cancellationToken)).ToHashSet();
 
+        // Each note's latest version, which an edit of the same session may update
+        var latest = await db.NoteVersions
+                             .AsTracking()
+                             .Where(v => v.UserId == push.UserId && ids.Contains(v.NoteId) && !db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id))
+                             .ToListAsync(cancellationToken);
+
+        foreach (var version in latest)
+            push.LatestVersions[version.NoteId] = version;
+
         var results = new NoteSyncResultData[changes.Length];
         for (var i = 0; i < changes.Length; i++)
             results[i] = PushNote(push, changes[i], existing, liveGroupIds);
@@ -368,6 +409,7 @@ public class SyncService
             SetContent(push, note, change, liveGroupIds);
             db.Notes.Add(note);
             existing[note.Id] = note;
+            Record(push, note, NoteVersionKind.Created);
             return NoteResult(change.Id, SyncResultStatus.Applied, note);
         }
 
@@ -380,6 +422,9 @@ public class SyncService
         {
             if (note.DeletedAt is null)
             {
+                // The version keeps the content the tombstone loses
+                Record(push, note, NoteVersionKind.Deleted);
+
                 note.GroupId   = null;
                 note.Title     = "";
                 note.Text      = null;
@@ -389,8 +434,19 @@ public class SyncService
                 note.Revision  = push.GetRevision();
             }
         }
-        else if (note.DeletedAt is not null || HasChanged(note, change, liveGroupIds))
+        else if (note.DeletedAt is not null)
+        {
             SetContent(push, note, change, liveGroupIds);
+            Record(push, note, NoteVersionKind.Restored);
+        }
+        else if (HasChanged(note, change, liveGroupIds))
+        {
+            // Placement alone (group, order, pin, collapsing) makes no version
+            var contentChanged = HasContentChanged(note, change);
+            SetContent(push, note, change, liveGroupIds);
+            if (contentChanged)
+                Record(push, note, NoteVersionKind.Edited);
+        }
 
         return NoteResult(change.Id, SyncResultStatus.Applied, note);
     }
@@ -445,12 +501,21 @@ public class SyncService
         || note.Text != change.Text
         || note.SortKey != change.SortKey
         || note.Pinned != change.Pinned
-        || HaveEntriesChanged(note, change);
+        || HaveEntriesChanged(note, change, true);
+
+    /// <summary>
+    ///     A change of what a note version holds: the title, the type and the content, except whether entries are collapsed.
+    /// </summary>
+    private static bool HasContentChanged(NoteDbo note, NoteChangeData change)
+        => note.Type != change.Type
+        || note.Title != change.Title
+        || note.Text != change.Text
+        || HaveEntriesChanged(note, change, false);
 
     /// <summary>
     ///     Compares every field of the rows, so the parent and position also cover the order and the nesting.
     /// </summary>
-    private static bool HaveEntriesChanged(NoteDbo note, NoteChangeData change)
+    private static bool HaveEntriesChanged(NoteDbo note, NoteChangeData change, bool withCollapsed)
     {
         var rows = GetEntries(note.Id, change);
         if (rows.Count != note.Entries.Count)
@@ -462,7 +527,7 @@ public class SyncService
                           || e.Position != r.Position
                           || e.Text != r.Text
                           || e.Checked != r.Checked
-                          || e.Collapsed != r.Collapsed);
+                          || withCollapsed && e.Collapsed != r.Collapsed);
     }
 
     /// <summary>
@@ -567,6 +632,45 @@ public class SyncService
             Error   = error,
             Message = message
         };
+
+    /// <summary>
+    ///     Writes the note's current content into a version: the latest one when this is the same session's edit within the merge window, otherwise a new one.
+    /// </summary>
+    private void Record(PushState push, NoteDbo note, NoteVersionKind kind)
+    {
+        push.LatestVersions.TryGetValue(note.Id, out var latest);
+
+        var merge = kind is NoteVersionKind.Edited
+                 && latest is { SessionId: not null, Kind: NoteVersionKind.Created or NoteVersionKind.Edited or NoteVersionKind.Restored }
+                 && latest.SessionId == push.Session?.Id
+                 && push.MergeWindow > TimeSpan.Zero
+                 && push.Now - latest.UpdatedAt <= push.MergeWindow;
+
+        var version = merge
+                          ? latest!
+                          : new()
+                          {
+                              UserId      = push.UserId,
+                              NoteId      = note.Id,
+                              Kind        = kind,
+                              SessionId   = push.Session?.Id,
+                              SessionKind = push.Session?.Kind,
+                              DeviceName  = push.Session?.DeviceName,
+                              UserAgent   = push.Session?.UserAgent,
+                              CreatedAt   = push.Now,
+                              SortKey     = note.SortKey
+                          };
+
+        if (!merge)
+        {
+            db.NoteVersions.Add(version);
+            push.LatestVersions[note.Id] = version;
+        }
+
+        HistoryMaps.CopyContent(note, version);
+        version.UpdatedAt = push.Now;
+        version.Revision  = push.GetRevision();
+    }
 
     private NoteSyncResultData LogRejected(NoteSyncResultData result, uint userId, string kind)
     {

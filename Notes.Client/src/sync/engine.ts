@@ -1,6 +1,7 @@
 import type {
   GroupChangeData,
   GroupData,
+  HistoryPullResponse,
   NoteChangeData,
   NoteData,
   SyncPullResponse,
@@ -12,12 +13,15 @@ import type { Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { MetaKeys, type NoteRecord, type NotesDatabase, type SentChange, type SyncState } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
+import { applyHistoryPage } from "@/sync/history.ts"
 import { compareByKey, keyBetween, repairTies } from "@/sync/keys.ts"
 import { conflictCopy, type GroupFields, groupsEqual, mergeGroup, mergeNote, type NoteFields, notesEqual } from "@/sync/merge.ts"
 
 export interface SyncApi {
   pull: (since: number) => Promise<SyncPullResponse>
   push: (request: SyncPushRequest) => Promise<SyncPushResponse>
+  // The note history; without it the engine keeps no copy
+  history?: (since: number) => Promise<HistoryPullResponse>
 }
 
 export type SyncStatus = "idle" | "syncing" | "offline" | "error"
@@ -54,6 +58,8 @@ const EDIT_DELAY = 1500
 const POLL_INTERVAL = 60_000
 const MIN_BACKOFF = 2000
 const MAX_BACKOFF = 300_000
+// History pages per run (200 versions each); the rest come with the next run
+const MAX_HISTORY_PAGES = 25
 // #endregion
 
 interface EntityData {
@@ -293,7 +299,12 @@ export class SyncEngine {
     this.setState({ status: "syncing" })
     try {
       const { locks, lockName } = this.options
-      await (locks ? locks.request(lockName, () => this.passes()) : this.passes())
+      const work = async() => {
+        await this.passes()
+        await this.pullHistory()
+      }
+
+      await (locks ? locks.request(lockName, work) : work())
       this.failures = 0
       this.setState({ status: "idle" })
       return true
@@ -613,6 +624,36 @@ export class SyncEngine {
     }
 
     return changes.size > 0
+  }
+  // #endregion
+
+  // #region History
+  /**
+   * Brings the local copy of the history up to date. It never fails the run: the notes are synced already, and the next run continues from the
+   * saved cursor. Only a lost session (401) fails it, like any other request.
+   */
+  private async pullHistory() {
+    const { db, api } = this.options
+    if (!api.history) {
+      return
+    }
+
+    try {
+      for (let page = 0; page < MAX_HISTORY_PAGES; page++) {
+        const since = Number((await db.meta.get(MetaKeys.historyCursor))?.value ?? 0)
+        const response = await api.history(since)
+        await applyHistoryPage(db, response)
+        if (!response.more) {
+          return
+        }
+      }
+    } catch(error) {
+      if (error instanceof ApiError && error.status === 401) {
+        throw error
+      }
+
+      console.warn("History sync failed.", error)
+    }
   }
   // #endregion
 

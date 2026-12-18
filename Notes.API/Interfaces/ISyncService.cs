@@ -15,8 +15,9 @@ public interface ISyncService
     Task<SyncPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Applies the changes in one transaction, groups first, and returns one result per change.
+    ///     Applies the changes in one transaction, groups first, and returns one result per change. Applied note changes are recorded in the history,
+    ///     with the device of <paramref name="sessionId" />.
     /// </summary>
     /// <returns>Null when the user no longer exists.</returns>
-    Task<SyncPushResponse?> Push(uint userId, SyncPushRequest request, CancellationToken cancellationToken);
+    Task<SyncPushResponse?> Push(uint userId, uint sessionId, SyncPushRequest request, CancellationToken cancellationToken);
 }

@@ -15,7 +15,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211213328_GroupOrderAndPins";
+    public override string LastMigrationId => "20261218153712_NoteHistory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,85 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("NoteEntries");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.NoteVersionDbo", b =>
+            {
+                b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DeviceName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("GroupId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Items")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Pinned")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("Revision")
+                    .HasColumnType("INTEGER");
+
+                b.Property<uint?>("SessionId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int?>("SessionKind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SortKey")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Text")
+                    .HasMaxLength(100000)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT")
+                    .HasDefaultValue("");
+
+                b.Property<int>("Type")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SessionId");
+
+                b.HasIndex("NoteId", "Id");
+
+                b.HasIndex("UserId", "Revision");
+
+                b.ToTable("NoteVersions");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
             {
                 b.Property<uint>("Id")
@@ -238,6 +317,9 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long>("HistoryFloor")
+                    .HasColumnType("INTEGER");
+
                 b.Property<bool>("IsAdmin")
                     .HasColumnType("INTEGER");
 
@@ -319,6 +401,32 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.ClientNoAction);
 
                 b.Navigation("Note");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.NoteVersionDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.NoteDbo", "Note")
+                    .WithMany()
+                    .HasForeignKey("NoteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Notes.Persistence.Models.SessionDbo", "Session")
+                    .WithMany()
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Note");
+
+                b.Navigation("Session");
+
+                b.Navigation("User");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>

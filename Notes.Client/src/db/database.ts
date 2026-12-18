@@ -1,4 +1,4 @@
-import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType } from "@/models/api.ts"
+import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, NoteVersionData } from "@/models/api.ts"
 import type { GroupFields, NoteFields } from "@/sync/merge.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
@@ -51,7 +51,11 @@ export const MetaKeys = {
   // The sync revision of the last pull
   cursor: "cursor",
   // When the last sync finished (ISO date)
-  lastSyncAt: "lastSyncAt"
+  lastSyncAt: "lastSyncAt",
+  // The sync revision of the last history pull
+  historyCursor: "historyCursor",
+  // The server's History:MergeWithinMinutes, which the timeline groups versions by
+  historyMergeWithinMinutes: "historyMergeWithinMinutes"
 } as const
 
 /**
@@ -63,6 +67,11 @@ export interface SliderRecord {
   name: string
   value: number
 }
+
+/**
+ * A version of a note, as the server keeps it. The local copy of the history lets it be read offline.
+ */
+export type HistoryRecord = NoteVersionData
 // #endregion
 
 /**
@@ -73,6 +82,7 @@ export class NotesDatabase extends Dexie {
   groups!: Table<GroupRecord, string>
   meta!: Table<MetaRecord, string>
   sliders!: Table<SliderRecord, [string, string]>
+  history!: Table<HistoryRecord, number>
 
   constructor(name: string) {
     super(name)
@@ -111,6 +121,9 @@ export class NotesDatabase extends Dexie {
 
     // The values of the notes' sliders (1.6)
     this.version(3).stores({ ...stores, sliders: "[noteId+name]" })
+
+    // The copy of the note history (1.7)
+    this.version(4).stores({ ...stores, sliders: "[noteId+name]", history: "id, noteId, revision" })
   }
 }
 
@@ -277,6 +290,32 @@ export async function removeNote(db: NotesDatabase, id: string) {
     Object.assign(record, { deleted: true, groupId: null, title: "", text: null, items: null })
     touch(record)
     await db.notes.put(record)
+  })
+}
+
+/**
+ * Brings a deleted note back with its own id, from its history. The push is an update of the server's tombstone (`revision`, the delete's), which
+ * the server applies as a restore; a note that was purged meanwhile is simply created again.
+ * @returns False when the note is live: it was brought back already.
+ */
+export async function restoreNote(db: NotesDatabase, id: string, revision: number, fields: Omit<NoteFields, "deleted">): Promise<boolean> {
+  return db.transaction("rw", db.notes, async() => {
+    const record = await db.notes.get(id)
+    if (record && !record.deleted) {
+      return false
+    }
+
+    // A local delete that wasn't confirmed yet keeps its sync state: it is undone by the next push
+    if (record) {
+      Object.assign(record, { ...fields, deleted: false })
+      touch(record)
+      await db.notes.put(record)
+      return true
+    }
+
+    const tombstone: NoteFields = { deleted: true, groupId: null, type: fields.type, title: "", text: null, items: null, sortKey: fields.sortKey, pinned: fields.pinned }
+    await db.notes.add({ ...newSyncState(), id, serverRevision: revision, base: tombstone, ...fields, deleted: false })
+    return true
   })
 }
 
