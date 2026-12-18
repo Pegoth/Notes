@@ -8,6 +8,7 @@ import type {
   DeviceSessionCreateRequest,
   DeviceSessionCreateResponse,
   ErrorResponse,
+  HistoryPullResponse,
   InfoResponse,
   LoginRequest,
   MeResponse,
@@ -230,6 +231,10 @@ const syncApi = {
   },
   async push(request: SyncPushRequest) {
     const resp = await client.post<SyncPushResponse>("Sync", request, { background: true })
+    return resp.data
+  },
+  async history(since: number) {
+    const resp = await client.get<HistoryPullResponse>("History", { params: { since }, background: true })
     return resp.data
   }
 }

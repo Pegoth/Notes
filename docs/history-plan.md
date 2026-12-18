@@ -114,9 +114,9 @@ New options class `HistoryConfig` (`KeepVersions`, `MergeWithinMinutes`, `Valida
 | Sub-phase | State | Commits | Notes |
 |---|---|---|---|
 | P19.0 Plan in the repo | done | 4f3169a | |
-| P19.1 Server | done | "Added the server side of note history" | `NoteVersions` table and migration `NoteHistory`, recording in `SyncService.Record`, `HistoryService`/`HistoryController` (`GET /api/History`), `HistoryBackfill`, `MaintenanceService.TrimHistory`, `HistoryConfig` (`History:KeepVersions`, `History:MergeWithinMinutes`), `HistoryTests`. The formatting pass runs at the end of P19.5. |
-| P19.2 Client copy | next | | |
-| P19.3 History page | pending | | |
+| P19.1 Server | done | b9a4609 | `NoteVersions` table and migration `NoteHistory`, recording in `SyncService.Record`, `HistoryService`/`HistoryController` (`GET /api/History`), `HistoryBackfill`, `MaintenanceService.TrimHistory`, `HistoryConfig` (`History:KeepVersions`, `History:MergeWithinMinutes`), `HistoryTests`. The formatting pass runs at the end of P19.5. |
+| P19.2 Client copy | done | "Added the client copy of the note history" | Dexie version 4 (`history` store, `historyCursor` and `historyMergeWithinMinutes` in `meta`), `sync/history.ts` (`applyHistoryPage`, `versionsToDrop`; the trim and purge drops run only on the last page, when the copy is up to date), `SyncEngine.pullHistory` after the passes inside the lock (failures other than 401 only log), `syncApi.history`, the fake server's history, `history.test.ts`. |
+| P19.3 History page | next | | |
 | P19.4 Restore | pending | | |
 | P19.5 Docs and release prep | pending | | |
 

@@ -1,4 +1,4 @@
-import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType } from "@/models/api.ts"
+import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, NoteVersionData } from "@/models/api.ts"
 import type { GroupFields, NoteFields } from "@/sync/merge.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
@@ -51,7 +51,11 @@ export const MetaKeys = {
   // The sync revision of the last pull
   cursor: "cursor",
   // When the last sync finished (ISO date)
-  lastSyncAt: "lastSyncAt"
+  lastSyncAt: "lastSyncAt",
+  // The sync revision of the last history pull
+  historyCursor: "historyCursor",
+  // The server's History:MergeWithinMinutes, which the timeline groups versions by
+  historyMergeWithinMinutes: "historyMergeWithinMinutes"
 } as const
 
 /**
@@ -63,6 +67,11 @@ export interface SliderRecord {
   name: string
   value: number
 }
+
+/**
+ * A version of a note, as the server keeps it. The local copy of the history lets it be read offline.
+ */
+export type HistoryRecord = NoteVersionData
 // #endregion
 
 /**
@@ -73,6 +82,7 @@ export class NotesDatabase extends Dexie {
   groups!: Table<GroupRecord, string>
   meta!: Table<MetaRecord, string>
   sliders!: Table<SliderRecord, [string, string]>
+  history!: Table<HistoryRecord, number>
 
   constructor(name: string) {
     super(name)
@@ -111,6 +121,9 @@ export class NotesDatabase extends Dexie {
 
     // The values of the notes' sliders (1.6)
     this.version(3).stores({ ...stores, sliders: "[noteId+name]" })
+
+    // The copy of the note history (1.7)
+    this.version(4).stores({ ...stores, sliders: "[noteId+name]", history: "id, noteId, revision" })
   }
 }
 
