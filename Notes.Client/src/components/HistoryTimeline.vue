@@ -108,7 +108,10 @@
     scrollbar-width: thin;
   }
 
+  /* At least as wide as the page, so the line runs across it, with the newest dot at the right end */
   .history-timeline__track {
+    justify-content: flex-end;
+    min-width: 100%;
     padding: 0 8px;
     position: relative;
     width: max-content;
@@ -140,8 +143,13 @@
     padding-inline: 6px;
   }
 
+  /* Vuetify doesn't reset buttons: without this the browser draws its own face and border */
   .history-timeline__button {
+    appearance: none;
+    background: none;
+    border: none;
     border-radius: 50%;
+    padding: 0;
     height: 40px;
     position: relative;
     width: 36px;

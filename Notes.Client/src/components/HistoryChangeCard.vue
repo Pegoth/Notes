@@ -11,11 +11,11 @@
         <span v-else class="text-medium-emphasis font-italic">{{ t("untitled") }}</span>
       </v-card-title>
 
-      <!-- The dot says that its notes are from before history -->
+      <!-- An edit shows itself in the diff, and the dot says that its notes are from before history -->
       <v-chip
-        v-if="change.kind !== 'Imported'"
+        v-if="kindColor !== undefined"
         class="ma-2 flex-none"
-        :color="kindColors[change.kind]"
+        :color="kindColor"
         label
         size="small"
         :text="t(`kinds.${change.kind}`)"
@@ -79,13 +79,13 @@
 
   const { t } = useI18n()
 
-  const kindColors: Record<ChangeKind, string | undefined> = {
+  // The kinds that get a chip
+  const kindColors: Partial<Record<ChangeKind, string>> = {
     Created: "success",
-    Edited: "info",
     Deleted: "error",
-    Restored: "primary",
-    Imported: undefined
+    Restored: "primary"
   }
+  const kindColor = computed(() => kindColors[props.change.kind])
 
   // An imported note is shown as it was, without marks
   const diff = computed(() => props.change.kind === "Imported" ? diffNote(props.change.after, props.change.after) : diffNote(props.change.before, props.change.after))
@@ -154,10 +154,8 @@
   "empty": "Empty note",
   "kinds": {
     "Created": "Created",
-    "Edited": "Edited",
     "Deleted": "Deleted",
-    "Restored": "Restored",
-    "Imported": "Before history"
+    "Restored": "Restored"
   }
 }
 </i18n>
@@ -171,10 +169,8 @@
   "empty": "Üres jegyzet",
   "kinds": {
     "Created": "Létrehozva",
-    "Edited": "Szerkesztve",
     "Deleted": "Törölve",
-    "Restored": "Visszaállítva",
-    "Imported": "Az előzmények előtt"
+    "Restored": "Visszaállítva"
   }
 }
 </i18n>
