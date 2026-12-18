@@ -3,6 +3,8 @@
 <resources>
     <string name="app_name">Jegyzetek</string>
     <string name="error_title">A Jegyzetek nem nyitható meg</string>
+    <string name="no_server_title">Válassz szervert</string>
+    <string name="no_server_text">Add meg a Jegyzetek szervered címét a beállításokban.</string>
     <string name="error_text">A szerver nem válaszolt. Ellenőrizd a kapcsolatot vagy a szerver címét a beállításokban.</string>
     <string name="local_network_text">A szerver a helyi hálózaton van, de a Jegyzetek nem érheti el. Koppints az Újra gombra, és engedélyezd, vagy engedélyezd az alkalmazás Android-beállításaiban.</string>
     <string name="retry">Újra</string>
@@ -10,6 +12,7 @@
     <string name="settings_title">Szerver</string>
     <string name="server_url">Szerver címe</string>
     <string name="server_url_default">Alapértelmezett: %1$s</string>
+    <string name="server_url_none">A Jegyzetek szervered címe, például https://notes.example.com.</string>
     <string name="save">Mentés</string>
     <string name="checking">A szerver ellenőrzése…</string>
     <string name="invalid_url">Adj meg egy http vagy https címet útvonal nélkül, például https://notes.example.com.</string>

@@ -38,9 +38,10 @@ public sealed class AppSettings(Context context)
     public static readonly int[] WidgetRefreshChoices = [0, 15, 30, 60, 120, 360];
 
     /// <summary>
-    ///     The server the app opens until the user sets another one: the csproj's NotesServerUrl (the Vite dev server in Debug).
+    ///     The server the app opens until the user sets another one: the csproj's NotesServerUrl (the Vite dev server in Debug); null when the
+    ///     build has none, and the app asks for one.
     /// </summary>
-    public static readonly string DefaultServerUrl = GetMetadata("NotesServerUrl")!;
+    public static readonly string? DefaultServerUrl = GetMetadata("NotesServerUrl");
 
     /// <summary>
     ///     The GitHub token the self-update reads the releases with; null when the build has none, which turns the updater off.
@@ -62,9 +63,9 @@ public sealed class AppSettings(Context context)
 
     #region Settings
     /// <summary>
-    ///     The origin of the server, without a trailing slash.
+    ///     The origin of the server, without a trailing slash; null until the user sets one in a build without a default.
     /// </summary>
-    public string ServerUrl => preferences.GetString(Keys.ServerUrl, null) ?? DefaultServerUrl;
+    public string? ServerUrl => preferences.GetString(Keys.ServerUrl, null) ?? DefaultServerUrl;
 
     public int WidgetRefreshMinutes
     {

@@ -10,10 +10,10 @@
         <!-- Permanent: never change it after the first install -->
         <ApplicationId>link.pegoth.notes</ApplicationId>
         <ApplicationVersion>1</ApplicationVersion>
-        <ApplicationDisplayVersion>1.5.0</ApplicationDisplayVersion>
-        <!-- Debug loads the Vite dev server through adb reverse; override with -p:NotesServerUrl=... -->
+        <ApplicationDisplayVersion>1.5.1</ApplicationDisplayVersion>
+        <!-- Debug loads the Vite dev server through adb reverse; override with -p:NotesServerUrl=... Release builds have no server
+             unless the build sets one, so the app asks for it on its first start. -->
         <NotesServerUrl Condition="'$(NotesServerUrl)'=='' And '$(Configuration)'=='Debug'">http://localhost:9853</NotesServerUrl>
-        <NotesServerUrl Condition="'$(NotesServerUrl)'==''">https://notes.pegoth.link</NotesServerUrl>
         <!-- The self-update reads the releases of this repository with UpdaterToken, which CI sets from the
              UPDATER_TOKEN secret (an environment variable, so never on a command line). Without a token the updater is off. -->
         <UpdateRepository Condition="'$(UpdateRepository)'==''">Pegoth/Notes</UpdateRepository>

@@ -43,7 +43,9 @@ public sealed class SettingsActivity : Activity
         saveButton = FindViewById<Button>(ResourceConstant.Id.server_save)!;
 
         FindViewById(ResourceConstant.Id.settings_root)!.SetOnApplyWindowInsetsListener(new InsetsListener());
-        FindViewById<TextView>(ResourceConstant.Id.server_url_default)!.Text = GetString(ResourceConstant.String.server_url_default, new String(AppSettings.DefaultServerUrl));
+        FindViewById<TextView>(ResourceConstant.Id.server_url_default)!.Text = AppSettings.DefaultServerUrl is {} defaultUrl
+                                                                                   ? GetString(ResourceConstant.String.server_url_default, new String(defaultUrl))
+                                                                                   : GetString(ResourceConstant.String.server_url_none);
 
         urlField.Text    =  settings.ServerUrl;
         saveButton.Click += (_, _) => _ = SaveAsync();

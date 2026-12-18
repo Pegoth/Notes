@@ -80,12 +80,12 @@ public sealed class WidgetRefreshJob : JobService
     private static async Task<bool> RefreshAsync(Context context, CancellationToken cancellationToken)
     {
         var settings = new AppSettings(context);
-        if (settings.DeviceToken is not {} token)
+        if (settings.DeviceToken is not {} token || settings.ServerUrl is not {} server)
             return false;
 
         var cache = await WidgetCache.ReadAsync(context);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{settings.ServerUrl}/api/Widget");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{server}/api/Widget");
         request.Headers.Authorization = new("Device", token);
         if (cache is not null)
             request.Headers.IfNoneMatch.Add(new($"\"{cache.Revision}\""));
