@@ -113,9 +113,9 @@ New options class `HistoryConfig` (`KeepVersions`, `MergeWithinMinutes`, `Valida
 
 | Sub-phase | State | Commits | Notes |
 |---|---|---|---|
-| P19.0 Plan in the repo | done | (this commit) | |
-| P19.1 Server | next | | |
-| P19.2 Client copy | pending | | |
+| P19.0 Plan in the repo | done | 4f3169a | |
+| P19.1 Server | done | "Added the server side of note history" | `NoteVersions` table and migration `NoteHistory`, recording in `SyncService.Record`, `HistoryService`/`HistoryController` (`GET /api/History`), `HistoryBackfill`, `MaintenanceService.TrimHistory`, `HistoryConfig` (`History:KeepVersions`, `History:MergeWithinMinutes`), `HistoryTests`. The formatting pass runs at the end of P19.5. |
+| P19.2 Client copy | next | | |
 | P19.3 History page | pending | | |
 | P19.4 Restore | pending | | |
 | P19.5 Docs and release prep | pending | | |

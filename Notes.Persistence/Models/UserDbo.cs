@@ -29,6 +29,11 @@ public class UserDbo
     /// </summary>
     public long PurgedRevision { get; set; }
 
+    /// <summary>
+    ///     The oldest note version id kept by the last history trim. Older versions are gone, except each note's latest.
+    /// </summary>
+    public long HistoryFloor { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     public DateTime? PasswordChangedAt { get; set; }

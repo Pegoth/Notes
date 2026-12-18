@@ -50,7 +50,7 @@ public class SyncController(ISyncService sync) : ControllerWithUserBase
         if (request.Groups.Length + request.Notes.Length > SyncService.MaxChangesPerPush)
             return Error(StatusCodes.Status413PayloadTooLarge, ErrorCodes.TooManyChanges, $"A push can have at most {SyncService.MaxChangesPerPush} changes.");
 
-        var response = await sync.Push(UserId, request, cancellationToken);
+        var response = await sync.Push(UserId, SessionId, request, cancellationToken);
         return response is null
                    ? Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized)
                    : Ok(response);

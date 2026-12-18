@@ -44,6 +44,7 @@ builder.Logging.AddOpenTelemetry(logging =>
 builder.Services
        .Configure<AuthConfig>(builder.Configuration.GetSection("Auth"))
        .Configure<MaintenanceConfig>(builder.Configuration.GetSection("Maintenance"))
+       .Configure<HistoryConfig>(builder.Configuration.GetSection("History"))
        .Configure<ForwardedHeadersConfig>(builder.Configuration.GetSection("ForwardedHeaders"));
 
 // Setup DB connection
@@ -117,6 +118,7 @@ builder.Services
        .AddSingleton<LoginThrottleService>()
        .AddSingleton<PasswordService>()
        .AddScoped<ISyncService, SyncService>()
+       .AddScoped<IHistoryService, HistoryService>()
        .AddSingleton<IMaintenanceService, MaintenanceService>()
        .AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())
        .AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>()
@@ -321,6 +323,7 @@ app.MapControllers();
 // Validate configurations
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<MaintenanceConfig>>().Value.Validate();
+app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<ForwardedHeadersConfig>>().Value.Validate();
 
 // Check the database file against DATABASE_KEY, then apply DB migrations
@@ -333,6 +336,9 @@ try
 
     if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
         app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
+
+    if (await HistoryBackfill.RunAsync(db) is > 0 and var imported)
+        app.Logger.LogInformation("Gave {Count} notes their first history version.", imported);
 }
 catch (Exception ex)
 {

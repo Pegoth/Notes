@@ -45,6 +45,8 @@ public class NotesDbContext : DbContext
 
     public DbSet<NoteEntryDbo> NoteEntries { get; set; } = null!;
 
+    public DbSet<NoteVersionDbo> NoteVersions { get; set; } = null!;
+
     public DbSet<StateStorageDbo> StateStorage { get; set; } = null!;
     #endregion
 

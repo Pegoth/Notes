@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Auth;
+using Notes.API.Models.Responses.History;
 using Notes.API.Models.Responses.Sync;
 using Notes.Persistence.Models.Enums;
 
@@ -101,6 +102,9 @@ public static class TestExtensions
 
         public Task<SyncPullResponse> Pull(long since)
             => client.GetJson<SyncPullResponse>($"/api/Sync?since={since}");
+
+        public Task<HistoryPullResponse> PullHistory(long since = 0)
+            => client.GetJson<HistoryPullResponse>($"/api/History?since={since}");
     }
 
     extension(HttpResponseMessage response)

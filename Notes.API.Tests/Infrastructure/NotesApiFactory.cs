@@ -17,7 +17,13 @@ namespace Notes.API.Tests.Infrastructure;
 /// </summary>
 /// <param name="databaseKey">The DATABASE_KEY, or null for a plain database.</param>
 /// <param name="directory">A folder for the database that outlives the factory (the caller deletes it), to restart the API on the same file.</param>
-public sealed class NotesApiFactory(string? databaseKey = null, string? directory = null) : WebApplicationFactory<Program>
+/// <param name="settings">Configuration values on top of the Development settings, such as <c>History:KeepVersions</c>.</param>
+public sealed class NotesApiFactory
+(
+    string?                             databaseKey = null,
+    string?                             directory   = null,
+    IReadOnlyDictionary<string, string>? settings    = null
+) : WebApplicationFactory<Program>
 {
     public const string AdminUserName = "admin";
     public const string AdminPassword = "admin";
@@ -62,6 +68,9 @@ public sealed class NotesApiFactory(string? databaseKey = null, string? director
 
         builder.UseSetting("LogSettings:LogLevel", "Warning");
         builder.UseSetting("OTEL_SDK_DISABLED", "true");
+        foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+            builder.UseSetting(key, value);
+
         builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
     }
 
