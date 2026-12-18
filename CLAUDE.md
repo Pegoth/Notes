@@ -45,7 +45,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
   - Sliders and calculations (1.6.0, app 1.5.0) were checked in the built-in browser at 800 px and 375×812, and by the user on the dev stack (browser and the emulator's Debug build). The widgets' calculations are covered by the C# tests; no check on a placed widget is recorded.
   - The phone ran a manual-run 1.4.0 build, installed by hand, so its first self-update to a CI release asks for the system confirmation once. Whether Play Protect asks about the CI-signed APK is still to be seen.
-- **In progress:** P19 History (on `dev`), see `docs/history-plan.md`.
+- **In progress:** P19 History (on `dev`, not released), see `docs/history-plan.md`. All sub-phases are done; it was checked in the built-in browser at desktop width and 375×812 with a second session from PowerShell, not on the phone or in the Android app.
 - **Open questions:** the default number of kept history versions (`docs/history-plan.md`).
 - **Phases:** the project was built from a plan in phases, which commit messages and the notes below still name. P1–P10 (with P7.1 and P7.2) → 1.0.0; P11 → 1.1.0; P12 → 1.2.0; P13 → 1.3.0; P14 → app 1.4.0; P15 and P16 → server and web app 1.4.0, app 1.4.1; P17 → 1.5.0; P18 → 1.6.0, app 1.5.0.
 

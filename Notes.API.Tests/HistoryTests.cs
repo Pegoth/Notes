@@ -21,6 +21,47 @@ public class HistoryTests
     private static readonly Dictionary<string, string> NoMerging = new() { ["History:MergeWithinMinutes"] = "0" };
 
     [Fact]
+    public async Task Backfill_ImportsLiveNotesWithoutVersions()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             live    = Guid.CreateVersion7();
+        var             deleted = Guid.CreateVersion7();
+        var             entry   = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Checklist(live, [Changes.Item(entry, "Milk")]), Changes.Note(deleted)]);
+        await client.Push(notes: [Changes.Note(deleted, 1, deleted: true)]);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<NotesDbContext>();
+            await db.NoteVersions.ExecuteDeleteAsync(Ct);
+            Assert.Equal(1, await HistoryBackfill.RunAsync(db, Ct));
+            Assert.Equal(0, await HistoryBackfill.RunAsync(db, Ct));
+        }
+
+        var version = Assert.Single((await client.PullHistory()).Versions);
+        Assert.Equal((live, NoteVersionKind.Imported, 1L), (version.NoteId, version.Kind, version.Revision));
+        Assert.Null(version.SessionId);
+        Assert.Equal("Milk", version.Items![0].Text);
+    }
+
+    [Fact]
+    public async Task ConflictsAndRejects_RecordNothing()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(id)]);
+
+        var result = await client.Push(notes: [Changes.Note(id, 0, text: "stale"), Changes.Note(Guid.CreateVersion7(), sortKey: "!")]);
+
+        Assert.Equal([SyncResultStatus.Conflict, SyncResultStatus.Rejected], result.Notes.Select(r => r.Status));
+        Assert.Single((await client.PullHistory()).Versions);
+    }
+
+    [Fact]
     public async Task Create_RecordsAVersionWithTheDevice()
     {
         await using var factory = new NotesApiFactory();
@@ -45,6 +86,50 @@ public class HistoryTests
         Assert.Equal(("Recipe", "Flour", "b", true), (version.Title, version.Text, version.SortKey, version.Pinned));
         Assert.Null(version.Items);
         Assert.Equal(factory.Clock.GetUtcNow().UtcDateTime, version.CreatedAt);
+    }
+
+    [Fact]
+    public async Task Delete_KeepsTheContent_AndBringingItBackIsRestored()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        var             entry   = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Checklist(id, [Changes.Item(entry, "Milk", true)], title: "Shopping", sortKey: "c", pinned: true)]);
+
+        // Within the merge window, but a delete is always a version of its own
+        await client.Push(notes: [Changes.Note(id, 1, deleted: true)]);
+        await client.Push(notes: [Changes.Checklist(id, [Changes.Item(entry, "Milk")], 2, "Shopping")]);
+
+        var versions = (await client.PullHistory()).Versions;
+        Assert.Equal([NoteVersionKind.Created, NoteVersionKind.Deleted, NoteVersionKind.Restored], versions.Select(v => v.Kind));
+
+        var deleted = versions[1];
+        Assert.Equal(2, deleted.Revision);
+        Assert.Equal(("Shopping", NoteType.Checklist, "c", true), (deleted.Title, deleted.Type, deleted.SortKey, deleted.Pinned));
+        var item = Assert.Single(deleted.Items!);
+        Assert.Equal((entry, "Milk", true), (item.Id, item.Text, item.Checked));
+        Assert.False(versions[2].Items![0].Checked);
+    }
+
+    [Fact]
+    public async Task Edits_OfAnotherSession_AddAVersion()
+    {
+        await using var factory = new NotesApiFactory();
+        var             pc      = factory.CreateApiClient();
+        var             phone   = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        await pc.LoginAsAdmin();
+        await phone.Login(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword, SessionKind.App, "Phone");
+
+        await pc.Push(notes: [Changes.Note(id, text: "pc")]);
+        await phone.Push(notes: [Changes.Note(id, 1, text: "phone")]);
+        await pc.Push(notes: [Changes.Note(id, 2, text: "pc again")]);
+
+        var versions = (await pc.PullHistory()).Versions;
+        Assert.Equal(["pc", "phone", "pc again"], versions.Select(v => v.Text));
+        Assert.Equal([null, "Phone", null], versions.Select(v => v.DeviceName));
     }
 
     [Fact]
@@ -83,22 +168,22 @@ public class HistoryTests
     }
 
     [Fact]
-    public async Task Edits_OfAnotherSession_AddAVersion()
+    public async Task History_IsPerUser()
     {
         await using var factory = new NotesApiFactory();
-        var             pc      = factory.CreateApiClient();
-        var             phone   = factory.CreateApiClient();
-        var             id      = Guid.CreateVersion7();
-        await pc.LoginAsAdmin();
-        await phone.Login(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword, SessionKind.App, "Phone");
+        var             admin   = factory.CreateApiClient();
+        var             other   = factory.CreateApiClient();
+        var             mine    = Guid.CreateVersion7();
+        var             theirs  = Guid.CreateVersion7();
+        await admin.LoginAsAdmin();
+        await admin.CreateUser("other", "password1");
+        await other.Login("other", "password1");
 
-        await pc.Push(notes: [Changes.Note(id, text: "pc")]);
-        await phone.Push(notes: [Changes.Note(id, 1, text: "phone")]);
-        await pc.Push(notes: [Changes.Note(id, 2, text: "pc again")]);
+        await admin.Push(notes: [Changes.Note(mine)]);
+        await other.Push(notes: [Changes.Note(theirs)]);
 
-        var versions = (await pc.PullHistory()).Versions;
-        Assert.Equal(["pc", "phone", "pc again"], versions.Select(v => v.Text));
-        Assert.Equal([null, "Phone", null], versions.Select(v => v.DeviceName));
+        Assert.Equal([mine], (await admin.PullHistory()).Versions.Select(v => v.NoteId));
+        Assert.Equal([theirs], (await other.PullHistory()).Versions.Select(v => v.NoteId));
     }
 
     [Fact]
@@ -122,10 +207,10 @@ public class HistoryTests
                 baseRevision = 1,
                 deleted      = false,
                 groupId,
-                type  = NoteType.Checklist,
-                title = "List",
-                text  = (string?) null,
-                items = new[] { Changes.Item(parent, "Parent", collapsed: true, children: Changes.Item(child, "Child")) },
+                type    = NoteType.Checklist,
+                title   = "List",
+                text    = (string?) null,
+                items   = new[] { Changes.Item(parent, "Parent", collapsed: true, children: Changes.Item(child, "Child")) },
                 sortKey = "z",
                 pinned  = true
             }
@@ -143,62 +228,15 @@ public class HistoryTests
     }
 
     [Fact]
-    public async Task Delete_KeepsTheContent_AndBringingItBackIsRestored()
+    public async Task Pull_NegativeCursor_Returns400()
     {
         await using var factory = new NotesApiFactory();
         var             client  = factory.CreateApiClient();
-        var             id      = Guid.CreateVersion7();
-        var             entry   = Guid.CreateVersion7();
         await client.LoginAsAdmin();
-        await client.Push(notes: [Changes.Checklist(id, [Changes.Item(entry, "Milk", true)], title: "Shopping", sortKey: "c", pinned: true)]);
 
-        // Within the merge window, but a delete is always a version of its own
-        await client.Push(notes: [Changes.Note(id, 1, deleted: true)]);
-        await client.Push(notes: [Changes.Checklist(id, [Changes.Item(entry, "Milk")], 2, "Shopping")]);
+        var response = await client.Get("/api/History?since=-1");
 
-        var versions = (await client.PullHistory()).Versions;
-        Assert.Equal([NoteVersionKind.Created, NoteVersionKind.Deleted, NoteVersionKind.Restored], versions.Select(v => v.Kind));
-
-        var deleted = versions[1];
-        Assert.Equal(2, deleted.Revision);
-        Assert.Equal(("Shopping", NoteType.Checklist, "c", true), (deleted.Title, deleted.Type, deleted.SortKey, deleted.Pinned));
-        var item = Assert.Single(deleted.Items!);
-        Assert.Equal((entry, "Milk", true), (item.Id, item.Text, item.Checked));
-        Assert.False(versions[2].Items![0].Checked);
-    }
-
-    [Fact]
-    public async Task ConflictsAndRejects_RecordNothing()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             id      = Guid.CreateVersion7();
-        await client.LoginAsAdmin();
-        await client.Push(notes: [Changes.Note(id)]);
-
-        var result = await client.Push(notes: [Changes.Note(id, 0, text: "stale"), Changes.Note(Guid.CreateVersion7(), sortKey: "!")]);
-
-        Assert.Equal([SyncResultStatus.Conflict, SyncResultStatus.Rejected], result.Notes.Select(r => r.Status));
-        Assert.Single((await client.PullHistory()).Versions);
-    }
-
-    [Fact]
-    public async Task History_IsPerUser()
-    {
-        await using var factory = new NotesApiFactory();
-        var             admin   = factory.CreateApiClient();
-        var             other   = factory.CreateApiClient();
-        var             mine    = Guid.CreateVersion7();
-        var             theirs  = Guid.CreateVersion7();
-        await admin.LoginAsAdmin();
-        await admin.CreateUser("other", "password1");
-        await other.Login("other", "password1");
-
-        await admin.Push(notes: [Changes.Note(mine)]);
-        await other.Push(notes: [Changes.Note(theirs)]);
-
-        Assert.Equal([mine], (await admin.PullHistory()).Versions.Select(v => v.NoteId));
-        Assert.Equal([theirs], (await other.PullHistory()).Versions.Select(v => v.NoteId));
+        await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
     }
 
     [Fact]
@@ -231,15 +269,24 @@ public class HistoryTests
     }
 
     [Fact]
-    public async Task Pull_NegativeCursor_Returns400()
+    public async Task PurgedTombstone_TakesItsHistory()
     {
         await using var factory = new NotesApiFactory();
         var             client  = factory.CreateApiClient();
+        var             purged  = Guid.CreateVersion7();
+        var             kept    = Guid.CreateVersion7();
         await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(purged), Changes.Note(kept)]);
+        await client.Push(notes: [Changes.Note(purged, 1, deleted: true)]);
 
-        var response = await client.Get("/api/History?since=-1");
+        // Past Maintenance:KeepDeletedForDays and the web session's lifetime
+        factory.Clock.Advance(TimeSpan.FromDays(91));
+        await client.LoginAsAdmin();
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
 
-        await response.AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        var history = await client.PullHistory();
+        Assert.Equal(2, history.PurgedRevision);
+        Assert.Equal([kept], history.Versions.Select(v => v.NoteId));
     }
 
     [Fact]
@@ -257,32 +304,6 @@ public class HistoryTests
         var version = Assert.Single((await pc.PullHistory()).Versions);
         Assert.Null(version.SessionId);
         Assert.Equal("Phone", version.DeviceName);
-    }
-
-    [Fact]
-    public async Task Backfill_ImportsLiveNotesWithoutVersions()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             live    = Guid.CreateVersion7();
-        var             deleted = Guid.CreateVersion7();
-        var             entry   = Guid.CreateVersion7();
-        await client.LoginAsAdmin();
-        await client.Push(notes: [Changes.Checklist(live, [Changes.Item(entry, "Milk")]), Changes.Note(deleted)]);
-        await client.Push(notes: [Changes.Note(deleted, 1, deleted: true)]);
-
-        await using (var scope = factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<NotesDbContext>();
-            await db.NoteVersions.ExecuteDeleteAsync(Ct);
-            Assert.Equal(1, await HistoryBackfill.RunAsync(db, Ct));
-            Assert.Equal(0, await HistoryBackfill.RunAsync(db, Ct));
-        }
-
-        var version = Assert.Single((await client.PullHistory()).Versions);
-        Assert.Equal((live, NoteVersionKind.Imported, 1L), (version.NoteId, version.Kind, version.Revision));
-        Assert.Null(version.SessionId);
-        Assert.Equal("Milk", version.Items![0].Text);
     }
 
     [Fact]
@@ -312,26 +333,5 @@ public class HistoryTests
         // Nothing more to trim
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
         Assert.Equal(4, (await client.PullHistory()).Versions.Length);
-    }
-
-    [Fact]
-    public async Task PurgedTombstone_TakesItsHistory()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             purged  = Guid.CreateVersion7();
-        var             kept    = Guid.CreateVersion7();
-        await client.LoginAsAdmin();
-        await client.Push(notes: [Changes.Note(purged), Changes.Note(kept)]);
-        await client.Push(notes: [Changes.Note(purged, 1, deleted: true)]);
-
-        // Past Maintenance:KeepDeletedForDays and the web session's lifetime
-        factory.Clock.Advance(TimeSpan.FromDays(91));
-        await client.LoginAsAdmin();
-        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
-
-        var history = await client.PullHistory();
-        Assert.Equal(2, history.PurgedRevision);
-        Assert.Equal([kept], history.Versions.Select(v => v.NoteId));
     }
 }

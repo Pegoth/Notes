@@ -20,8 +20,8 @@ namespace Notes.API.Tests.Infrastructure;
 /// <param name="settings">Configuration values on top of the Development settings, such as <c>History:KeepVersions</c>.</param>
 public sealed class NotesApiFactory
 (
-    string?                             databaseKey = null,
-    string?                             directory   = null,
+    string?                              databaseKey = null,
+    string?                              directory   = null,
     IReadOnlyDictionary<string, string>? settings    = null
 ) : WebApplicationFactory<Program>
 {

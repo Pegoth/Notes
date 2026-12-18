@@ -45,23 +45,25 @@ The middleware runs in this order:
 5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/scalar` and `/openapi` falls back to `index.html`.
 6. `ClientHeaderMiddleware`, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers.
 
-At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users.
+At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), gives every live note without history an `Imported` version (`HistoryBackfill`, for databases older than history) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users.
 
 ### Data model
 
 | Table | Columns | Keys |
 |---|---|---|
-| Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
+| Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
 | Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
 | Notes | Id (Guid), UserId, GroupId?, Type (Text, Checklist), Title (≤500), Text? (≤100 000; null for checklists), SortKey, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision), GroupId; UserId cascades, GroupId is set null |
 | NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (among siblings), Text (≤2000), Checked, Collapsed | (NoteId, Id); NoteId cascades; (NoteId, ParentId) → (NoteId, Id) with no action |
+| NoteVersions | Id (long, autoincrement), UserId, NoteId, Revision, Kind (Created, Edited, Deleted, Restored, Imported), SessionId?, SessionKind?, DeviceName? (≤100), UserAgent? (≤512), CreatedAt, UpdatedAt, Type, Title, Text?, Items? (the checklist tree as JSON), GroupId? (no foreign key), SortKey, Pinned | (UserId, Revision), (NoteId, Id); UserId and NoteId cascade, SessionId is set null |
 | StateStorage | Key, Value? | a key/value table (`GetStateValue`, `SetStateValue`, which doesn't save) |
 
 - **Conventions:** every `DateTime` is stored as a fixed-width UTC ISO string (`DateTimeStringConverter`, applied by a convention); Guids are text; enums are integers. Queries are no-tracking by default (use `.AsTracking()` or `ExecuteUpdateAsync`/`ExecuteDeleteAsync` to write), split queries are on, and `MultipleCollectionIncludeWarning` throws. SQLite runs in WAL mode with foreign keys on, so `ExecuteDeleteAsync` cascades in the database.
 - **Checklist entries** are rows, one per entry, but the API and the client see trees (`ChecklistItemData {id, text, checked, collapsed, children}`). `SyncMaps.ToItemData(note)` builds the tree from the loaded `Entries` (load them with `.Include(n => n.Entries)` wherever a note is mapped); `SyncMaps.ToEntries` flattens a tree, parents first. An entry id is unique only within its note, because a conflict copy keeps the entry ids. The parent key has no cascade on purpose: a push removes the entries that left the tree itself, and an EF-side cascade could delete an entry moved out of a removed parent before the change tracker saw the move.
 - **Checklist limits:** 2000 entries, 8 levels, 2000 characters an entry.
 - **Tombstones:** deleting a note or group sets `DeletedAt` and clears the content (title, text, entries), and a note's group. The placement stays: type, sort key and pin of a note, sort key and `HiddenFromHome` of a group.
+- **Note versions** are snapshots of a note's content (title, type, text or entries, ticks and collapsed state included) with its placement at the time, so a deleted note can come back in place. A `Deleted` version holds the content the note had. The device fields are copies of the session's, so the label outlives the session. Version ids are AUTOINCREMENT, so they only grow; `Revision` is in the user's `SyncRevision` space.
 - **Migrations:** SQLite can't drop a column in place through EF (its `DropColumn` rebuilds the table with foreign keys off, outside the transaction), so the migrations use `ALTER TABLE … DROP COLUMN` in SQL. `GroupKeyBackfill` keys old groups at startup rather than in SQL, because SQLite's `NOCASE` folds only ASCII and accented names would sort differently.
 
 ### Sessions and authentication
@@ -112,6 +114,7 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session |
 | `POST /api/Account/DeviceSession` | App session | a widget token |
 | `GET /api/Sync?since=`, `POST /api/Sync` | session | pull and push |
+| `GET /api/History?since=` | session | the note versions (see [Sync protocol](#sync-protocol)) |
 | `GET /api/Widget` | device token | the widgets' data, with an ETag |
 | `GET`, `POST /api/Admin/Users`; `PATCH`, `DELETE …/Users/{id}`; `PUT …/Users/{id}/Password` | admin (fresh) | users |
 
@@ -138,13 +141,16 @@ The OpenAPI document (Development only) is the exact contract; the client's `src
 - **No-ops:** an update identical to the row, or a delete of a tombstone, is Applied without a new revision when its base matches; with an outdated base it is a Conflict, which the client resolves (echo detection, "deleted on both sides").
 - **Tombstones:** an update based on a tombstone's revision brings it back.
 - **Deleting a group** moves its live notes out of it (`GroupId` and `Revision` change, `UpdatedAt` doesn't). A note change in the same push based on the revision before the move still applies. A note that names a missing or deleted group is applied without a group, so live notes only reference live groups of the same user.
+- **History:** an applied note change records a version (`SyncService.Record`): Created for a new note, Deleted (before the content is cleared) for a delete, Restored for an update of a tombstone, and Edited when the content changed (title, type, text, entry text, ticks, structure or order; pin, group, sort key and collapsing alone don't count, nor does a group delete moving notes). An Edited version updates the note's latest version in place, with the push's revision, when that one is Created, Edited or Restored, from the same session, and ended at most `History:MergeWithinMinutes` (10) ago; otherwise it adds one. Conflicts, rejects and no-ops record nothing.
 - `CreatedAt` and `UpdatedAt` are server times. Wherever the server orders notes or groups it sorts in memory, ordinally by key, then by id, with pinned notes first.
+
+**History** (`GET /api/History?since=<cursor>`, `HistoryService`) runs in a deferred transaction like the pull. It returns the versions with `Revision > since` in revision order, in pages of at most 200 versions and about 4 million characters that never split a revision (a page holds at least one whole revision), with `more`, the `cursor` (the page's last revision, or `SyncRevision` on the last page), `full` (`since == 0 || since > SyncRevision`: replace the copy), the user's `HistoryFloor` and `PurgedRevision`, and `mergeWithinMinutes`. A negative cursor is 400.
 
 **Widget** (`GET /api/Widget`): the live groups and notes in their order (pinned notes first), with `ETag: "<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` (or `*`) gives 304. It has its own note projection, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
 
 ### Maintenance
 
-`MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It deletes expired sessions, and per user, in one transaction, deletes tombstones older than `KeepDeletedForDays` and raises `PurgedRevision` to the highest purged revision, so a device whose cursor is older gets a full pull.
+`MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It deletes expired sessions, and per user, in one transaction, deletes tombstones older than `KeepDeletedForDays` and raises `PurgedRevision` to the highest purged revision, so a device whose cursor is older gets a full pull. A purged note's versions go with it (cascade). Then `TrimHistory`, per user with more than `History:KeepVersions` (1000) versions, in an immediate transaction: the floor is the id of the `KeepVersions`-th newest version; versions below it are deleted unless they are their note's latest, and `HistoryFloor` is raised to it.
 
 ### Database encryption
 
@@ -160,7 +166,7 @@ The OpenAPI document (Development only) is the exact contract; the client's `src
 - `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
 - `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`.
 - `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
-- `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions).
+- `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions, history grouping, diffs and restores).
 - The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
 
 ### Session and API calls
@@ -178,7 +184,7 @@ The OpenAPI document (Development only) is the exact contract; the client's `src
 
 ### Local database
 
-Each user has a Dexie database `notes-<userId>` with the stores `notes` (`id, dirty, groupId`), `groups` (`id, dirty`), `meta` (the cursor and the last sync time) and `sliders` (`[noteId+name]`, the slider values set on this device, which never sync; see [Text formatting](#text-formatting)). A note or group record holds the synced fields plus its sync bookkeeping:
+Each user has a Dexie database `notes-<userId>` with the stores `notes` (`id, dirty, groupId`), `groups` (`id, dirty`), `meta` (the cursor, the last sync time, the history cursor and the server's merge window), `history` (`id, noteId, revision`, the copy of the note versions; see [History page](#history-page)) and `sliders` (`[noteId+name]`, the slider values set on this device, which never sync; see [Text formatting](#text-formatting)). A note or group record holds the synced fields plus its sync bookkeeping:
 - `dirty` (0 or 1, because IndexedDB can't index booleans) and `localVersion`, raised by every local edit;
 - `serverRevision` and `base`, the last synced fields, which merges start from;
 - `sent {localVersion, payload, unconfirmed}`: the pushed payload, and up to 5 earlier ones whose response never arrived;
@@ -197,6 +203,7 @@ Every local edit goes through the helpers in `db/database.ts` (wrapped by `store
   3. **Pull** since the cursor. A full pull drops clean records the server no longer has. Server versions of a note open in the editor go to `pendingServer`; closing the editor merges them.
   4. **Repair key ties** (below), and push the repaired records in the same run.
   5. Save the cursor, and send the widget snapshot when running in the Android app.
+- **History** is pulled after the passes, still inside the lock, page by page (at most 25) while `more` (`sync/history.ts`, `applyHistoryPage`): a full page clears the copy first; each page is upserted, and the last one drops what the server dropped (`versionsToDrop`: versions below `floor` that aren't their note's latest, and the whole history of a note whose latest version is a delete at or below `purgedRevision`). These drops run only on the last page, because "latest" must mean the same as on the server. A failed history pull only logs (a 401 still stops the engine), and the next run tries again.
 - **Errors:** network errors, 5xx and 429 set the status to offline or error and back off from 2 s to 5 minutes; they never log out. A 401 stops the engine (the interceptor already went to the login page) and keeps the local database. A Rejected change sets `syncError`, unless the record was edited after it was sent.
 - **Group deletes:** deleting a group locally clears `groupId` in the notes' fields and their `base` without making them dirty. When the server brings a deleted group back (edit beats delete), the next pull is a full one.
 - **Logout** runs a last sync, offers "Log out anyway" when changes are still unsynced, then deletes the local database and the session store, and tells the Android app to forget its widget token.
@@ -232,6 +239,14 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 - **The editor** follows the `note` query (`composables/useNoteDialog.ts`: `open`, `openNew`, `close`; use it rather than pushing the query by hand). Opening pushes a history entry, so Back closes it; a page opened with `?note=` replaces itself without the query and pushes it again. The dialog has `close-on-back="false"`, because Vuetify's default cancels the Back navigation to close itself. A new note (`?note=new`) is a draft until its first non-empty input, then replaces the query with its id. Every input saves at once (field-level writes); a new note left empty is discarded, an existing one is kept.
 - **Editor focus:** new notes start in the title. Tab in the title goes to the body or the first checklist entry, Shift+Tab to Close; Shift+Tab in the body or on a root entry goes back to the title. A handled Tab also stops propagation, because Vuetify's focus trap ignores `defaultPrevented`.
 - **Converting** between the types: checklist → text writes `[ ] ` or `[x] ` before every entry, two spaces of indent per level, and a multi-line entry's further lines 4 spaces past its marker. Text → checklist reads that back: a line indented at least 4 spaces past the previous entry's own line continues it, any other line is an entry at `min(spaces / 2, previous depth + 1, 7)`. Code stays in one entry as typed, formats running across entries are closed and reopened in each, and a conversion that would break the limits is refused.
+
+### History page
+
+`pages/history.vue` reads the local copy (`useLiveQuery`), so it works offline.
+- **Dots** (`utils/historyState.ts`, `groupPoints`): versions in id order; consecutive versions of one session form a dot while each starts within the merge window of the previous one's end, consecutive `Imported` versions form one "Before history" dot, and dirty notes whose content differs from their latest version add a hollow "Not synced yet" dot at the end (`unsyncedChanges`). A dot stays where its first version is, so a burst the server kept merging stays put when another device's dot came in between. `HistoryTimeline` groups the dots into day segments, colours them by device label (a fixed list, in order of first appearance; the baseline grey) and is a radio group (arrow keys, Home, End). It starts at the newest dot and follows new ones until another dot is picked; a line under it names the selected dot's device, time and number of notes.
+- **Changes** (`pointChanges`): per note in the dot, its last version there against its latest version before the dot: Created, Edited, Deleted (shown all red), Restored (also a delete and a restore in one dot) or Imported (shown plain). `HistoryChangeCard` uses the notes' grid and the device's view mode.
+- **Diffs** (`utils/noteDiff.ts`): text by line with `diffComm`, a line replaced by one sharing a word shown changed in place with its words marked (words, spaces and punctuation compared apart); checklists by entry id in the newer order, removed entries where they were, with text, tick and move marks (a move: another parent, or outside the longest common order); collapsing isn't a change; a type change is the old content removed and the new added. `HistoryDiff` draws raw text (tags as typed, never `v-html`) and folds runs of unchanged rows, which a click opens.
+- **Restore** (`HistoryRestoreDialog`, `utils/historyRestore.ts`): the dialog previews the note now against the result before anything is written. **Undo this change** (Edited cards of live notes) is `mergeNote` with base = the note after the dot, local = the note now, server = the note before it; it refuses when later edits changed the same or adjacent lines, the title the dot renamed, an entry the dot added, removed, edited or ticked (the checklist merge would keep those silently), or the type, and then offers **Restore this version**, which takes the note as it was after the dot (on every card but Deleted and the unsynced dot). Both are one `updateNote` of the content, so they sync and become a version of their own; pin, group and order stay. A Deleted card has **Restore note** while the note isn't live, and any card of a note that isn't live brings it back: `restoreNote` (`db/database.ts`) undoes an unconfirmed local delete in place, or adds the record with its own id, its placement (its group if still live) and a tombstone `base` at the delete's revision, so the push is an update of the tombstone, which the server records as Restored.
 
 ### Checklist editor
 

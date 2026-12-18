@@ -17,11 +17,6 @@ public class HistoryService
     ILogger<HistoryService>        logger
 ) : IHistoryService
 {
-    #region Limits
-    public const int  MaxVersionsPerPull   = 200;
-    public const long MaxCharactersPerPull = 4_000_000;
-    #endregion
-
     public async Task<HistoryPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("history.pull");
@@ -123,4 +118,9 @@ public class HistoryService
 
         return (page, false);
     }
+
+    #region Limits
+    public const int  MaxVersionsPerPull   = 200;
+    public const long MaxCharactersPerPull = 4_000_000;
+    #endregion
 }

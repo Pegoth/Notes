@@ -13,6 +13,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 - **Text formatting:** bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](#text-formatting)). A format bar inserts them, and a preview shows the result.
 - **Sliders and calculations:** a slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](#sliders-and-calculations)). Each device keeps its own slider values.
 - **Local first:** every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
+- **History:** every change to a note is kept, with the device that made it. The History page shows the changes on a timeline, marks added and removed text, undoes a single change while keeping later edits, restores a note as it was, and brings deleted notes back. It works offline too.
 - **Card or continuous view**, light and dark themes, English and Hungarian.
 - **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, and see and end their sessions on other devices.
 - **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format).
@@ -75,8 +76,10 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
-| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions and old deleted notes are purged. |
-| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. |
+| `History:KeepVersions` | 1000 | How many note versions are kept per user. Older ones are removed by maintenance, except each note's latest. |
+| `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
+| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and old history versions are purged. |
+| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A purged note's history goes with it, so a deleted note can be restored until then. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
@@ -86,6 +89,8 @@ The server also has a few fixed rate limits: 30 requests a second per signed-in 
 ## The web app
 
 Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced every minute while the page is visible, shortly after each edit, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
+
+History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
 
 Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the sync status and the app's version. Admins also get the Admin page for users.
 
