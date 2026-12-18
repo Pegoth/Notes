@@ -251,9 +251,10 @@ function part(content: NoteSnapshot, older: NoteSnapshot | null, newer: NoteSnap
 
 /**
  * Compares two versions of a note. Null on one side: the note was created (all added) or deleted (all removed).
+ * A created note's title stays plain, a deleted note's title is removed too.
  */
 export function diffNote(before: NoteSnapshot | null, after: NoteSnapshot | null): NoteDiff {
-  const title = diffWords(before?.title ?? after?.title ?? "", after?.title ?? before?.title ?? "")
+  const title = diffWords(before?.title ?? after?.title ?? "", after ? after.title : "")
   if (before && after && before.type !== after.type) {
     return { title, parts: [part(before, before, null), part(after, null, after)] }
   }

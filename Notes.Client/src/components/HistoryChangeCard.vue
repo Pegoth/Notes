@@ -1,5 +1,5 @@
 <template>
-  <v-card class="history-card d-flex flex-column" :class="{ 'history-card--full': full }" variant="outlined">
+  <v-card class="history-card d-flex flex-column" :class="{ 'history-card--full': full, 'history-card--deleted': change.kind === 'Deleted' }" variant="outlined">
     <div class="d-flex align-start">
       <v-card-title class="history-card__title text-wrap flex-grow-1">
         <template v-if="hasTitle"><span
@@ -100,6 +100,12 @@
 
   .history-card--full {
     max-height: none;
+  }
+
+  /* A deleted note is all removed: a faint tint marks the whole card, and the removed text keeps its stronger red */
+  .history-card--deleted {
+    background-color: rgba(var(--v-theme-error), 0.06);
+    border-color: rgba(var(--v-theme-error), 0.6);
   }
 
   .history-card__title {
