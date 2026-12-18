@@ -37,7 +37,24 @@
       />
 
       <v-spacer />
-      <slot name="actions" />
+
+      <v-btn
+        v-if="actions.includes('undo')"
+        prepend-icon="mdi-undo"
+        size="small"
+        :text="t('undo')"
+        variant="text"
+        @click="emit('restore', change, 'undo')"
+      />
+
+      <v-btn
+        v-if="actions.includes('restore')"
+        prepend-icon="mdi-restore"
+        size="small"
+        :text="change.kind === 'Deleted' ? t('restoreNote') : t('restore')"
+        variant="text"
+        @click="emit('restore', change, 'restore')"
+      />
     </div>
   </v-card>
 </template>
@@ -52,6 +69,12 @@
     groupName?: string
     // Shows the whole change at its natural height (the continuous view)
     full?: boolean
+    // The buttons to show
+    actions: ("undo" | "restore")[]
+  }>()
+
+  const emit = defineEmits<{
+    restore: [change: NoteChange, mode: "undo" | "restore"]
   }>()
 
   const { t } = useI18n()
@@ -125,6 +148,9 @@
 <i18n lang="json" locale="en">
 {
   "untitled": "Untitled",
+  "undo": "Undo this change",
+  "restore": "Restore this version",
+  "restoreNote": "Restore note",
   "empty": "Empty note",
   "kinds": {
     "Created": "Created",
@@ -139,6 +165,9 @@
 <i18n lang="json" locale="hu">
 {
   "untitled": "Névtelen",
+  "undo": "A változás visszavonása",
+  "restore": "A változat visszaállítása",
+  "restoreNote": "A jegyzet visszaállítása",
   "empty": "Üres jegyzet",
   "kinds": {
     "Created": "Létrehozva",

@@ -2,7 +2,7 @@ import type { HistoryRecord } from "@/db/database.ts"
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
-import { addNote, editNote, MetaKeys, NotesDatabase, removeNote } from "@/db/database.ts"
+import { addNote, editNote, MetaKeys, NotesDatabase, removeNote, restoreNote } from "@/db/database.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
 import { SyncEngine } from "./engine.ts"
 import { versionsToDrop } from "./history.ts"
@@ -130,6 +130,34 @@ describe("SyncEngine history", () => {
     await a.db.meta.put({ key: MetaKeys.historyCursor, value: 50 })
     expect(await a.engine.syncNow()).toBe(true)
     expect(await texts(a.db)).toEqual(["1"])
+  })
+
+  it.each([
+    { name: "after the delete synced", synced: true },
+    { name: "before the delete synced", synced: false }
+  ])("restores a deleted note with its own id $name", async({ synced }) => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await addNote(a.db, { type: "Text", title: "T", text: "content" })
+    expect(await a.engine.run()).toBe(true)
+    expect(await b.engine.run()).toBe(true)
+    await removeNote(a.db, id)
+    if (synced) {
+      expect(await a.engine.run()).toBe(true)
+      expect(await a.db.notes.get(id)).toBeUndefined()
+    }
+
+    const deleted = (await a.db.history.toArray()).find(version => version.kind === "Deleted")
+    const revision = deleted?.revision ?? 0
+    expect(await restoreNote(a.db, id, revision, { groupId: null, type: "Text", title: "T", text: "content", items: null, sortKey: "a", pinned: false })).toBe(true)
+    expect(await restoreNote(a.db, id, revision, { groupId: null, type: "Text", title: "T", text: "content", items: null, sortKey: "a", pinned: false })).toBe(false)
+    expect(await a.engine.run()).toBe(true)
+    expect(await b.engine.run()).toBe(true)
+
+    expect(await b.db.notes.get(id)).toMatchObject({ deleted: false, text: "content", dirty: 0 })
+    expect(await a.db.notes.get(id)).toMatchObject({ deleted: false, dirty: 0 })
+    expect((await b.db.history.toArray()).map(version => version.kind)).toEqual(synced ? ["Created", "Deleted", "Restored"] : ["Created"])
   })
 
   it("keeps syncing notes when the history fails", async() => {

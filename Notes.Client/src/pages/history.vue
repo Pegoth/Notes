@@ -22,19 +22,24 @@
           <HistoryChangeCard
             v-for="change in changes"
             :key="change.noteId"
+            :actions="actionsOf(change)"
             :change="change"
             :full="appStore.notesView === 'continuous'"
             :group-name="groupNameOf(change)"
+            @restore="openRestore"
           />
         </div>
       </div>
     </template>
 
     <v-empty-state v-else-if="history !== undefined" icon="mdi-history" :text="t('empty')" />
+
+    <HistoryRestoreDialog v-model="restoreRequest" />
   </div>
 </template>
 
 <script setup lang="ts">
+  import type { RestoreRequest } from "@/components/HistoryRestoreDialog.vue"
   import type { TimelineItem } from "@/components/HistoryTimeline.vue"
   import { currentDatabase, MetaKeys } from "@/db/database.ts"
   import { useLiveQuery } from "@/db/useLiveQuery.ts"
@@ -174,6 +179,32 @@
     const note = notesById.value.get(change.noteId)
     const groupId = note && !note.deleted ? note.groupId : change.version?.groupId
     return groupId ? groupNames.value.get(groupId) : undefined
+  }
+  // #endregion
+
+  // #region Restore
+  const restoreRequest = shallowRef<RestoreRequest | null>(null)
+
+  /**
+   * The buttons of a card. A live note can have an edit undone or a version restored; a note that isn't live can be brought back, from its
+   * delete or from any version. The local edits not synced yet have none.
+   */
+  function actionsOf(change: NoteChange): ("undo" | "restore")[] {
+    if (selected.value?.kind === "unsynced") {
+      return []
+    }
+
+    const note = notesById.value.get(change.noteId)
+    const live = note !== undefined && !note.deleted
+    if (change.kind === "Deleted") {
+      return live ? [] : ["restore"]
+    }
+
+    return live && change.kind === "Edited" ? ["undo", "restore"] : ["restore"]
+  }
+
+  function openRestore(change: NoteChange, mode: "undo" | "restore") {
+    restoreRequest.value = { change, mode, latest: byNote.value.get(change.noteId)?.at(-1) }
   }
   // #endregion
 </script>

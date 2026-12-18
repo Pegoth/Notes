@@ -88,6 +88,15 @@ describe("pointChanges", () => {
     expect(changes(versions)).toEqual([{ id: "a", kind: "Restored", before: "x", after: "z" }])
   })
 
+  it("shows a delete and a restore in one point as restored", () => {
+    const versions = [
+      version(1, "a", { session: 1, text: "x" }),
+      version(2, "a", { kind: "Deleted", session: 2, from: 20, text: "x" }),
+      version(3, "a", { kind: "Restored", session: 2, from: 21, text: "x" })
+    ]
+    expect(changes(versions)).toEqual([{ id: "a", kind: "Restored", before: "x", after: "x" }])
+  })
+
   it("takes each note's last version in the point", () => {
     const versions = [
       version(1, "a", { session: 1, text: "old" }),

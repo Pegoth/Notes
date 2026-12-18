@@ -294,6 +294,32 @@ export async function removeNote(db: NotesDatabase, id: string) {
 }
 
 /**
+ * Brings a deleted note back with its own id, from its history. The push is an update of the server's tombstone (`revision`, the delete's), which
+ * the server applies as a restore; a note that was purged meanwhile is simply created again.
+ * @returns False when the note is live: it was brought back already.
+ */
+export async function restoreNote(db: NotesDatabase, id: string, revision: number, fields: Omit<NoteFields, "deleted">): Promise<boolean> {
+  return db.transaction("rw", db.notes, async() => {
+    const record = await db.notes.get(id)
+    if (record && !record.deleted) {
+      return false
+    }
+
+    // A local delete that wasn't confirmed yet keeps its sync state: it is undone by the next push
+    if (record) {
+      Object.assign(record, { ...fields, deleted: false })
+      touch(record)
+      await db.notes.put(record)
+      return true
+    }
+
+    const tombstone: NoteFields = { deleted: true, groupId: null, type: fields.type, title: "", text: null, items: null, sortKey: fields.sortKey, pinned: fields.pinned }
+    await db.notes.add({ ...newSyncState(), id, serverRevision: revision, base: tombstone, ...fields, deleted: false })
+    return true
+  })
+}
+
+/**
  * Adds a group at the end of the list.
  * @returns The new group's id.
  */

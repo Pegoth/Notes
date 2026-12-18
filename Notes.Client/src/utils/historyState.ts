@@ -120,7 +120,8 @@ export function pointChanges(byNote: ReadonlyMap<string, readonly HistoryRecord[
     } else if (last.kind === "Deleted") {
       // A deleted version holds the content the note had
       changes.push({ noteId, kind: "Deleted", before: snapshotOf(last), after: null, version: last })
-    } else if (first.kind === "Restored" && previous?.kind === "Deleted") {
+    } else if (previous && inPoint.some(version => version.kind === "Restored")) {
+      // Brought back, maybe deleted in the same burst: compared with the content it had (a deleted version holds it)
       changes.push({ noteId, kind: "Restored", before: snapshotOf(previous), after: snapshotOf(last), version: last })
     } else if (existed) {
       changes.push({ noteId, kind: "Edited", before: snapshotOf(previous), after: snapshotOf(last), version: last })

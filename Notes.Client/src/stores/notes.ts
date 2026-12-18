@@ -14,7 +14,8 @@ import {
   type NoteRecord,
   type NotesDatabase,
   removeGroup,
-  removeNote
+  removeNote,
+  restoreNote
 } from "@/db/database.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 import { compareByKey } from "@/sync/keys.ts"
@@ -103,6 +104,17 @@ export const useNotesStore = defineStore("notes", {
     async deleteNote(id: string) {
       await removeNote(currentDatabase(), id)
       useSyncStore().schedule()
+    },
+    /**
+     * Brings a deleted note back from its history (see `restoreNote`).
+     */
+    async restoreNote(id: string, revision: number, fields: Omit<NoteFields, "deleted">) {
+      const restored = await restoreNote(currentDatabase(), id, revision, fields)
+      if (restored) {
+        useSyncStore().schedule()
+      }
+
+      return restored
     },
     /**
      * @returns The new group's id.
