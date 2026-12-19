@@ -21,11 +21,12 @@
     <div
       v-if="indicator"
       class="checklist-editor__indicator"
-      :style="{ top: `${indicator.top}px`, insetInlineStart: `${HANDLE_WIDTH + indicator.depth * INDENT_WIDTH}px` }"
+      :style="{ top: `${indicator.top}px`, insetInlineStart: `calc(var(--checklist-gutter) + ${HANDLE_WIDTH + indicator.depth * INDENT_WIDTH}px)` }"
     />
 
     <v-btn
-      class="checklist-editor__add"
+      block
+      class="mt-4"
       prepend-icon="mdi-plus"
       :text="t('add')"
       variant="text"
@@ -249,7 +250,17 @@
 
 <style scoped>
   .checklist-editor {
+    /* The space before the rows' drag handles */
+    --checklist-gutter: 0px;
+
     position: relative;
+  }
+
+  /* Where the dialog fills the screen, the handles keep out of the edge where Android's back gesture starts (up to 40px) */
+  @media (max-width: 599.98px) {
+    .checklist-editor {
+      --checklist-gutter: 24px;
+    }
   }
 
   .checklist-editor__indicator {
@@ -259,10 +270,6 @@
     margin-top: -1px;
     pointer-events: none;
     position: absolute;
-  }
-
-  .checklist-editor__add {
-    margin-inline-start: 56px;
   }
 </style>
 

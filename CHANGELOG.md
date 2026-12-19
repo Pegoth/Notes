@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Checklist editor** (web app): on phones the drag handles are further from the screen's edge, so dragging an entry no longer triggers the back gesture. "Add entry" is as wide as the list, centred, and further from the last entry.
+
 ## Android app 1.5.1 (2026-12-18)
 
 - **Server address** (Android app): the app no longer comes with a server. On its first start it asks for the address of your Notes server (an app that used the built-in one asks once after the update). A build can still set one with `NotesServerUrl`.

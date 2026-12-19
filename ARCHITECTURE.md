@@ -254,7 +254,7 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 - `ChecklistEditor` hands each change to `NoteEditorDialog` as a new tree (`update:items` → `setFields`). Rows (`ChecklistRow`) are flattened, skipping collapsed descendants, with a plain auto-sized `<textarea>` (a `v-textarea` per row made 2000 entries open ten times slower). `ChecklistCheckbox` and `ChecklistChevron` are shared by the editor rows and the card preview and own their labels; the parent sizes them. `utils/caret.ts` tells whether the caret is on a textarea's first or last visual line.
 - **Keys:** Enter splits the entry at the caret (Ctrl, Alt or Shift+Enter adds a line break); Backspace at the start merges it into the row above; ArrowUp and ArrowDown move between rows from the first or last visual line; Tab and Shift+Tab indent and outdent. Android keyboards send key code 229, so `beforeinput` (`insertParagraph`, `insertLineBreak`, `deleteContentBackward`) is handled too.
 - **Ticking** sets an entry and all its descendants; nothing propagates upwards. **Collapsing** is part of the note and syncs.
-- **Dragging** (`composables/useTreeDrag.ts`, pointer events) starts after 4 px, takes the row from the pointer's height and the depth from its horizontal offset (24 px a level), and shows where the entry will land. Esc cancels without closing the dialog.
+- **Dragging** (`composables/useTreeDrag.ts`, pointer events) starts after 4 px, takes the row from the pointer's height and the depth from its horizontal offset (24 px a level), and shows where the entry will land. Esc cancels without closing the dialog. On phones the rows start 24 px further in (`--checklist-gutter`), so the handles stay out of the edge where Android's back gesture starts.
 
 ### PWA
 
