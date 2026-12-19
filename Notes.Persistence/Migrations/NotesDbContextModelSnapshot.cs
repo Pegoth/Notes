@@ -15,12 +15,58 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218153712_NoteHistory";
+    public override string LastMigrationId => "20261219183845_Connections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.1");
+
+        modelBuilder.Entity("Notes.Persistence.Models.ConnectionDbo", b =>
+            {
+                b.Property<uint>("SessionId")
+                    .HasColumnType("INTEGER");
+
+                b.PrimitiveCollection<string>("Actions")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AuthorizationId")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ClientId")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("OtherGroups")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Ungrouped")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("SessionId");
+
+                b.HasIndex("AuthorizationId");
+
+                b.ToTable("Connections");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ConnectionGroupDbo", b =>
+            {
+                b.Property<uint>("SessionId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<Guid>("GroupId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Access")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("SessionId", "GroupId");
+
+                b.ToTable("ConnectionGroups");
+            });
 
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
@@ -358,6 +404,236 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Users");
             });
 
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ApplicationType")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ClientId")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ClientSecret")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ClientType")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConsentType")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DisplayName")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DisplayNames")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("JsonWebKeySet")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Permissions")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("PostLogoutRedirectUris")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RedirectUris")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Requirements")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Settings")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClientId")
+                    .IsUnique();
+
+                b.ToTable("OpenIddictApplications");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreationDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Scopes")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(400)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ApplicationId", "Status", "Subject", "Type");
+
+                b.ToTable("OpenIddictAuthorizations");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreScope", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Description")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Descriptions")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DisplayName")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DisplayNames")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Resources")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Name")
+                    .IsUnique();
+
+                b.ToTable("OpenIddictScopes");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken", b =>
+            {
+                b.Property<string>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ApplicationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("AuthorizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConcurrencyToken")
+                    .IsConcurrencyToken()
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreationDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExpirationDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Properties")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("RedemptionDate")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReferenceId")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Status")
+                    .HasMaxLength(50)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(400)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Type")
+                    .HasMaxLength(150)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorizationId");
+
+                b.HasIndex("ReferenceId")
+                    .IsUnique();
+
+                b.HasIndex("ApplicationId", "Status", "Subject", "Type");
+
+                b.ToTable("OpenIddictTokens");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ConnectionDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.SessionDbo", "Session")
+                    .WithOne("Connection")
+                    .HasForeignKey("Notes.Persistence.Models.ConnectionDbo", "SessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Session");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ConnectionGroupDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.ConnectionDbo", "Connection")
+                    .WithMany("Groups")
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Connection");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.UserDbo", "User")
@@ -447,6 +723,35 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", "Application")
+                    .WithMany("Authorizations")
+                    .HasForeignKey("ApplicationId");
+
+                b.Navigation("Application");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreToken", b =>
+            {
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", "Application")
+                    .WithMany("Tokens")
+                    .HasForeignKey("ApplicationId");
+
+                b.HasOne("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", "Authorization")
+                    .WithMany("Tokens")
+                    .HasForeignKey("AuthorizationId");
+
+                b.Navigation("Application");
+
+                b.Navigation("Authorization");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ConnectionDbo", b =>
+            {
+                b.Navigation("Groups");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
                 b.Navigation("Notes");
@@ -460,6 +765,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
             {
                 b.Navigation("ChildSessions");
+
+                b.Navigation("Connection");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.UserDbo", b =>
@@ -469,6 +776,18 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Notes");
 
                 b.Navigation("Sessions");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>
+            {
+                b.Navigation("Authorizations");
+
+                b.Navigation("Tokens");
+            });
+
+        modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreAuthorization", b =>
+            {
+                b.Navigation("Tokens");
             });
 #pragma warning restore 612, 618
     }

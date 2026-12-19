@@ -10,6 +10,8 @@ public class AuthConfig
 
     public int? DeviceSessionDays { get; set; }
 
+    public int? ConnectorSessionDays { get; set; }
+
     public int? ReauthenticationMinutes { get; set; }
 
     public int? SessionCacheSeconds { get; set; }
@@ -31,6 +33,9 @@ public class AuthConfig
 
         if (DeviceSessionDays is <= 0)
             throw new InvalidOperationException("Auth:DeviceSessionDays must be a positive integer.");
+
+        if (ConnectorSessionDays is <= 0)
+            throw new InvalidOperationException("Auth:ConnectorSessionDays must be a positive integer.");
 
         if (ReauthenticationMinutes is <= 0)
             throw new InvalidOperationException("Auth:ReauthenticationMinutes must be a positive integer.");

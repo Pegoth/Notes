@@ -1,9 +1,8 @@
-using System.Globalization;
-using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using Notes.API.Interfaces;
+using Notes.API.Models.Auth.Enums;
 
 namespace Notes.API.Authentication;
 
@@ -35,7 +34,12 @@ public class SessionAuthenticationHandler
         if (string.IsNullOrEmpty(token))
             return AuthenticateResult.NoResult();
 
-        var result = await sessions.Validate(token, Options.IsDevice, Context.RequestAborted);
+        var result = await sessions.Validate(token,
+                                             Options.IsDevice
+                                                 ? SessionTokenType.Device
+                                                 : SessionTokenType.Cookie,
+                                             Context.RequestAborted);
+
         if (result is null)
         {
             if (!Options.IsDevice)
@@ -50,23 +54,7 @@ public class SessionAuthenticationHandler
         if (result.Renewed && !Options.IsDevice)
             sessions.AppendCookie(Response, token, session.ExpiresAt);
 
-        List<Claim> claims =
-        [
-            new(SessionClaims.UserId, session.UserId.ToString(CultureInfo.InvariantCulture)),
-            new(SessionClaims.SessionId, session.SessionId.ToString(CultureInfo.InvariantCulture)),
-            new(SessionClaims.SessionKind, session.Kind.ToString()),
-            new(SessionClaims.UserName, session.UserName),
-            new(SessionClaims.IsAdmin,
-                session.IsAdmin
-                    ? SessionClaims.True
-                    : "false")
-        ];
-
-        if (session.ReauthenticatedAt is not null)
-            claims.Add(new(SessionClaims.ReauthenticatedAt, session.ReauthenticatedAt.Value.ToString("O", CultureInfo.InvariantCulture)));
-
-        var identity = new ClaimsIdentity(claims, Scheme.Name, SessionClaims.UserName, null);
-        return AuthenticateResult.Success(new(new(identity), Scheme.Name));
+        return AuthenticateResult.Success(new(new(SessionClaims.CreateIdentity(session, Scheme.Name)), Scheme.Name));
     }
 
     /// <summary>

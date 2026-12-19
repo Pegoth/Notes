@@ -31,6 +31,9 @@ public class NotesDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(NotesDbContext).Assembly);
+
+        // The OAuth applications, authorizations, scopes and tokens
+        modelBuilder.UseOpenIddict();
         base.OnModelCreating(modelBuilder);
     }
 
@@ -46,6 +49,10 @@ public class NotesDbContext : DbContext
     public DbSet<NoteEntryDbo> NoteEntries { get; set; } = null!;
 
     public DbSet<NoteVersionDbo> NoteVersions { get; set; } = null!;
+
+    public DbSet<ConnectionDbo> Connections { get; set; } = null!;
+
+    public DbSet<ConnectionGroupDbo> ConnectionGroups { get; set; } = null!;
 
     public DbSet<StateStorageDbo> StateStorage { get; set; } = null!;
     #endregion
