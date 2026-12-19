@@ -12,6 +12,12 @@ public class LoginRequest
     public required string Password { get; set; }
 
     /// <summary>
+    ///     A code of the authenticator app or a recovery code, for users with two-factor authentication. Without it they get 403 <c>TwoFactorRequired</c>.
+    /// </summary>
+    [MaxLength(32)]
+    public string? Code { get; set; }
+
+    /// <summary>
     ///     Web in the browser, App inside the Android app. Device is not allowed here.
     /// </summary>
     public required SessionKind Kind { get; set; }

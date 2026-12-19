@@ -6,8 +6,8 @@
       <div class="settings d-flex flex-column ga-4 mx-auto pa-4">
         <SettingsGroups />
         <SettingsDevice />
-        <SettingsAccount @password-changed="sessionsKey++" />
-        <!-- A password change logs out other sessions and the connected apps, so both lists are loaded again -->
+        <SettingsAccount @sessions-changed="sessionsKey++" />
+        <!-- A password change, or two-factor authentication turned on, logs out other sessions and the connected apps, so both lists are loaded again -->
         <SettingsSessions :key="`sessions-${sessionsKey}`" />
         <SettingsConnections :key="`connections-${sessionsKey}`" />
         <SettingsSync />

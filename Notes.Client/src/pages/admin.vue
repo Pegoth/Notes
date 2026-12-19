@@ -63,6 +63,30 @@
       <template #item.actions="{ item }">
         <div class="d-flex justify-end flex-nowrap">
           <!-- Admins manage their own account in Settings -->
+          <ConfirmDialog
+            v-if="item.twoFactorEnabled"
+            confirm-icon="mdi-shield-off-outline"
+            :confirm-text="t('turnOff')"
+            :title="t('turnOffTwoFactor')"
+            @confirm="turnOffTwoFactor(item)"
+          >
+            <template #activator="{ props: confirmProps }">
+              <Tooltip location="left" :text="t('turnOffTwoFactor')">
+                <template #activator="{ props: tooltipProps }">
+                  <v-btn
+                    :aria-label="t('turnOffTwoFactor')"
+                    :disabled="isSelf(item) || busyId === item.id"
+                    icon="mdi-shield-key-outline"
+                    variant="text"
+                    v-bind="mergeProps(confirmProps, tooltipProps ?? {})"
+                  />
+                </template>
+              </Tooltip>
+            </template>
+
+            {{ t("turnOffMessage", { name: item.userName }) }}
+          </ConfirmDialog>
+
           <Tooltip location="left" :text="item.isAdmin ? t('demote') : t('promote')">
             <template #activator="{ props }">
               <v-btn
@@ -173,6 +197,17 @@
     }
   }
 
+  async function turnOffTwoFactor(user: AdminUserData) {
+    busyId.value = user.id
+    try {
+      await adminApi.turnOffTwoFactor(user.id)
+      user.twoFactorEnabled = false
+      addAlert({ type: "success", message: t("turnedOff", { name: user.userName }) })
+    } finally {
+      busyId.value = undefined
+    }
+  }
+
   async function deleteUser(user: AdminUserData) {
     busyId.value = user.id
     try {
@@ -210,6 +245,10 @@
   "demote": "Remove admin rights",
   "promoted": "{name} is now an admin.",
   "demoted": "{name} is no longer an admin.",
+  "turnOffTwoFactor": "Turn off two-factor authentication",
+  "turnOff": "Turn off",
+  "turnOffMessage": "Turn off the two-factor authentication of {name}? Only do this if they lost their authenticator app and recovery codes. They can then log in with just their password, and turn it on again in Settings.",
+  "turnedOff": "{name} no longer has two-factor authentication.",
   "resetPassword": "Reset password",
   "deleteTitle": "Delete user",
   "deleteMessage": "Delete {name} with all of their notes and groups? This can't be undone.",
@@ -233,6 +272,10 @@
   "demote": "Adminisztrátori jog elvétele",
   "promoted": "{name} mostantól adminisztrátor.",
   "demoted": "{name} már nem adminisztrátor.",
+  "turnOffTwoFactor": "Kétlépcsős azonosítás kikapcsolása",
+  "turnOff": "Kikapcsolás",
+  "turnOffMessage": "Kikapcsolja {name} kétlépcsős azonosítását? Csak akkor tegye meg, ha elvesztette a hitelesítő alkalmazását és a helyreállítási kódjait. Ezután a jelszavával is be tud jelentkezni, és a Beállításokban újra bekapcsolhatja.",
+  "turnedOff": "{name} kétlépcsős azonosítása ki van kapcsolva.",
   "resetPassword": "Jelszó visszaállítása",
   "deleteTitle": "Felhasználó törlése",
   "deleteMessage": "Törli {name} felhasználót az összes jegyzetével és csoportjával együtt? Ez nem vonható vissza.",

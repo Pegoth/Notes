@@ -46,6 +46,10 @@
             </div>
           </v-form>
         </v-col>
+
+        <v-col cols="12">
+          <SettingsTwoFactor @sessions-changed="emits('sessions-changed')" />
+        </v-col>
       </v-row>
     </v-card-text>
   </v-card>
@@ -58,7 +62,7 @@
   import { useSessionStore } from "@/stores/session.ts"
 
   const emits = defineEmits<{
-    (e: "password-changed"): void
+    (e: "sessions-changed"): void
   }>()
 
   const { t } = useI18n()
@@ -109,7 +113,7 @@
       passwordFormKey.value++
 
       addAlert({ type: "success", message: t("password.saved") })
-      emits("password-changed")
+      emits("sessions-changed")
     } finally {
       savingPassword.value = false
     }

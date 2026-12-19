@@ -6,7 +6,7 @@ public enum PasswordCheckStatus
     Invalid,
 
     /// <summary>
-    ///     Too many recent failures for this user name. The password was not checked.
+    ///     Too many recent failures. The password or code was not checked.
     /// </summary>
     LockedOut
 }

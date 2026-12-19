@@ -44,11 +44,15 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/notes-continuous.png"><img src="images/notes-continuous.png" alt="The continuous view" height="160"></a> <a href="images/notes-dark.png"><img src="images/notes-dark.png" alt="The dark theme" height="160"></a> <a href="images/settings-hungarian.png"><img src="images/settings-hungarian.png" alt="Settings in Hungarian" height="160"></a></p>
 
-- **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, and see and end their sessions on other devices.
+- **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, turn on two-factor authentication, and see and end their sessions on other devices.
 
   <p><a href="images/admin-users.png"><img src="images/admin-users.png" alt="The Admin page" height="160"></a> <a href="images/settings-sessions.png"><img src="images/settings-sessions.png" alt="The sessions in Settings" height="90"></a> <a href="images/settings-account.png"><img src="images/settings-account.png" alt="Changing the user name and password" height="100"></a></p>
 
-- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password again after 10 minutes.
+- **Two-factor authentication:** each user can turn it on for their own account. Logging in then also needs a code from an authenticator app, such as Google Authenticator or Ente Auth, or one of ten recovery codes (see [Two-factor authentication](#two-factor-authentication)).
+
+  <p><a href="images/two-factor-setup.png"><img src="images/two-factor-setup.png" alt="Turning on two-factor authentication with a QR code" height="160"></a> <a href="images/two-factor-login-phone.png"><img src="images/two-factor-login-phone.png" alt="The login asking for a code on a phone" height="160"></a></p>
+
+- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a two-factor code) again after 10 minutes.
 
   <p><a href="images/admin-reauthentication.png"><img src="images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="160"></a></p>
 
@@ -114,6 +118,7 @@ Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multipl
 - **Back up the key apart from the data.** Without it the database can't be opened.
 - DB Browser for SQLite (its SQLCipher edition, with the SQLCipher 4 defaults) and the `sqlcipher` command line open the file with the key.
 - The key protects a stolen database file or backup. It doesn't protect against someone who controls the running server or can read the container's environment.
+- Without a key, the file holds everything readable: the notes, and the two-factor keys of the users who turned [two-factor authentication](#two-factor-authentication) on. The server needs those keys to check codes, so it can't store only a hash of them, as it does with passwords, session tokens and recovery codes. Someone with an unencrypted file or backup can make valid codes, and then only the password protects the account.
 
 ### Updating and backing up
 
@@ -129,11 +134,12 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Database` | `/data/notes.db` in the image | The SQLite file. Required; must end in `.db`. |
 | `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. |
 | `DATABASE_KEY` | – | Encrypts the database file (see above). Set it only in the container's environment, never in a config file. |
+| `RESET_TWO_FACTOR` | – | A user name whose two-factor authentication is turned off at startup, for an admin who can't log in any more (see [below](#two-factor-authentication)). Remove it afterwards. |
 | `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
 | `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
-| `Auth:ReauthenticationMinutes` | 10 | How long after entering the password the admin pages stay open and AI apps can be connected. |
+| `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code the admin pages stay open, AI apps can be connected and two-factor authentication can be turned on. |
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
-| `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. |
+| `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
 | `History:KeepVersions` | 1000 | How many note versions are kept per user. Older ones are removed by maintenance, except each note's latest. |
 | `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
@@ -146,7 +152,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
 
-The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password checks a minute per address.
+The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password or two-factor checks a minute per address.
 
 ## The web app
 
@@ -157,6 +163,23 @@ History shows what changed: a timeline of dots at the top, one for each burst of
 Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the connected AI apps (when the server allows them), the sync status and the app's version. Admins also get the Admin page for users.
 
 <p><a href="images/settings.png"><img src="images/settings.png" alt="The Settings page" height="160"></a></p>
+
+### Two-factor authentication
+
+It is off until a user turns it on for their own account, in Settings → Account:
+1. **Turn on** shows a QR code to scan with an authenticator app (any that supports time-based codes, such as Google Authenticator, Ente Auth or Aegis), and the same key as text for an app on the same device. The QR code is drawn in the browser; the key goes to no other service.
+2. Enter the code that the app shows. You can also log out your other devices and connected AI apps here; otherwise they stay logged in.
+3. Save the ten recovery codes: they are shown only once, and each works once in place of a code.
+
+From then on:
+- Logging in asks for a code after the password. Each code works once, and the code before and after the current one are accepted too, for a phone whose clock is a little off.
+- The later prompts (for the Admin page and for connecting an AI app) ask for a code instead of the password. Changing the user name or password still needs the current password.
+- Devices that are already logged in, the widgets and connected AI apps keep working without a code.
+- **Turn off** and **New recovery codes** in Settings need the password and a code.
+
+If you lose the authenticator app, log in with a recovery code, turn two-factor authentication off with another one, and turn it on again with the new app. Without recovery codes, an admin can turn it off for you on the Admin page (the shield with a key in your row). An only admin who lost both sets `RESET_TWO_FACTOR` to their user name in the container's environment, recreates the container, logs in with the password alone, and removes the variable again.
+
+How the key is stored, and why encrypting the database matters for it, is in [Encrypting the database](#encrypting-the-database).
 
 ### Connecting an AI app
 

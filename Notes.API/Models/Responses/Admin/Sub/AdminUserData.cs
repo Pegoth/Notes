@@ -8,6 +8,8 @@ public class AdminUserData
 
     public required bool IsAdmin { get; set; }
 
+    public required bool TwoFactorEnabled { get; set; }
+
     public required DateTime CreatedAt { get; set; }
 
     /// <summary>

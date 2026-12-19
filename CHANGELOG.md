@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Two-factor authentication** (server and web app): users can turn it on for their own account in Settings. Logging in then also needs a code from an authenticator app (Google Authenticator, Ente Auth and similar) or one of ten recovery codes, and the later password prompts ask for a code instead. Off by default. Admins can turn it off for a user who lost their app and codes, and the new setting `RESET_TWO_FACTOR` does it for an admin who can't log in. The keys are stored in the database, which is readable without `DATABASE_KEY`.
+
 ## 1.9.0: server and web app (2026-12-19)
 
 - **Your own AI** (server and web app): users can connect an AI app (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes over MCP. Connecting opens a page that asks what the app may do: an access level (read only, read and edit, full) or single actions, and the access to each group. The new Connected apps card in Settings has the address and client IDs, the connected apps with Edit and Disconnect, and access tokens for apps without OAuth. The app can search, read and edit notes and, if allowed, delete them, use the history and manage groups; its changes show in History under its name. Off by default. New settings: `Mcp:Enabled`, `Mcp:PublicUrl`, `Mcp:Clients` and `Auth:ConnectorSessionDays` (180).

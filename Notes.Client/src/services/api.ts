@@ -22,10 +22,15 @@ import type {
   MeResponse,
   ReauthenticateRequest,
   ReauthenticateResponse,
+  RecoveryCodesResponse,
   SessionData,
   SyncPullResponse,
   SyncPushRequest,
-  SyncPushResponse
+  SyncPushResponse,
+  TwoFactorConfirmRequest,
+  TwoFactorEnableRequest,
+  TwoFactorResponse,
+  TwoFactorSetupResponse
 } from "@/models/api.ts"
 import axios, { type AxiosResponse } from "axios"
 import i18n from "@/plugins/i18n.ts"
@@ -96,6 +101,11 @@ async function handleError(error: unknown): Promise<AxiosResponse> {
           return client.request({ ...config, reauthenticated: true })
         }
 
+        throw apiError
+      }
+
+      // The caller asks for the code, which is no error
+      if (code === "TwoFactorRequired") {
         throw apiError
       }
       break
@@ -181,8 +191,8 @@ const authApi = {
     const resp = await client.get<MeResponse>("Auth/Me", { background: true })
     return resp.data
   },
-  async reauthenticate(password: string) {
-    const resp = await client.post<ReauthenticateResponse>("Auth/Reauthenticate", { password } satisfies ReauthenticateRequest)
+  async reauthenticate(request: ReauthenticateRequest) {
+    const resp = await client.post<ReauthenticateResponse>("Auth/Reauthenticate", request)
     return resp.data
   }
 }
@@ -203,6 +213,26 @@ const accountApi = {
   },
   async logoutEverywhere() {
     await client.post("Account/LogoutEverywhere")
+  },
+  async twoFactor() {
+    const resp = await client.get<TwoFactorResponse>("Account/TwoFactor", { background: true })
+    return resp.data
+  },
+  // Needs a recent password, like enabling
+  async setupTwoFactor() {
+    const resp = await client.post<TwoFactorSetupResponse>("Account/TwoFactor/Setup")
+    return resp.data
+  },
+  async enableTwoFactor(request: TwoFactorEnableRequest) {
+    const resp = await client.post<RecoveryCodesResponse>("Account/TwoFactor", request)
+    return resp.data.recoveryCodes
+  },
+  async disableTwoFactor(request: TwoFactorConfirmRequest) {
+    await client.post("Account/TwoFactor/Disable", request)
+  },
+  async replaceRecoveryCodes(request: TwoFactorConfirmRequest) {
+    const resp = await client.post<RecoveryCodesResponse>("Account/TwoFactor/RecoveryCodes", request)
+    return resp.data.recoveryCodes
   },
   // The Android app mints its widgets' token by itself, so network errors raise no alert
   async createDeviceSession(request: DeviceSessionCreateRequest) {
@@ -253,6 +283,9 @@ const adminApi = {
   },
   async resetPassword(id: number, request: AdminPasswordResetRequest) {
     await client.put(`Admin/Users/${id}/Password`, request)
+  },
+  async turnOffTwoFactor(id: number) {
+    await client.delete(`Admin/Users/${id}/TwoFactor`)
   },
   async deleteUser(id: number) {
     await client.delete(`Admin/Users/${id}`)

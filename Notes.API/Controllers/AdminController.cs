@@ -28,6 +28,7 @@ public class AdminController
     NotesDbContext           db,
     ISessionService          sessions,
     PasswordService          passwords,
+    TwoFactorService         twoFactor,
     TimeProvider             time,
     ILogger<AdminController> logger
 ) : ControllerWithUserBase
@@ -92,12 +93,13 @@ public class AdminController
 
         return Ok(new AdminUserData
         {
-            Id         = user.Id,
-            UserName   = user.UserName,
-            IsAdmin    = user.IsAdmin,
-            CreatedAt  = user.CreatedAt,
-            LastSeenAt = null,
-            NoteCount  = 0
+            Id               = user.Id,
+            UserName         = user.UserName,
+            IsAdmin          = user.IsAdmin,
+            TwoFactorEnabled = false,
+            CreatedAt        = user.CreatedAt,
+            LastSeenAt       = null,
+            NoteCount        = 0
         });
     }
 
@@ -179,6 +181,28 @@ public class AdminController
     }
 
     /// <summary>
+    ///     Turns off a user's two-factor authentication, for someone who lost their authenticator app and recovery codes. Their sessions stay.
+    ///     Admins turn off their own in Settings, where it needs a code.
+    /// </summary>
+    [HttpDelete("Users/{id}/TwoFactor")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> TurnOffTwoFactor(uint id, CancellationToken cancellationToken = default)
+    {
+        if (id == UserId)
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.Self, "You can't turn off your own two-factor authentication here.");
+
+        if (!await db.Users.AnyAsync(u => u.Id == id, cancellationToken))
+            return UserNotFound();
+
+        if (await twoFactor.Disable(id, cancellationToken))
+            logger.LogInformation("Admin {AdminId} turned off the two-factor authentication of user {UserId}.", UserId, id);
+
+        return NoContent();
+    }
+
+    /// <summary>
     ///     Deletes a user with all of their sessions, groups and notes. An admin can't delete themselves, and the last admin can't be deleted.
     /// </summary>
     [HttpDelete("Users/{id}")]
@@ -213,10 +237,11 @@ public class AdminController
     private static Expression<Func<UserDbo, AdminUserData>> GetUserMap()
         => u => new()
         {
-            Id        = u.Id,
-            UserName  = u.UserName,
-            IsAdmin   = u.IsAdmin,
-            CreatedAt = u.CreatedAt,
+            Id               = u.Id,
+            UserName         = u.UserName,
+            IsAdmin          = u.IsAdmin,
+            TwoFactorEnabled = u.TwoFactor != null,
+            CreatedAt        = u.CreatedAt,
             LastSeenAt = u.Sessions
                           .OrderByDescending(s => s.LastSeenAt)
                           .Select(s => (DateTime?) s.LastSeenAt)

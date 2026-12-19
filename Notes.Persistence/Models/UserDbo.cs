@@ -38,6 +38,11 @@ public class UserDbo
 
     public DateTime? PasswordChangedAt { get; set; }
 
+    /// <summary>
+    ///     Null while two-factor authentication is off.
+    /// </summary>
+    public virtual TwoFactorDbo? TwoFactor { get; set; }
+
     public virtual ICollection<SessionDbo> Sessions { get; set; } = [];
 
     public virtual ICollection<GroupDbo> Groups { get; set; } = [];
