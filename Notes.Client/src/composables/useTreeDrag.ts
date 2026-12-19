@@ -6,6 +6,10 @@ import { type DropPosition, type FlatEntry, projectDrop } from "@/utils/checklis
 export const INDENT_WIDTH = 24
 // The pointer must move this far before a drag starts, so a click on the handle does nothing
 const startDistance = 4
+// How long a finger must hold an entry before startOnHold drags it (ms), as long as for the notes (NotesGrid)
+const holdDelay = 200
+// A finger that moves further than this during the hold is scrolling
+const holdTolerance = 8
 // Auto-scroll starts this close to the scroller's edge
 const scrollEdge = 48
 // Auto-scroll speed at the very edge, in pixels per frame
@@ -16,6 +20,8 @@ export interface TreeDragOptions {
   container: Readonly<ShallowRef<HTMLElement | null>>
   // The rows shown, the dragged one included; during a drag its descendants must be left out
   rows: () => readonly FlatEntry[]
+  // The horizontal distance of one depth level in the rows; INDENT_WIDTH by default
+  indentWidth?: number
   // The depth of the dragged subtree; 1 for an entry without children
   subtreeDepth: (id: string) => number
   drop: (id: string, position: DropPosition) => void
@@ -36,6 +42,8 @@ interface DragState {
   x: number
   y: number
   started: boolean
+  // Runs during the hold that startOnHold waits for
+  holdTimer?: ReturnType<typeof setTimeout>
   position?: DropPosition
   scroller?: HTMLElement
   frame?: number
@@ -61,6 +69,7 @@ export function useTreeDrag(options: TreeDragOptions) {
   const draggedId = ref<string>()
   const indicator = ref<DropIndicator>()
   let state: DragState | undefined
+  const indentWidth = options.indentWidth ?? INDENT_WIDTH
 
   /**
    * Starts following the pointer; call it on the handle's pointerdown.
@@ -72,12 +81,47 @@ export function useTreeDrag(options: TreeDragOptions) {
 
     // Keeps the focus where it is and stops text selection
     event.preventDefault()
+    follow(event, id, depth)
+  }
+
+  /**
+   * Like `start`, for rows that are dragged by any part of them: a finger drags after a short hold, so swipes still scroll the list. A mouse drags at once.
+   * Needs `onTouchMove` on the container, and no text selection or context menu on the rows, whose long press would cancel the drag.
+   */
+  function startOnHold(event: PointerEvent, id: string, depth: number) {
+    if (event.pointerType === "mouse") {
+      start(event, id, depth)
+      return
+    }
+
+    if (state || !event.isPrimary) {
+      return
+    }
+
+    const held = follow(event, id, depth)
+    held.holdTimer = setTimeout(() => {
+      held.holdTimer = undefined
+      begin(held)
+    }, holdDelay)
+  }
+
+  /**
+   * Keeps the page from scrolling under a finger that drags. It must be bound before the touch starts, or the browser doesn't wait for it.
+   */
+  function onTouchMove(event: TouchEvent) {
+    if (state?.started && event.cancelable) {
+      event.preventDefault()
+    }
+  }
+
+  function follow(event: PointerEvent, id: string, depth: number) {
     state = { id, pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, startDepth: depth, x: event.clientX, y: event.clientY, started: false }
     window.addEventListener("pointermove", onMove)
     window.addEventListener("pointerup", onUp)
     window.addEventListener("pointercancel", onCancel)
     // In the capture phase, so the dialog doesn't close on the Esc that cancels
     window.addEventListener("keydown", onKeydown, true)
+    return state
   }
 
   function onMove(event: PointerEvent) {
@@ -88,7 +132,15 @@ export function useTreeDrag(options: TreeDragOptions) {
     state.x = event.clientX
     state.y = event.clientY
     if (!state.started) {
-      if (Math.hypot(state.x - state.startX, state.y - state.startY) < startDistance) {
+      const distance = Math.hypot(state.x - state.startX, state.y - state.startY)
+      if (state.holdTimer !== undefined) {
+        if (distance > holdTolerance) {
+          end()
+        }
+        return
+      }
+
+      if (distance < startDistance) {
         return
       }
 
@@ -136,7 +188,7 @@ export function useTreeDrag(options: TreeDragOptions) {
       }
     }
 
-    const depth = current.startDepth + Math.round((current.x - current.startX) / INDENT_WIDTH)
+    const depth = current.startDepth + Math.round((current.x - current.startX) / indentWidth)
     const projection = projectDrop(rows, gap, depth, options.subtreeDepth(current.id))
     current.position = projection
     if (!projection) {
@@ -184,9 +236,24 @@ export function useTreeDrag(options: TreeDragOptions) {
 
     const { id, started, position } = state
     end()
+    if (started) {
+      suppressClick()
+    }
+
     if (started && position) {
       options.drop(id, position)
     }
+  }
+
+  // The click that may follow a drag's release would tick the entry under the pointer
+  function suppressClick() {
+    function onClick(event: MouseEvent) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+    window.addEventListener("click", onClick, { capture: true, once: true })
+    setTimeout(() => window.removeEventListener("click", onClick, true), 100)
   }
 
   function onCancel(event: PointerEvent) {
@@ -208,6 +275,7 @@ export function useTreeDrag(options: TreeDragOptions) {
       return
     }
 
+    clearTimeout(state.holdTimer)
     if (state.frame !== undefined) {
       cancelAnimationFrame(state.frame)
     }
@@ -224,5 +292,5 @@ export function useTreeDrag(options: TreeDragOptions) {
 
   onScopeDispose(end)
 
-  return { draggedId, indicator, start, cancel: end }
+  return { draggedId, indicator, start, startOnHold, onTouchMove, cancel: end }
 }

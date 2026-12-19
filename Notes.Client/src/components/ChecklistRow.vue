@@ -178,14 +178,6 @@
     contain-intrinsic-size: auto var(--checklist-row-height);
     content-visibility: auto;
     min-height: var(--checklist-row-height);
-    padding-inline-start: var(--checklist-gutter);
-  }
-
-  /* Takes most of the gutter's width back from the dialog's padding on the other side */
-  @media (max-width: 599.98px) {
-    .checklist-row {
-      margin-inline-end: -16px;
-    }
   }
 
   .checklist-row:focus-within {
@@ -203,6 +195,13 @@
     height: var(--checklist-row-height);
     touch-action: none;
     width: 24px;
+  }
+
+  /* On phones the editor's preview moves the entries instead (ChecklistPreview), which leaves the width to the text */
+  @media (max-width: 599.98px) {
+    .checklist-row__handle {
+      display: none;
+    }
   }
 
   .checklist-row__indent {

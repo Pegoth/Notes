@@ -117,7 +117,7 @@
         </template>
       </v-toolbar>
 
-      <NoteFormatBar v-model:preview="preview" @format="applyFormat" @slider="openSliderDialog" />
+      <NoteFormatBar v-model:preview="preview" :movable="movable" @format="applyFormat" @slider="openSliderDialog" />
 
       <v-divider />
 
@@ -125,7 +125,7 @@
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
         <div v-if="preview" class="note-editor__formatted">
           <div v-if="model.type === 'Text'" class="note-editor__preview text-body-1"><FormattedText :text="model.text ?? ''" /></div>
-          <ChecklistPreview v-else :items="model.items ?? []" :note-id="noteId ?? ''" />
+          <ChecklistPreview v-else :items="model.items ?? []" :movable="movable" :note-id="noteId ?? ''" />
 
           <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis text-body-2 font-italic">{{ t("previewEmpty") }}</div>
         </div>
@@ -238,6 +238,8 @@
   const started = ref(false)
   // The formatted note is shown instead of the text fields; every note opens in edit mode
   const preview = ref(false)
+  // On phones a checklist's preview also moves its entries: the editor has no drag handles there (ChecklistRow), where they would take width and start the back gesture
+  const movable = computed(() => xs.value && model.value?.type === "Checklist")
   // The text field the format bar acts on: the text or a checklist entry, whichever had the focus last
   let formatTarget: HTMLTextAreaElement | undefined
   // The slider creator, with the label it starts from, the names the note's sliders have, and where the slider goes

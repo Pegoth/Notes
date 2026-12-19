@@ -1,11 +1,14 @@
 <template>
-  <div class="checklist-preview">
+  <!-- The touch listener is bound only where entries can be moved: the browser waits for it before it scrolls -->
+  <div ref="root" class="checklist-preview" :class="{ 'checklist-preview--movable': movable }" v-on="movable ? moveListeners : {}">
     <div
       v-for="{ item, depth } in entries"
       :key="item.id"
       class="checklist-preview__entry d-flex align-start"
-      :class="{ 'text-medium-emphasis': item.checked }"
-      :style="{ paddingInlineStart: `${depth * 20}px` }"
+      :class="{ 'text-medium-emphasis': item.checked, 'checklist-preview__entry--dragging': item.id === draggedId }"
+      :data-entry-id="item.id"
+      :style="{ paddingInlineStart: `${depth * PREVIEW_INDENT}px` }"
+      @pointerdown="onPointerDown($event, item.id, depth)"
     >
       <ChecklistChevron
         v-if="item.children.length > 0"
@@ -42,8 +45,14 @@
       </template>
     </div>
 
+    <div
+      v-if="indicator"
+      class="checklist-preview__indicator"
+      :style="{ top: `${indicator.top}px`, insetInlineStart: `${indicator.depth * PREVIEW_INDENT}px` }"
+    />
+
     <!-- A new element for each batch, so the observer reports at once whether the end is still in view -->
-    <div v-if="entries.length < total" :key="limit" ref="more" class="checklist-preview__more" />
+    <div v-if="!movable && entries.length < total" :key="limit" ref="more" class="checklist-preview__more" />
   </div>
 </template>
 
@@ -51,27 +60,55 @@
   import type { ChecklistItemData } from "@/models/api.ts"
   import { useIntersectionObserver } from "@vueuse/core"
   import { useHighlight } from "@/composables/useHighlight.ts"
+  import { useTreeDrag } from "@/composables/useTreeDrag.ts"
   import { useNotesStore } from "@/stores/notes.ts"
-  import { countVisible, flattenVisible, toggleItemChecked, toggleItemCollapsed } from "@/utils/checklistTree.ts"
+  import { countVisible, findItem, flattenVisible, itemsEqual, moveItem, toggleItemChecked, toggleItemCollapsed, treeDepth } from "@/utils/checklistTree.ts"
   import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking and collapsing write to it
     noteId: string
     items: ChecklistItemData[]
+    // Entries can be dragged by any part of them, after a short hold on touch screens (the editor's preview on phones)
+    movable?: boolean
   }>()
 
   // Rows are rendered in batches: a 2000-entry checklist added about 380 ms to the notes page when it rendered every row at once
   const BATCH_SIZE = 100
+  // The indentation of one level
+  const PREVIEW_INDENT = 20
 
   const notesStore = useNotesStore()
   // The filter's terms on the notes page; plain entries need HighlightedText only while there are some
   const highlight = useHighlight()
+  const root = useTemplateRef("root")
   const more = useTemplateRef("more")
   // The rows rendered so far; the next batch comes when the end of the list scrolls into view (in the card or in the page)
   const limit = ref(BATCH_SIZE)
 
-  const entries = computed(() => flattenVisible(props.items, limit.value))
+  const { draggedId, indicator, startOnHold, onTouchMove } = useTreeDrag({
+    container: root,
+    indentWidth: PREVIEW_INDENT,
+    rows: () => entries.value,
+    subtreeDepth: id => {
+      const entry = findItem(props.items, id)
+      return entry ? treeDepth([entry]) : 1
+    },
+    drop: (id, position) => {
+      if (!itemsEqual(moveItem(props.items, id, position), props.items)) {
+        void notesStore.updateNote(props.noteId, note => note.items ? { items: moveItem(note.items, id, position) } : {})
+      }
+    }
+  })
+
+  const moveListeners = {
+    touchmove: onTouchMove,
+    // A long press would open it and cancel the drag
+    contextmenu: (event: Event) => event.preventDefault()
+  }
+
+  // A drag can go to any row, so movable entries are all rendered. The dragged entry's descendants are hidden.
+  const entries = computed(() => flattenVisible(props.items, props.movable ? Infinity : limit.value, draggedId.value))
   const total = computed(() => countVisible(props.items))
   // Some entry shown has children, so every row keeps room for a chevron
   const nested = computed(() => entries.value.some(entry => entry.item.children.length > 0))
@@ -81,6 +118,13 @@
       limit.value += BATCH_SIZE
     }
   }, { rootMargin: "200px" })
+
+  function onPointerDown(event: PointerEvent, id: string, depth: number) {
+    // A slider's track and field have drags and selections of their own
+    if (props.movable && !(event.target as Element).closest(".v-slider, .v-field")) {
+      startOnHold(event, id, depth)
+    }
+  }
 
   // Computed from the stored record, like every other write, not from what the card shows
   function toggleChecked(id: string) {
@@ -116,6 +160,27 @@
     .checklist-preview {
       --checklist-control-width: 40px;
     }
+  }
+
+  /* Nothing to select: a long press must start a drag */
+  .checklist-preview--movable {
+    cursor: grab;
+    position: relative;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  .checklist-preview__entry--dragging {
+    opacity: 0.4;
+  }
+
+  .checklist-preview__indicator {
+    background-color: rgb(var(--v-theme-primary));
+    height: 2px;
+    inset-inline-end: 0;
+    margin-top: -1px;
+    pointer-events: none;
+    position: absolute;
   }
 
   /* Rows out of view skip layout and paint, since a card shows every entry */

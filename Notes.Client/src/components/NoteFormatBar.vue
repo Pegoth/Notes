@@ -103,10 +103,10 @@
 
     <v-spacer />
 
-    <Tooltip location="bottom" :text="preview ? t('edit') : t('preview')">
+    <Tooltip location="bottom" :text="preview ? t('edit') : previewText">
       <template #activator="{ props: tooltipProps }">
         <v-btn
-          :aria-label="t('preview')"
+          :aria-label="previewText"
           :aria-pressed="preview"
           density="comfortable"
           :icon="preview ? 'mdi-pencil-outline' : 'mdi-eye-outline'"
@@ -142,6 +142,11 @@
   import { useTheme } from "vuetify/framework"
   import { FORMAT_COLORS, FORMAT_SIZES, type FormatColor, type FormatCommand } from "@/utils/textFormat.ts"
 
+  const props = defineProps<{
+    // The preview also moves the checklist's entries
+    movable?: boolean
+  }>()
+
   const emit = defineEmits<{
     // A format button or a colour or size from the menus; value is the colour name or the size level
     format: [command: FormatCommand, value?: string]
@@ -168,6 +173,8 @@
 
   const { t } = useI18n()
   const theme = useTheme()
+
+  const previewText = computed(() => props.movable ? t("previewMove") : t("preview"))
 </script>
 
 <style scoped>
@@ -188,6 +195,7 @@
   "code": "Code",
   "slider": "Slider",
   "preview": "Preview",
+  "previewMove": "Preview and move entries (hold and drag)",
   "edit": "Edit",
   "help": "Formatting help",
   "colors": {
@@ -218,6 +226,7 @@
   "code": "Kód",
   "slider": "Csúszka",
   "preview": "Előnézet",
+  "previewMove": "Előnézet és elemek áthelyezése (nyomva tartva húzható)",
   "edit": "Szerkesztés",
   "help": "Formázási súgó",
   "colors": {

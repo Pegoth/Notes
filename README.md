@@ -12,9 +12,9 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
 ## Features
 
-- **Two kinds of notes:** plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. A note can be turned into the other kind and back without losing its entries.
+- **Two kinds of notes:** plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. On phones, the editor's eye button switches from editing to moving: hold an entry anywhere, then drag it. A note can be turned into the other kind and back without losing its entries.
 
-  <p><a href="images/checklist-editor.png"><img src="images/checklist-editor.png" alt="Editing a nested checklist" height="160"></a> <a href="images/checklist-editor-phone.png"><img src="images/checklist-editor-phone.png" alt="Editing a checklist on a phone" height="160"></a></p>
+  <p><a href="images/checklist-editor.png"><img src="images/checklist-editor.png" alt="Editing a nested checklist" height="160"></a> <a href="images/checklist-editor-phone.png"><img src="images/checklist-editor-phone.png" alt="Editing a checklist on a phone" height="160"></a> <a href="images/checklist-move-phone.png"><img src="images/checklist-move-phone.png" alt="Moving a checklist entry on a phone" height="160"></a></p>
 
 - **Organising:** optional groups, which can be reordered and hidden from the home page; pinned notes, which come first; a manual order for everything, set by dragging; and a filter that finds notes by every word you type, ignores accents and forgives small typing errors, and marks what it found.
 

@@ -6,7 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **Checklist editor** (web app): on phones the drag handles are further from the screen's edge, so dragging an entry no longer triggers the back gesture. "Add entry" is as wide as the list, centred, and further from the last entry.
+- **Moving checklist entries on phones** (web app): the drag handles are gone there, where they took width and started the back gesture. The editor's eye button now switches between editing and moving: in the preview, hold an entry anywhere and drag it to a new place or level.
+- **Checklist editor** (web app): "Add entry" is as wide as the list, centred, and further from the last entry.
 
 ## Android app 1.5.1 (2026-12-18)
 
