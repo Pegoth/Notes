@@ -78,7 +78,7 @@ After a rebuild, open pages keep running the previous build from the service wor
 ### Connecting an AI app locally
 
 Start the API and `bun dev`: the sign-in goes through the web app on :9853.
-- **Claude Code:** `claude mcp add --transport http --client-id claude-code notes http://localhost:9853/mcp`, then `/mcp` in Claude Code to sign in. Cloud apps can't reach localhost.
+- **Claude Code:** `claude mcp add --transport http --client-id claude-code notes http://localhost:9853/mcp`, then `claude mcp login notes` in a terminal (both in the same folder). The Connect button of the Claude desktop app refuses a sign-in address that isn't https ("Couldn't sign in"), but it uses the sign-in made in the terminal. Cloud apps can't reach localhost.
 - **MCP Inspector** lists and calls the tools with an access token from Settings → Connected apps:
   ```powershell
   npx @modelcontextprotocol/inspector --cli http://localhost:9853/mcp --header "Authorization: Bearer <token>" --method tools/list --strict
