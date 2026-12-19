@@ -197,6 +197,13 @@
     width: 24px;
   }
 
+  /* On phones the editor's preview moves the entries instead (ChecklistPreview), which leaves the width to the text */
+  @media (max-width: 599.98px) {
+    .checklist-row__handle {
+      display: none;
+    }
+  }
+
   .checklist-row__indent {
     flex: none;
   }
@@ -204,13 +211,20 @@
   .checklist-row__chevron {
     flex: none;
     height: var(--checklist-row-height);
-    width: 32px;
+    width: var(--checklist-chevron-width);
   }
 
   .checklist-row__checkbox {
     flex: none;
     height: var(--checklist-row-height);
     width: 40px;
+  }
+
+  /* As wide as in the preview on touch screens, so the entries stay in place when a phone switches to moving them */
+  @media (max-width: 599.98px) {
+    .checklist-row__checkbox {
+      width: 36px;
+    }
   }
 
   .checklist-row__field {

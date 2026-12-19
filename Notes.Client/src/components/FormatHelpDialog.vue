@@ -14,6 +14,19 @@
 
         <!-- The tags are code, never messages: vue-i18n would read their braces as placeholders -->
         <v-card-text class="format-help">
+          <!-- Phones have no drag handles, and a hold can't be seen from the button -->
+          <v-alert
+            v-if="movable"
+            border="start"
+            border-color="primary"
+            class="mb-4"
+            density="compact"
+            icon="mdi-cursor-move"
+            :text="t('moveText')"
+            :title="t('move')"
+            variant="tonal"
+          />
+
           <p class="mb-4">{{ t("intro") }}</p>
 
           <!-- Two columns, with the example under the name, so the table fits a phone -->
@@ -112,6 +125,11 @@
   import { provideSliders } from "@/composables/useSliders.ts"
   import { FORMAT_COLORS, FORMAT_NAMES, FORMAT_SIZES, type FormatColor, type FormatCommand } from "@/utils/textFormat.ts"
 
+  defineProps<{
+    // The button above the note moves the checklist's entries (NoteFormatBar), which the help explains first
+    movable?: boolean
+  }>()
+
   const { t } = useI18n()
 
   // Each command with both spellings of its tags, and an example of it
@@ -176,6 +194,8 @@
 {
   "title": "Formatting",
   "close": "Close",
+  "move": "Moving entries",
+  "moveText": "Press the button with this icon above the note, then hold an entry anywhere and drag it: up or down to another place, sideways to another level. The pencil button goes back to editing.",
   "intro": "Put text between an opening and a closing tag to format it. The note's cards, its preview and the Android widgets show it formatted; the editor shows the tags.",
   "format": "Format",
   "tags": "Tags",
@@ -226,6 +246,8 @@
 {
   "title": "Formázás",
   "close": "Bezárás",
+  "move": "Elemek áthelyezése",
+  "moveText": "Nyomja meg a jegyzet felett az ilyen ikonú gombot, majd tartson nyomva egy elemet bárhol, és húzza: fel vagy le másik helyre, oldalra másik szintre. A ceruza gombbal térhet vissza a szerkesztéshez.",
   "intro": "A szöveg formázásához tegye egy nyitó és egy záró címke közé. A jegyzet kártyái, előnézete és az Android-widgetek formázva mutatják; a szerkesztő a címkéket mutatja.",
   "format": "Formátum",
   "tags": "Címkék",

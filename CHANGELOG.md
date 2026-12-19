@@ -6,6 +6,11 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.8.0: server and web app (2026-12-19)
+
+- **Moving checklist entries on phones** (web app): the drag handles are gone there, where they took width and started the back gesture. The editor's preview button, with a move icon there, now switches between editing and moving: hold an entry anywhere and drag it to a new place or level. The help explains it first.
+- **Checklist editor** (web app): "Add entry" is as wide as the list, centred, and further from the last entry. The expand and collapse buttons take less width, on touch screens in the notes' cards too.
+
 ## Android app 1.5.1 (2026-12-18)
 
 - **Server address** (Android app): the app no longer comes with a server. On its first start it asks for the address of your Notes server (an app that used the built-in one asks once after the update). A build can still set one with `NotesServerUrl`.
