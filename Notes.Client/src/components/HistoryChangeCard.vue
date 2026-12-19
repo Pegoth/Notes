@@ -36,31 +36,40 @@
         :text="groupName"
       />
 
-      <v-spacer />
+      <!-- Together, so a long group name can't separate them -->
+      <div class="d-flex align-center flex-wrap justify-end ga-1 ms-auto">
+        <template v-for="button in buttons" :key="button.mode">
+          <Tooltip v-if="mobile" location="top" :text="button.text">
+            <template #activator="{ props: tooltipProps }">
+              <v-btn
+                :aria-label="button.text"
+                density="comfortable"
+                :icon="button.icon"
+                size="small"
+                variant="text"
+                v-bind="tooltipProps"
+                @click="emit('restore', change, button.mode)"
+              />
+            </template>
+          </Tooltip>
 
-      <v-btn
-        v-if="actions.includes('undo')"
-        prepend-icon="mdi-undo"
-        size="small"
-        :text="t('undo')"
-        variant="text"
-        @click="emit('restore', change, 'undo')"
-      />
-
-      <v-btn
-        v-if="actions.includes('restore')"
-        prepend-icon="mdi-restore"
-        size="small"
-        :text="change.kind === 'Deleted' ? t('restoreNote') : t('restore')"
-        variant="text"
-        @click="emit('restore', change, 'restore')"
-      />
+          <v-btn
+            v-else
+            :prepend-icon="button.icon"
+            size="small"
+            :text="button.text"
+            variant="text"
+            @click="emit('restore', change, button.mode)"
+          />
+        </template>
+      </div>
     </div>
   </v-card>
 </template>
 
 <script setup lang="ts">
   import type { ChangeKind, NoteChange } from "@/utils/historyState.ts"
+  import { useDisplay } from "vuetify/framework"
   import { diffNote } from "@/utils/noteDiff.ts"
 
   const props = defineProps<{
@@ -78,6 +87,7 @@
   }>()
 
   const { t } = useI18n()
+  const { mobile } = useDisplay()
 
   // The kinds that get a chip
   const kindColors: Partial<Record<ChangeKind, string>> = {
@@ -86,6 +96,10 @@
     Restored: "primary"
   }
   const kindColor = computed(() => kindColors[props.change.kind])
+
+  const buttons = computed(() => props.actions.map(mode => mode === "undo"
+    ? { mode, icon: "mdi-undo", text: t("undo") }
+    : { mode, icon: "mdi-restore", text: props.change.kind === "Deleted" ? t("restoreNote") : t("restore") }))
 
   // An imported note is shown as it was, without marks
   const diff = computed(() => props.change.kind === "Imported" ? diffNote(props.change.after, props.change.after) : diffNote(props.change.before, props.change.after))
