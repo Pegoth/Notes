@@ -114,6 +114,33 @@ public class HistoryTests
     }
 
     [Fact]
+    public async Task DeletedNote_KeepsItsHistory_WhateverItsAge()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(id, title: "Recipe", text: "Flour")]);
+        await client.Push(notes: [Changes.Note(id, 1, deleted: true)]);
+
+        // Far past Maintenance:KeepDeletedForDays and the web session's lifetime
+        factory.Clock.Advance(TimeSpan.FromDays(1000));
+        await client.LoginAsAdmin();
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+
+        Assert.Equal([NoteVersionKind.Created, NoteVersionKind.Deleted], (await client.PullHistory()).Versions.Select(v => v.Kind));
+
+        // The tombstone stayed too, so a device that never saw the delete still gets it, and bringing the note back is a restore
+        var pull = await client.Pull(1);
+        Assert.False(pull.Full);
+        Assert.True(Assert.Single(pull.Notes).Deleted);
+
+        var result = await client.Push(notes: [Changes.Note(id, 2, "Recipe", "Flour")]);
+        Assert.Equal(SyncResultStatus.Applied, result.Notes[0].Status);
+        Assert.Equal(NoteVersionKind.Restored, (await client.PullHistory()).Versions[^1].Kind);
+    }
+
+    [Fact]
     public async Task Edits_OfAnotherSession_AddAVersion()
     {
         await using var factory = new NotesApiFactory();
@@ -269,27 +296,6 @@ public class HistoryTests
     }
 
     [Fact]
-    public async Task PurgedTombstone_TakesItsHistory()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             purged  = Guid.CreateVersion7();
-        var             kept    = Guid.CreateVersion7();
-        await client.LoginAsAdmin();
-        await client.Push(notes: [Changes.Note(purged), Changes.Note(kept)]);
-        await client.Push(notes: [Changes.Note(purged, 1, deleted: true)]);
-
-        // Past Maintenance:KeepDeletedForDays and the web session's lifetime
-        factory.Clock.Advance(TimeSpan.FromDays(91));
-        await client.LoginAsAdmin();
-        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
-
-        var history = await client.PullHistory();
-        Assert.Equal(2, history.PurgedRevision);
-        Assert.Equal([kept], history.Versions.Select(v => v.NoteId));
-    }
-
-    [Fact]
     public async Task RevokedSession_KeepsTheDeviceName()
     {
         await using var factory = new NotesApiFactory();
@@ -307,7 +313,32 @@ public class HistoryTests
     }
 
     [Fact]
-    public async Task Trim_KeepsTheNewestAndEachNotesLatest()
+    public async Task Trim_HoldsTheFloor_AfterKeepVersionsWasRaised()
+    {
+        await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>(NoMerging) { ["History:KeepVersions"] = "10" });
+        var             client  = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(id, text: "1")]);
+        await client.Push(notes: [Changes.Note(id, 1, text: "2")]);
+        await client.Push(notes: [Changes.Note(id, 2, text: "3")]);
+        var floor = (await client.PullHistory()).Versions[1].Id;
+
+        // As a trim with a lower count left it. The clients dropped the first version when the second one came
+        await using (var db = factory.CreateDbContext())
+        {
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.HistoryFloor, floor), Ct);
+        }
+
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+
+        var history = await client.PullHistory();
+        Assert.Equal(floor, history.Floor);
+        Assert.Equal(["2", "3"], history.Versions.Select(v => v.Text));
+    }
+
+    [Fact]
+    public async Task Trim_KeepsTheNewestAndEachLiveNotesLatest()
     {
         await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>(NoMerging) { ["History:KeepVersions"] = "3" });
         var             client  = factory.CreateApiClient();
@@ -333,5 +364,38 @@ public class HistoryTests
         // Nothing more to trim
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
         Assert.Equal(4, (await client.PullHistory()).Versions.Length);
+    }
+
+    [Fact]
+    public async Task Trim_RemovesADeletedNotesHistory_AndThenItsOldTombstone()
+    {
+        await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>(NoMerging) { ["History:KeepVersions"] = "2" });
+        var             client  = factory.CreateApiClient();
+        var             deleted = Guid.CreateVersion7();
+        var             edited  = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(deleted, text: "gone")]);
+        await client.Push(notes: [Changes.Note(deleted, 1, deleted: true)]);
+        await client.Push(notes: [Changes.Note(edited, text: "1")]);
+
+        // Only the delete is left of the note, as one of the two newest versions
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+        Assert.Equal([NoteVersionKind.Deleted, NoteVersionKind.Created], (await client.PullHistory()).Versions.Select(v => v.Kind));
+
+        // Two newer ones push it out, although it is the note's latest
+        await client.Push(notes: [Changes.Note(edited, 3, text: "2")]);
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+        Assert.Equal(["1", "2"], (await client.PullHistory()).Versions.Select(v => v.Text));
+
+        // The tombstone is still too young to purge
+        Assert.True(Assert.Single((await client.Pull(1)).Notes, n => n.Id == deleted).Deleted);
+
+        factory.Clock.Advance(TimeSpan.FromDays(91));
+        await client.LoginAsAdmin();
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+
+        var pull = await client.Pull(1);
+        Assert.True(pull.Full);
+        Assert.Equal([edited], pull.Notes.Select(n => n.Id));
     }
 }

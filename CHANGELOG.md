@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **History of deleted notes** (server and web app): a deleted note's history is no longer removed with the note after `Maintenance:KeepDeletedForDays` (90 days). Only the number of versions counts now (`History:KeepVersions`), so a deleted note can be restored until newer changes push its last version out. The latest version of a note that isn't deleted always stays.
+
 ## 1.9.0: server and web app (2026-12-19)
 
 - **Your own AI** (server and web app): users can connect an AI app (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes over MCP. Connecting opens a page that asks what the app may do: an access level (read only, read and edit, full) or single actions, and the access to each group. The new Connected apps card in Settings has the address and client IDs, the connected apps with Edit and Disconnect, and access tokens for apps without OAuth. The app can search, read and edit notes and, if allowed, delete them, use the history and manage groups; its changes show in History under its name. Off by default. New settings: `Mcp:Enabled`, `Mcp:PublicUrl`, `Mcp:Clients` and `Auth:ConnectorSessionDays` (180).

@@ -30,7 +30,7 @@ public class UserDbo
     public long PurgedRevision { get; set; }
 
     /// <summary>
-    ///     The oldest note version id kept by the last history trim. Older versions are gone, except each note's latest.
+    ///     The oldest note version id kept by the last history trim. Older versions are gone, except a note's latest when it isn't a delete.
     /// </summary>
     public long HistoryFloor { get; set; }
 

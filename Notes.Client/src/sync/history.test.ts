@@ -15,14 +15,14 @@ function version(id: number, noteId: string, kind: HistoryRecord["kind"] = "Edit
 
 describe("versionsToDrop", () => {
   it.each([
-    { name: "nothing below the floor", versions: [version(1, "a"), version(2, "a")], floor: 1, purged: 0, drop: [] },
-    { name: "old versions below the floor", versions: [version(1, "a"), version(2, "a"), version(3, "a")], floor: 3, purged: 0, drop: [1, 2] },
-    { name: "keeps a note's latest below the floor", versions: [version(1, "a"), version(2, "b"), version(3, "b")], floor: 3, purged: 0, drop: [2] },
-    { name: "a purged note's whole history", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 0, purged: 2, drop: [1, 2] },
-    { name: "a delete after the purge stays", versions: [version(1, "a"), version(3, "a", "Deleted")], floor: 0, purged: 2, drop: [] },
-    { name: "a restored note stays", versions: [version(1, "a", "Deleted"), version(2, "a", "Restored")], floor: 0, purged: 5, drop: [] }
-  ])("drops $name", ({ versions, floor, purged, drop }) => {
-    expect(versionsToDrop(versions, floor, purged).toSorted()).toEqual(drop)
+    { name: "nothing from the floor up", versions: [version(1, "a"), version(2, "a")], floor: 1, drop: [] },
+    { name: "old versions below the floor", versions: [version(1, "a"), version(2, "a"), version(3, "a")], floor: 3, drop: [1, 2] },
+    { name: "all but a live note's latest below the floor", versions: [version(1, "a"), version(2, "b"), version(3, "b")], floor: 3, drop: [2] },
+    { name: "a deleted note's whole history below the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 3, drop: [1, 2] },
+    { name: "a deleted note's versions up to the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 2, drop: [1] },
+    { name: "a delete below the floor, but not the restore after it", versions: [version(1, "a", "Deleted"), version(2, "a", "Restored"), version(3, "b")], floor: 3, drop: [1] }
+  ])("drops $name", ({ versions, floor, drop }) => {
+    expect(versionsToDrop(versions, floor).toSorted()).toEqual(drop)
   })
 })
 
@@ -95,7 +95,7 @@ describe("SyncEngine history", () => {
     expect(await texts(b.db)).toEqual(["0", "1", "2", "3", "4"])
   })
 
-  it("drops what the server trimmed and purged", async() => {
+  it("drops what the server trimmed, a deleted note's latest version included", async() => {
     const server = new FakeSyncServer()
     server.mergeWithinMinutes = 0
     const a = device(server)
@@ -110,12 +110,36 @@ describe("SyncEngine history", () => {
     expect(await a.engine.run()).toBe(true)
     expect(await texts(a.db)).toEqual(["kept", "e1", "gone", "e2", "e3", "gone"])
 
+    const b = device(server)
+    const expectHistory = async(expected: string[]) => {
+      expect(await a.engine.syncNow()).toBe(true)
+      expect(await b.engine.syncNow()).toBe(true)
+      expect(server.versions.map(version => version.text)).toEqual(expected)
+      expect(await texts(a.db)).toEqual(expected)
+      expect(await texts(b.db)).toEqual(expected)
+    }
+
+    // e1 and the deleted note's first version are below the floor; the purge leaves the deleted note, which still has its delete
     server.trimHistory(3)
     server.purge()
-    expect(await a.engine.syncNow()).toBe(true)
+    await expectHistory(["kept", "e2", "e3", "gone"])
+    expect(server.notes.get(gone)).toMatchObject({ deleted: true })
 
-    // e1 is below the floor and not its note's latest; the purged note goes whole
-    expect(await texts(a.db)).toEqual(["kept", "e2", "e3"])
+    // A newer version pushes e2 out, the next one e3
+    await editNote(a.db, edited, { text: "e4" })
+    expect(await a.engine.run()).toBe(true)
+    server.trimHistory(3)
+    await expectHistory(["kept", "e3", "gone", "e4"])
+
+    // Two more push the delete out, the latest version of a note as it is; the live note keeps its own
+    await editNote(a.db, edited, { text: "e5" })
+    expect(await a.engine.run()).toBe(true)
+    await editNote(a.db, edited, { text: "e6" })
+    expect(await a.engine.run()).toBe(true)
+    server.trimHistory(3)
+    server.purge()
+    await expectHistory(["kept", "e4", "e5", "e6"])
+    expect(server.notes.has(gone)).toBe(false)
     expect(await a.db.notes.get(kept)).toBeDefined()
   })
 

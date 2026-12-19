@@ -61,6 +61,9 @@ public class ChecklistEntryTests
         await using (var db = factory.CreateDbContext())
         {
             Assert.Equal(0, await db.NoteEntries.CountAsync(Ct));
+
+            // A note with versions left isn't purged
+            await db.NoteVersions.ExecuteDeleteAsync(Ct);
         }
 
         // Past the 90 days of Maintenance:KeepDeletedForDays

@@ -5,6 +5,7 @@ using Notes.API.Interfaces;
 using Notes.API.Models.Configs;
 using Notes.Persistence;
 using Notes.Persistence.Constants;
+using Notes.Persistence.Models.Enums;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -75,8 +76,10 @@ public class MaintenanceService
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
         await DeleteOldOAuthTokens(db, cancellationToken);
-        await PurgeTombstones(db, cancellationToken);
+
+        // First, because a note's tombstone goes only once its versions are gone
         await TrimHistory(db, cancellationToken);
+        await PurgeTombstones(db, cancellationToken);
 
         await db.SetStateValue(StateKeys.LastMaintenance, time.GetUtcNow().UtcDateTime, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
@@ -148,8 +151,9 @@ public class MaintenanceService
     }
 
     /// <summary>
-    ///     Deletes group and note tombstones older than <c>Maintenance:KeepDeletedForDays</c>. Raises the user's <c>PurgedRevision</c> to the highest
-    ///     purged revision, so clients with an older cursor do a full sync instead of missing the deletes.
+    ///     Deletes group and note tombstones older than <c>Maintenance:KeepDeletedForDays</c>, except those of notes that still have versions: the note can be
+    ///     restored until <see cref="TrimHistory" /> removes its last one. Raises the user's <c>PurgedRevision</c> to the highest purged revision, so clients with
+    ///     an older cursor do a full sync instead of missing the deletes.
     /// </summary>
     private async Task PurgeTombstones(NotesDbContext db, CancellationToken cancellationToken)
     {
@@ -159,7 +163,7 @@ public class MaintenanceService
         var cutoff  = time.GetUtcNow().UtcDateTime - keepFor;
 
         var userIds = await db.Users
-                              .Where(u => u.Groups.Any(g => g.DeletedAt < cutoff) || u.Notes.Any(n => n.DeletedAt < cutoff))
+                              .Where(u => u.Groups.Any(g => g.DeletedAt < cutoff) || u.Notes.Any(n => n.DeletedAt < cutoff && !db.NoteVersions.Any(v => v.NoteId == n.Id)))
                               .Select(u => u.Id)
                               .ToListAsync(cancellationToken);
 
@@ -170,7 +174,7 @@ public class MaintenanceService
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
             var groups = db.Groups.Where(g => g.UserId == userId && g.DeletedAt < cutoff);
-            var notes  = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff);
+            var notes  = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff && !db.NoteVersions.Any(v => v.NoteId == n.Id));
             var highest = Math.Max(await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0,
                                    await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0);
 
@@ -189,18 +193,19 @@ public class MaintenanceService
     }
 
     /// <summary>
-    ///     Keeps each user's newest <c>History:KeepVersions</c> note versions and every note's latest one, and deletes the rest. Raises the user's
-    ///     <c>HistoryFloor</c> to the oldest version kept by the count, so clients drop the same versions from their copy.
+    ///     Keeps each user's newest <c>History:KeepVersions</c> note versions and the latest one of every note that isn't deleted, and deletes the rest, whatever
+    ///     their age. Raises the user's <c>HistoryFloor</c> to the oldest version kept by the count, so clients drop the same versions from their copy.
     /// </summary>
     private async Task TrimHistory(NotesDbContext db, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("maintenance.trim_history");
 
         var keep = historyConfig.CurrentValue.KeepVersions ?? DefaultKeepVersions;
-        var userIds = await db.NoteVersions
-                              .GroupBy(v => v.UserId)
-                              .Where(g => g.Count() > keep)
-                              .Select(g => g.Key)
+
+        // Clients always apply the floor, so it holds here too when the count alone has nothing to trim (after KeepVersions was raised)
+        var userIds = await db.Users
+                              .Where(u => u.HistoryFloor > 0 || db.NoteVersions.Count(v => v.UserId == u.Id) > keep)
+                              .Select(u => u.Id)
                               .ToListAsync(cancellationToken);
 
         var trimmed = 0;
@@ -209,15 +214,21 @@ public class MaintenanceService
             // Immediate transaction, so a pull sees the versions and the floor change together
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-            var floor = await db.NoteVersions
-                                .Where(v => v.UserId == userId)
-                                .OrderByDescending(v => v.Id)
-                                .Skip(keep - 1)
-                                .Select(v => v.Id)
-                                .FirstAsync(cancellationToken);
+            // 0 when the user has fewer versions
+            var oldestKept = await db.NoteVersions
+                                     .Where(v => v.UserId == userId)
+                                     .OrderByDescending(v => v.Id)
+                                     .Skip(keep - 1)
+                                     .Select(v => v.Id)
+                                     .FirstOrDefaultAsync(cancellationToken);
 
+            var floor = Math.Max(oldestKept, await db.Users.Where(u => u.Id == userId).Select(u => u.HistoryFloor).FirstOrDefaultAsync(cancellationToken));
+
+            // The client's versionsToDrop is the same rule. A delete is the latest version only while the note is deleted
             trimmed += await db.NoteVersions
-                               .Where(v => v.UserId == userId && v.Id < floor && db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id))
+                               .Where(v => v.UserId == userId
+                                        && v.Id < floor
+                                        && (v.Kind == NoteVersionKind.Deleted || db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id)))
                                .ExecuteDeleteAsync(cancellationToken);
 
             await db.Users
