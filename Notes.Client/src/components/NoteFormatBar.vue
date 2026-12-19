@@ -109,7 +109,7 @@
           :aria-label="previewText"
           :aria-pressed="preview"
           density="comfortable"
-          :icon="preview ? 'mdi-pencil-outline' : 'mdi-eye-outline'"
+          :icon="preview ? 'mdi-pencil-outline' : (movable ? 'mdi-cursor-move' : 'mdi-eye-outline')"
           size="small"
           variant="text"
           v-bind="tooltipProps"
@@ -118,7 +118,7 @@
       </template>
     </Tooltip>
 
-    <FormatHelpDialog>
+    <FormatHelpDialog :movable="movable">
       <template #activator="{ props: dialogProps }">
         <Tooltip location="bottom" :text="t('help')">
           <template #activator="{ props: tooltipProps }">
@@ -195,7 +195,7 @@
   "code": "Code",
   "slider": "Slider",
   "preview": "Preview",
-  "previewMove": "Preview and move entries (hold and drag)",
+  "previewMove": "Move entries and preview",
   "edit": "Edit",
   "help": "Formatting help",
   "colors": {
@@ -226,7 +226,7 @@
   "code": "Kód",
   "slider": "Csúszka",
   "preview": "Előnézet",
-  "previewMove": "Előnézet és elemek áthelyezése (nyomva tartva húzható)",
+  "previewMove": "Elemek áthelyezése és előnézet",
   "edit": "Szerkesztés",
   "help": "Formázási súgó",
   "colors": {

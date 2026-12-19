@@ -678,6 +678,13 @@
 </script>
 
 <style scoped>
+  /* On phones the content starts where the title does */
+  @media (max-width: 599.98px) {
+    .note-editor__body {
+      padding-inline: 16px;
+    }
+  }
+
   .note-editor__title :deep(input) {
     font-size: 1.25rem;
   }

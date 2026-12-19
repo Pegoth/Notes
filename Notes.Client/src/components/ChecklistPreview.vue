@@ -12,7 +12,7 @@
     >
       <ChecklistChevron
         v-if="item.children.length > 0"
-        class="checklist-preview__control"
+        class="checklist-preview__chevron"
         :collapsed="item.collapsed"
         density="comfortable"
         size="small"
@@ -26,11 +26,11 @@
       <div v-else-if="isSliderOnly(item.text)" class="checklist-preview__slider"><FormattedText :text="item.text" /></div>
 
       <template v-else>
-        <div v-if="nested && item.children.length === 0" class="checklist-preview__control" />
+        <div v-if="nested && item.children.length === 0" class="checklist-preview__chevron" />
 
         <ChecklistCheckbox
           :checked="item.checked"
-          class="checklist-preview__control"
+          class="checklist-preview__checkbox"
           density="comfortable"
           size="small"
           @click="toggleChecked(item.id)"
@@ -152,13 +152,15 @@
   /* A row is one line of text, spaced like the lines of a text note (16 px text at line height 1.5) */
   .checklist-preview {
     --checklist-row-height: 24px;
-    --checklist-control-width: 28px;
+    --checklist-chevron-width: 28px;
+    --checklist-checkbox-width: 28px;
   }
 
-  /* Wider controls on touch screens; the entry's text ticks it too */
+  /* A wider checkbox on touch screens (the entry's text ticks it too), and a narrower chevron, as in the editor */
   @media (pointer: coarse) {
     .checklist-preview {
-      --checklist-control-width: 40px;
+      --checklist-chevron-width: 24px;
+      --checklist-checkbox-width: 36px;
     }
   }
 
@@ -190,10 +192,16 @@
     line-height: 1.5;
   }
 
-  .checklist-preview__control {
+  .checklist-preview__chevron {
     flex: none;
     height: var(--checklist-row-height);
-    width: var(--checklist-control-width);
+    width: var(--checklist-chevron-width);
+  }
+
+  .checklist-preview__checkbox {
+    flex: none;
+    height: var(--checklist-row-height);
+    width: var(--checklist-checkbox-width);
   }
 
   /* Centred in a row as tall as the others */

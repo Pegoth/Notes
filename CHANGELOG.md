@@ -6,8 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **Moving checklist entries on phones** (web app): the drag handles are gone there, where they took width and started the back gesture. The editor's eye button now switches between editing and moving: in the preview, hold an entry anywhere and drag it to a new place or level.
-- **Checklist editor** (web app): "Add entry" is as wide as the list, centred, and further from the last entry.
+- **Moving checklist entries on phones** (web app): the drag handles are gone there, where they took width and started the back gesture. The editor's preview button, with a move icon there, now switches between editing and moving: hold an entry anywhere and drag it to a new place or level. The help explains it first.
+- **Checklist editor** (web app): "Add entry" is as wide as the list, centred, and further from the last entry. The expand and collapse buttons take less width, on touch screens in the notes' cards too.
 
 ## Android app 1.5.1 (2026-12-18)
 

@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" class="checklist-editor">
+  <div ref="root" class="checklist-editor" :class="{ 'checklist-editor--flat': !nested }">
     <!-- The handlers are the same functions for every row (the events carry the id), so a change re-renders only the rows it touches -->
     <ChecklistRow
       v-for="{ item, depth } in rows"
@@ -105,6 +105,9 @@
 
   // During a drag the dragged entry's descendants are hidden
   const rows = computed(() => flattenVisible(tree.value, Infinity, draggedId.value))
+
+  // Some entry shown has children, so the rows need room for a chevron
+  const nested = computed(() => rows.value.some(row => row.item.children.length > 0))
 
   function update(items: ChecklistItemData[]) {
     emit("update:items", items)
@@ -250,7 +253,16 @@
 
 <style scoped>
   .checklist-editor {
+    --checklist-chevron-width: 24px;
+
     position: relative;
+  }
+
+  /* Only on phones, where the width matters: elsewhere the list would jump when Tab indents its first entry */
+  @media (max-width: 599.98px) {
+    .checklist-editor--flat {
+      --checklist-chevron-width: 0px;
+    }
   }
 
   .checklist-editor__indicator {
