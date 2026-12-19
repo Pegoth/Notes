@@ -40,14 +40,15 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Status
 
-- **Released:** server and web app 1.8.0 (`v1.8.0` on `58504a2`, 2026-12-19); Android app 1.5.1 (`android-v1.5.1` on `a04bdbd`, 2026-12-18).
-- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.8.0 image is up to the user.
+- **Released:** server and web app 1.8.1 (`v1.8.1` on `d705f01`, 2026-12-19); Android app 1.5.1 (`android-v1.5.1` on `a04bdbd`, 2026-12-18).
+- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.8.1 image is up to the user.
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
   - Sliders and calculations (1.6.0, app 1.5.0) were checked in the built-in browser at 800 px and 375×812, and by the user on the dev stack (browser and the emulator's Debug build). The widgets' calculations are covered by the C# tests; no check on a placed widget is recorded.
   - History (1.7.0, 1.7.1) was checked in the built-in browser at desktop width and 375×812 with a second session from PowerShell, not on the phone or in the Android app.
   - Moving checklist entries on phones (1.8.0) was checked with simulated touches in Playwright at 375×812, not on the phone or in the Android app: whether a hold near the screen's edge still starts the back gesture is to be seen. `images/android-app.png` still shows the wider expand/collapse column of the cards (retaking it needs the emulator). The run of `build_deploy.yml` for `v1.8.0` wasn't checked.
+  - The History buttons as icons on phones (1.8.1) were checked in Playwright at 375×812 (one row, the tooltip, the undo dialog) and 1280×860, not on the phone or in the Android app. The run of `build_deploy.yml` for `v1.8.1` wasn't checked.
   - App 1.5.1 (no built-in server) was checked on the emulator with a local Release build installed over a Debug build without a stored server: the server prompt, the "Choose a server" view, saving a server, login, sync and a widget refresh. The CI run of `android-v1.5.1` isn't checked, nor the phone, which asks for its server once after this update. The `NOTES_SERVER_URL` repository variable must stay unset, or the APK carries the address again; whether it is set wasn't checked (`gh` isn't installed).
   - The phone ran a manual-run 1.4.0 build, installed by hand, so its first self-update to a CI release asks for the system confirmation once. Whether Play Protect asks about the CI-signed APK is still to be seen.
 - **In progress:** nothing.
