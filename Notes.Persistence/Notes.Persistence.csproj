@@ -14,6 +14,9 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite.Core" Version="11.0.1" />
+        <!-- Brought in by OpenIddict in a vulnerable version (CVE-2026-128145): remove once it depends on 10.0.16 or later -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
+        <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
         <PackageReference Include="SQLite3MC.PCLRaw.bundle" Version="2.8.0" />
     </ItemGroup>
 </Project>

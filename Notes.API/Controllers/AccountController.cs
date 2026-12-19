@@ -81,7 +81,7 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Changes the current user's password and revokes every other session, except this session's children.
+    ///     Changes the current user's password and revokes every other session, connected AI apps included, except this session's children.
     /// </summary>
     [HttpPut("Password")]
     [EnableRateLimiting(RateLimitPolicies.Login)]
@@ -115,7 +115,7 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Lists the current user's unexpired sessions, most recently used first.
+    ///     Lists the current user's unexpired sessions, most recently used first. Connected AI apps have their own list.
     /// </summary>
     [HttpGet("Sessions")]
     [ProducesResponseType<SessionData[]>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
@@ -126,7 +126,7 @@ public class AccountController
         var now       = time.GetUtcNow().UtcDateTime;
 
         var result = await db.Sessions
-                             .Where(s => s.UserId == userId && s.ExpiresAt > now)
+                             .Where(s => s.UserId == userId && s.ExpiresAt > now && s.Kind != SessionKind.Connector)
                              .OrderByDescending(s => s.LastSeenAt)
                              .ThenByDescending(s => s.Id)
                              .Select(s => new SessionData
@@ -168,7 +168,7 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Revokes every session of the current user, including this one, and clears the cookie.
+    ///     Revokes every session of the current user, including this one and the connected AI apps, and clears the cookie.
     /// </summary>
     [HttpPost("LogoutEverywhere")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

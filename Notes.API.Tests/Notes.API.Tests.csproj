@@ -27,6 +27,10 @@
         <Compile Include="..\Notes.Droid\Formatting\Calc.cs" Link="Droid\Calc.cs" />
         <None Include="..\Notes.Client\src\utils\textFormat.cases.json" Link="Droid\textFormat.cases.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+    <!-- The sort key cases the SPA's keys are tested against -->
+    <ItemGroup>
+        <None Include="..\Notes.Client\src\sync\keys.cases.json" Link="keys.cases.json" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
     <!-- The app's choice of the release to offer -->
     <ItemGroup>
         <Compile Include="..\Notes.Droid\Update\UpdateSelection.cs" Link="Droid\UpdateSelection.cs" />

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import cases from "./keys.cases.json"
 import { compareByKey, compareOrdinal, isValidKey, keyBetween, keyForDrop, repairTies } from "./keys.ts"
 
 function note(id: string, sortKey: string) {
@@ -171,5 +172,29 @@ describe("keyForDrop", () => {
 
   it("needs no key when the note is alone", () => {
     expect(keyForDrop([all[0]!], all, 0)).toBeUndefined()
+  })
+})
+
+// Shared with the server's SortKeys, which places what AI apps add and move
+describe("keys.cases.json", () => {
+  it("checks keys", () => {
+    for (const { key, valid } of cases.valid) {
+      expect(isValidKey(key), key).toBe(valid)
+    }
+  })
+
+  it("makes keys between neighbours", () => {
+    for (const { previous, following, key } of cases.between) {
+      expect(keyBetween(previous, following[0], following.slice(1)), `${previous} and ${following}`).toBe(key)
+    }
+  })
+
+  it("makes keys beside a neighbour", () => {
+    for (const { others, neighbour, after, key } of cases.beside) {
+      const all = others.map((sortKey, i) => note(String(i).padStart(3, "0"), sortKey))
+      const moved = note("moved", "a0")
+      const displayed = after ? [all[neighbour]!, moved] : [moved, all[neighbour]!]
+      expect(keyForDrop(displayed, [...all, moved], after ? 1 : 0), `${others} at ${neighbour}`).toBe(key)
+    }
   })
 })

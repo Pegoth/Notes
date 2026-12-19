@@ -9,6 +9,16 @@
 
 
 
+export interface AccessTokenCreateRequest {
+    name: string;
+    permissions: ConnectionPermissionsData;
+}
+
+export interface AccessTokenCreateResponse {
+    connection: ConnectionData;
+    token: string;
+}
+
 export interface AdminPasswordResetRequest {
     newPassword: string;
 }
@@ -51,6 +61,72 @@ export interface ChecklistItemData {
     children: ChecklistItemData[];
 }
 
+export type ConnectionAction = "CreateNotes" | "EditNotes" | "TickEntries" | "OrganizeNotes" | "DeleteNotes" | "ViewHistory" | "RestoreVersions" | "ManageGroups" | "DeleteGroups";
+
+export interface ConnectionApproveRequest {
+    clientId: string;
+    redirectUri: string;
+    codeChallenge: string;
+    name: string;
+    permissions: ConnectionPermissionsData;
+}
+
+export interface ConnectionApproveResponse {
+    ticket: string;
+}
+
+export interface ConnectionClientData {
+    id: string;
+    name: string;
+}
+
+export interface ConnectionData {
+    id: number;
+    name: string;
+    clientId?: string | null;
+    clientName?: string | null;
+    permissions: ConnectionPermissionsData;
+    createdAt: string;
+    lastSeenAt: string;
+    expiresAt: string;
+}
+
+export interface ConnectionGroupData {
+    groupId: string;
+    access: GroupAccess;
+}
+
+export interface ConnectionGroupOptionData {
+    id: string;
+    name: string;
+}
+
+export interface ConnectionPermissionsData {
+    actions: ConnectionAction[];
+    otherGroups: GroupAccess;
+    ungrouped: GroupAccess;
+    groups: ConnectionGroupData[];
+}
+
+export interface ConnectionRequestResponse {
+    client: ConnectionClientData;
+    groups: ConnectionGroupOptionData[];
+    connections: ConnectionData[];
+}
+
+export interface ConnectionsResponse {
+    enabled: boolean;
+    mcpUrl?: string | null;
+    clients: ConnectionClientData[];
+    groups: ConnectionGroupOptionData[];
+    connections: ConnectionData[];
+}
+
+export interface ConnectionUpdateRequest {
+    name: string;
+    permissions: ConnectionPermissionsData;
+}
+
 export interface DeviceSessionCreateRequest {
     deviceName: string;
 }
@@ -65,6 +141,8 @@ export interface ErrorResponse {
     code: string;
     message?: string | null;
 }
+
+export type GroupAccess = "None" | "Read" | "Full";
 
 export interface GroupChangeData {
     id: string;
@@ -207,7 +285,7 @@ export interface SessionData {
     parentSessionId?: number | null;
 }
 
-export type SessionKind = "Web" | "App" | "Device";
+export type SessionKind = "Web" | "App" | "Device" | "Connector";
 
 export interface SyncPullResponse {
     cursor: number;

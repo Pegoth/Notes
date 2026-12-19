@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.DependencyInjection;
 using Notes.API.Interfaces;
+using Notes.API.Models.Auth.Enums;
 using Notes.API.Models.Responses.Account;
 using Notes.API.Models.Responses.Account.Sub;
 using Notes.API.Models.Responses.Auth;
@@ -34,7 +35,7 @@ public class AccountTests
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await app.Get("/api/Auth/Me")).StatusCode);
-        Assert.NotNull(await sessions.Validate(device.Token, true, Ct));
+        Assert.NotNull(await sessions.Validate(device.Token, SessionTokenType.Device, Ct));
         await (await browser.Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.Unauthorized);
 
         await (await browser.LoginRaw(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword)).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.InvalidCredentials);
@@ -133,10 +134,11 @@ public class AccountTests
         var device = await response.ReadJson<DeviceSessionCreateResponse>();
 
         // Valid only through the Device scheme
-        var validated = await sessions.Validate(device.Token, true, Ct);
+        var validated = await sessions.Validate(device.Token, SessionTokenType.Device, Ct);
         Assert.NotNull(validated);
         Assert.Equal(SessionKind.Device, validated.Session.Kind);
-        Assert.Null(await sessions.Validate(device.Token, false, Ct));
+        Assert.Null(await sessions.Validate(device.Token, SessionTokenType.Cookie, Ct));
+        Assert.Null(await sessions.Validate(device.Token, SessionTokenType.Connector, Ct));
         await (await factory.CreateClientWithToken(device.Token).Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.Unauthorized);
 
         var listed = await client.GetJson<SessionData[]>("/api/Account/Sessions");
@@ -144,7 +146,7 @@ public class AccountTests
 
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostJson("/api/Auth/Logout")).StatusCode);
 
-        Assert.Null(await sessions.Validate(device.Token, true, Ct));
+        Assert.Null(await sessions.Validate(device.Token, SessionTokenType.Device, Ct));
         await using var db = factory.CreateDbContext();
         Assert.False(db.Sessions.Any(s => s.Id == device.SessionId));
     }
@@ -160,8 +162,8 @@ public class AccountTests
         var first  = await (await client.PostJson("/api/Account/DeviceSession", new { deviceName = "Pixel" })).ReadJson<DeviceSessionCreateResponse>();
         var second = await (await client.PostJson("/api/Account/DeviceSession", new { deviceName = "Pixel" })).ReadJson<DeviceSessionCreateResponse>();
 
-        Assert.Null(await sessions.Validate(first.Token, true, Ct));
-        Assert.NotNull(await sessions.Validate(second.Token, true, Ct));
+        Assert.Null(await sessions.Validate(first.Token, SessionTokenType.Device, Ct));
+        Assert.NotNull(await sessions.Validate(second.Token, SessionTokenType.Device, Ct));
     }
 
     [Fact]

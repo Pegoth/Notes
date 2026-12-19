@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AccessTokenDialog: typeof import('./components/AccessTokenDialog.vue')['default']
     AddUserDialog: typeof import('./components/AddUserDialog.vue')['default']
     AlertHolder: typeof import('./components/AlertHolder.vue')['default']
     CalcValue: typeof import('./components/CalcValue.vue')['default']
@@ -21,6 +22,10 @@ declare module 'vue' {
     ChecklistRow: typeof import('./components/ChecklistRow.vue')['default']
     CodeBlock: typeof import('./components/CodeBlock.vue')['default']
     ConfirmDialog: typeof import('./components/ConfirmDialog.vue')['default']
+    ConnectionDialog: typeof import('./components/ConnectionDialog.vue')['default']
+    ConnectionNameField: typeof import('./components/ConnectionNameField.vue')['default']
+    ConnectionPermissions: typeof import('./components/ConnectionPermissions.vue')['default']
+    CopyField: typeof import('./components/CopyField.vue')['default']
     DarkModeToggle: typeof import('./components/DarkModeToggle.vue')['default']
     FormatHelpDialog: typeof import('./components/FormatHelpDialog.vue')['default']
     FormattedText: typeof import('./components/FormattedText.vue')['default']
@@ -47,6 +52,7 @@ declare module 'vue' {
     SettingsAbout: typeof import('./components/SettingsAbout.vue')['default']
     SettingsAccount: typeof import('./components/SettingsAccount.vue')['default']
     SettingsAndroid: typeof import('./components/SettingsAndroid.vue')['default']
+    SettingsConnections: typeof import('./components/SettingsConnections.vue')['default']
     SettingsDevice: typeof import('./components/SettingsDevice.vue')['default']
     SettingsGroups: typeof import('./components/SettingsGroups.vue')['default']
     SettingsSessions: typeof import('./components/SettingsSessions.vue')['default']

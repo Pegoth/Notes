@@ -47,4 +47,9 @@ public class SessionDbo
     public virtual SessionDbo? ParentSession { get; set; }
 
     public virtual ICollection<SessionDbo> ChildSessions { get; set; } = [];
+
+    /// <summary>
+    ///     Only for <see cref="SessionKind.Connector" /> sessions.
+    /// </summary>
+    public virtual ConnectionDbo? Connection { get; set; }
 }

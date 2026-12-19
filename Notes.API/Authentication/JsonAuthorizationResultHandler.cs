@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Policy;
 using Notes.API.Interfaces;
@@ -6,7 +7,8 @@ using Notes.API.Utils;
 namespace Notes.API.Authentication;
 
 /// <summary>
-///     Answers failed authorization with an <see cref="Models.Responses.ErrorResponse" /> body instead of a challenge or forbid.
+///     Answers failed authorization with an <see cref="Models.Responses.ErrorResponse" /> body instead of a challenge or forbid. Only AI apps get a real challenge,
+///     because its <c>WWW-Authenticate</c> header tells them where to sign in.
 /// </summary>
 public class JsonAuthorizationResultHandler(ISessionService sessions) : IAuthorizationMiddlewareResultHandler
 {
@@ -15,6 +17,12 @@ public class JsonAuthorizationResultHandler(ISessionService sessions) : IAuthori
         if (authorizeResult.Succeeded)
         {
             await next(context);
+            return;
+        }
+
+        if (authorizeResult.Challenged && policy.AuthenticationSchemes.Contains(SessionSchemes.Connector))
+        {
+            await context.ChallengeAsync(SessionSchemes.Connector);
             return;
         }
 

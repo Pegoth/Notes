@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using Notes.API.Models.Auth;
+using Notes.API.Models.Auth.Enums;
 using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
 
@@ -30,13 +31,24 @@ public interface ISessionService
     );
 
     /// <summary>
-    ///     Resolves a token to its session, using the cache. Slides the expiry when the session was last seen more than an hour ago.
+    ///     Creates the session of a connected AI app, with its permissions. The token is only of use for access tokens: OAuth connections are found by their id.
+    /// </summary>
+    Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Resolves a token to its session, using the cache. Slides the expiry when the session was last seen more than an hour ago (5 minutes for AI apps).
     /// </summary>
     /// <param name="token">The token from the cookie or the Authorization header.</param>
-    /// <param name="device">True to accept only device sessions, false to accept only web and app sessions.</param>
+    /// <param name="type">Where the token came from. Sessions of other kinds aren't accepted.</param>
     /// <param name="cancellationToken">Cancels the database access.</param>
     /// <returns>Null when the token is malformed, unknown, expired or of the wrong kind.</returns>
-    Task<SessionValidationResult?> Validate(string token, bool device, CancellationToken cancellationToken);
+    Task<SessionValidationResult?> Validate(string token, SessionTokenType type, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     The session of a connected AI app by its id, which its OAuth tokens carry. Otherwise like <see cref="Validate" />.
+    /// </summary>
+    /// <returns>Null when the connection is gone or expired, or the session is of another kind.</returns>
+    Task<SessionValidationResult?> ValidateConnection(uint sessionId, CancellationToken cancellationToken);
 
     /// <summary>
     ///     Deletes the matching sessions (their child sessions go by cascade) and invalidates the cache.

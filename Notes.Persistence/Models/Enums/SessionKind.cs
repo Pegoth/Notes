@@ -4,5 +4,14 @@ public enum SessionKind
 {
     Web,
     App,
-    Device
+
+    /// <summary>
+    ///     A widget's read-only session.
+    /// </summary>
+    Device,
+
+    /// <summary>
+    ///     A connected AI app.
+    /// </summary>
+    Connector
 }

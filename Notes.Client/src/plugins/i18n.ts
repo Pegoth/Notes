@@ -65,6 +65,7 @@ const i18n = createI18n({
       pages: {
         "/": "Notes",
         "/admin": "Admin",
+        "/connect": "Connect an app",
         "/groups": "Groups",
         "/history": "History",
         "/login": "Log in",
@@ -108,6 +109,7 @@ const i18n = createI18n({
       pages: {
         "/": "Jegyzetek",
         "/admin": "Adminisztráció",
+        "/connect": "Alkalmazás csatlakoztatása",
         "/groups": "Csoportok",
         "/history": "Előzmények",
         "/login": "Bejelentkezés",

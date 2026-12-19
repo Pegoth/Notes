@@ -251,7 +251,8 @@
   "kinds": {
     "Web": "Browser",
     "App": "Android app",
-    "Device": "Home screen widget"
+    "Device": "Home screen widget",
+    "Connector": "Connected app"
   }
 }
 </i18n>
@@ -268,7 +269,8 @@
   "kinds": {
     "Web": "Böngésző",
     "App": "Android alkalmazás",
-    "Device": "Kezdőképernyő-modul"
+    "Device": "Kezdőképernyő-modul",
+    "Connector": "Csatlakoztatott alkalmazás"
   }
 }
 </i18n>

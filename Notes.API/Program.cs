@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -15,7 +16,9 @@ using Microsoft.OpenApi;
 using Notes.API.Authentication;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
+using Notes.API.Mcp;
 using Notes.API.Models.Configs;
+using Notes.API.Models.Connections;
 using Notes.API.Models.Responses;
 using Notes.API.Services;
 using Notes.API.Utils;
@@ -47,6 +50,12 @@ builder.Services
        .Configure<HistoryConfig>(builder.Configuration.GetSection("History"))
        .Configure<ForwardedHeadersConfig>(builder.Configuration.GetSection("ForwardedHeaders"));
 
+// AI apps may connect only when this is on. It decides what gets registered, so it is read once
+var mcpConfig  = builder.Configuration.GetSection("Mcp").Get<McpConfig>() ?? new();
+var mcpEnabled = mcpConfig.Enabled is true;
+mcpConfig.Validate();
+builder.Services.AddSingleton(mcpConfig);
+
 // Setup DB connection
 var dbLocation = builder.Configuration.GetValue<string?>("Database");
 if (string.IsNullOrEmpty(dbLocation))
@@ -77,7 +86,8 @@ builder.Services
                                       .AddHttpClientInstrumentation()
                                       .AddRuntimeInstrumentation())
        .WithTracing(tracing => tracing.AddSource(Telemetry.ActivitySourceName)
-                                      .AddAspNetCoreInstrumentation(options => options.Filter = context => context.Request.Path.StartsWithSegments("/api"))
+                                      .AddAspNetCoreInstrumentation(options => options.Filter = context => context.Request.Path.StartsWithSegments("/api")
+                                                                                                        || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath))
                                       .AddHttpClientInstrumentation()
                                       .AddEntityFrameworkCoreInstrumentation());
 
@@ -119,21 +129,30 @@ builder.Services
        .AddSingleton<PasswordService>()
        .AddScoped<ISyncService, SyncService>()
        .AddScoped<IHistoryService, HistoryService>()
+       .AddScoped<ConnectionService>()
        .AddSingleton<IMaintenanceService, MaintenanceService>()
        .AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())
        .AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>()
        .AddSingleton<IAuthorizationHandler, FreshSessionHandler>();
 
-// Setup authentication, one handler for cookie sessions (SPA and app) and device tokens (widget)
+// Setup authentication, one handler for cookie sessions (SPA and app) and device tokens (widget), another for AI apps
 builder.Services
        .AddAuthentication(SessionSchemes.SessionOrDevice)
        .AddScheme<SessionAuthenticationOptions, SessionAuthenticationHandler>(SessionSchemes.Session, options => options.IsDevice = false)
        .AddScheme<SessionAuthenticationOptions, SessionAuthenticationHandler>(SessionSchemes.Device, options => options.IsDevice  = true)
        .AddPolicyScheme(SessionSchemes.SessionOrDevice,
                         null,
-                        options => options.ForwardDefaultSelector = context => SessionAuthenticationHandler.GetDeviceToken(context.Request) is null
-                                                                                   ? SessionSchemes.Session
-                                                                                   : SessionSchemes.Device);
+                        options => options.ForwardDefaultSelector = context => mcpEnabled && context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath)
+                                                                                   ? SessionSchemes.Connector
+                                                                                   : SessionAuthenticationHandler.GetDeviceToken(context.Request) is null
+                                                                                       ? SessionSchemes.Session
+                                                                                       : SessionSchemes.Device);
+
+if (mcpEnabled)
+{
+    builder.Services.AddConnectors(mcpConfig, builder.Configuration.GetSection("Auth").Get<AuthConfig>() ?? new());
+    builder.Services.AddMcpTools();
+}
 
 var sessionPolicy = new AuthorizationPolicyBuilder(SessionSchemes.Session).RequireAuthenticatedUser().Build();
 builder.Services
@@ -144,21 +163,46 @@ builder.Services
                   policy => policy.AddAuthenticationSchemes(SessionSchemes.Device)
                                   .RequireAuthenticatedUser()
                                   .RequireClaim(SessionClaims.SessionKind, nameof(SessionKind.Device)))
+       .AddPolicy(SessionPolicies.Fresh,
+                  policy => policy.AddAuthenticationSchemes(SessionSchemes.Session)
+                                  .RequireAuthenticatedUser()
+                                  .AddRequirements(new FreshSessionRequirement()))
+       .AddPolicy(SessionPolicies.Connector,
+                  policy => policy.AddAuthenticationSchemes(SessionSchemes.Connector)
+                                  .RequireAuthenticatedUser()
+                                  .RequireClaim(SessionClaims.SessionKind, nameof(SessionKind.Connector)))
        .AddPolicy(SessionPolicies.Admin,
                   policy => policy.AddAuthenticationSchemes(SessionSchemes.Session)
                                   .RequireAuthenticatedUser()
                                   .RequireClaim(SessionClaims.IsAdmin, SessionClaims.True)
                                   .AddRequirements(new FreshSessionRequirement()));
 
-// Setup rate limits, authenticated requests are limited per user and anonymous ones per IP
+// Setup rate limits, authenticated requests are limited per user (AI apps per connection) and anonymous ones per IP
+Func<OnRejectedContext, CancellationToken, ValueTask> onRateLimited = (context, _) =>
+{
+    if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        context.HttpContext.Response.SetRetryAfter(retryAfter);
+
+    return new(context.HttpContext.Response.WriteError(StatusCodes.Status429TooManyRequests, ErrorCodes.RateLimited, "Too many requests. Try again later."));
+};
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        if (!context.Request.Path.StartsWithSegments("/api"))
+        var isMcp = context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath);
+        if (!isMcp && !context.Request.Path.StartsWithSegments("/api"))
             return RateLimitPartition.GetNoLimiter("");
+
+        if (isMcp && context.User.GetSessionId() is {} connectionId)
+            return RateLimitPartition.GetFixedWindowLimiter($"connection:{connectionId}",
+                                                            _ => new()
+                                                            {
+                                                                PermitLimit = 10,
+                                                                Window      = TimeSpan.FromSeconds(1)
+                                                            });
 
         var userId = context.User.GetUserId();
         return userId is not null
@@ -184,13 +228,7 @@ builder.Services.AddRateLimiter(options =>
                                                                               Window      = TimeSpan.FromMinutes(1)
                                                                           }));
 
-    options.OnRejected = (context, _) =>
-    {
-        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
-            context.HttpContext.Response.SetRetryAfter(retryAfter);
-
-        return new(context.HttpContext.Response.WriteError(StatusCodes.Status429TooManyRequests, ErrorCodes.RateLimited, "Too many requests. Try again later."));
-    };
+    options.OnRejected = onRateLimited;
 });
 
 // Setup controllers, enums are serialized as strings (ConfigureHttpJsonOptions is what the OpenAPI generator reads)
@@ -242,6 +280,8 @@ builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, con
 var app = builder.Build();
 
 app.UseForwardedHeaders();
+if (mcpEnabled)
+    app.UsePublicAddress(mcpConfig);
 
 app.Use(async (context, next) =>
 {
@@ -296,12 +336,14 @@ app.UseStaticFiles(new StaticFileOptions
 
 app.Use(async (context, next) =>
 {
-    // If index.html exists and the request is not for the API or a static file, serve index.html instead (SPA)
+    // If index.html exists and the request is not for the API, an AI app or a static file, serve index.html instead (SPA)
     var index = Path.Combine(context.RequestServices.GetRequiredService<IWebHostEnvironment>().WebRootPath, "index.html");
     if (!File.Exists(index)
      || context.Request.Path.StartsWithSegments("/api")
      || context.Request.Path.StartsWithSegments("/scalar")
      || context.Request.Path.StartsWithSegments("/openapi")
+     || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath)
+     || context.Request.Path.StartsWithSegments(ConnectorDefaults.WellKnownPath)
      || Path.HasExtension(context.Request.Path))
     {
         await next();
@@ -315,10 +357,15 @@ app.Use(async (context, next) =>
 #endregion
 
 app.UseMiddleware<ClientHeaderMiddleware>();
+if (mcpEnabled)
+    app.UseOAuthRateLimiter(onRateLimited);
+
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+if (mcpEnabled)
+    app.MapMcpTools();
 
 // Validate configurations
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
@@ -339,6 +386,14 @@ try
 
     if (await HistoryBackfill.RunAsync(db) is > 0 and var imported)
         app.Logger.LogInformation("Gave {Count} notes their first history version.", imported);
+
+    if (mcpEnabled)
+    {
+        await app.Services.GetRequiredService<ConnectorKeys>().LoadAsync(db);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ConnectorClientSync>().RunAsync();
+    }
 }
 catch (Exception ex)
 {

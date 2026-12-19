@@ -7,8 +7,9 @@
         <SettingsGroups />
         <SettingsDevice />
         <SettingsAccount @password-changed="sessionsKey++" />
-        <!-- A password change logs out other sessions, so the list is loaded again -->
-        <SettingsSessions :key="sessionsKey" />
+        <!-- A password change logs out other sessions and the connected apps, so both lists are loaded again -->
+        <SettingsSessions :key="`sessions-${sessionsKey}`" />
+        <SettingsConnections :key="`connections-${sessionsKey}`" />
         <SettingsSync />
         <SettingsAndroid v-if="isNativeApp" />
         <SettingsAbout />

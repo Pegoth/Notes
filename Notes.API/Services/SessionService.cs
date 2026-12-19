@@ -6,6 +6,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Notes.API.Interfaces;
 using Notes.API.Models.Auth;
+using Notes.API.Models.Auth.Enums;
 using Notes.API.Models.Configs;
 using Notes.API.Utils;
 using Notes.Persistence;
@@ -26,6 +27,7 @@ public class SessionService
     public const int    DefaultWebSessionDays          = 30;
     public const int    DefaultAppSessionDays          = 180;
     public const int    DefaultDeviceSessionDays       = 365;
+    public const int    DefaultConnectorSessionDays    = 180;
     public const int    DefaultReauthenticationMinutes = 10;
     public const int    DefaultSessionCacheSeconds     = 60;
 
@@ -33,6 +35,9 @@ public class SessionService
 
     // LastSeenAt is written at most this often, and each write slides the expiry
     private static readonly TimeSpan RenewInterval = TimeSpan.FromHours(1);
+
+    // Shorter for AI apps, whose last use is all the user sees of them
+    private static readonly TimeSpan ConnectorRenewInterval = TimeSpan.FromMinutes(5);
 
     public string CookieName => config.CurrentValue.CookieName ?? DefaultCookieName;
 
@@ -43,7 +48,7 @@ public class SessionService
     private TimeSpan ReauthenticationWindow => TimeSpan.FromMinutes(config.CurrentValue.ReauthenticationMinutes ?? DefaultReauthenticationMinutes);
 
     #region Sessions
-    public async Task<SessionCreateResult> Create
+    public Task<SessionCreateResult> Create
     (
         uint              userId,
         SessionKind       kind,
@@ -51,6 +56,36 @@ public class SessionService
         string?           deviceName,
         string?           userAgent,
         string?           ipAddress,
+        CancellationToken cancellationToken
+    )
+        => Create(userId,
+                  kind,
+                  parentSessionId,
+                  deviceName,
+                  userAgent,
+                  ipAddress,
+                  null,
+                  cancellationToken);
+
+    public Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken)
+        => Create(userId,
+                  SessionKind.Connector,
+                  null,
+                  name,
+                  null,
+                  null,
+                  connection,
+                  cancellationToken);
+
+    private async Task<SessionCreateResult> Create
+    (
+        uint              userId,
+        SessionKind       kind,
+        uint?             parentSessionId,
+        string?           deviceName,
+        string?           userAgent,
+        string?           ipAddress,
+        ConnectionDbo?    connection,
         CancellationToken cancellationToken
     )
     {
@@ -70,9 +105,10 @@ public class SessionService
             CreatedAt  = now,
             LastSeenAt = now,
             ExpiresAt  = now + GetLifetime(kind),
-            ReauthenticatedAt = kind is SessionKind.Device
-                                    ? null
-                                    : now
+            ReauthenticatedAt = kind is SessionKind.Web or SessionKind.App
+                                    ? now
+                                    : null,
+            Connection = connection
         };
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
@@ -82,21 +118,26 @@ public class SessionService
         return new(session.Id, Base64Url.EncodeToString(tokenBytes), session.ExpiresAt, session.ReauthenticatedAt);
     }
 
-    public async Task<SessionValidationResult?> Validate(string token, bool device, CancellationToken cancellationToken)
+    public async Task<SessionValidationResult?> Validate(string token, SessionTokenType type, CancellationToken cancellationToken)
     {
         var hash = HashToken(token);
-        if (hash is null)
-            return null;
+        return hash is null
+                   ? null
+                   : await Validate(GetCacheKey(hash), s => s.TokenHash == hash, type, cancellationToken);
+    }
 
-        var key = GetCacheKey(hash);
+    public Task<SessionValidationResult?> ValidateConnection(uint sessionId, CancellationToken cancellationToken)
+        => Validate($"session-id:{sessionId}", s => s.Id == sessionId, SessionTokenType.Connector, cancellationToken);
 
+    private async Task<SessionValidationResult?> Validate(string key, Expression<Func<SessionDbo, bool>> predicate, SessionTokenType type, CancellationToken cancellationToken)
+    {
         // Read the generation before the database, so a revoke that lands in between makes this entry stale
         var generation = Interlocked.Read(ref _generation);
         if (!cache.TryGetValue(key, out SessionInfo? session) || session is null || session.Generation != generation)
         {
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
             session = await db.Sessions
-                              .Where(s => s.TokenHash == hash)
+                              .Where(predicate)
                               .Select(s => new SessionInfo
                                {
                                    SessionId         = s.Id,
@@ -120,14 +161,18 @@ public class SessionService
             SetCache(key, session);
         }
 
-        if (session.Kind is SessionKind.Device != device)
+        if (GetTokenType(session.Kind) != type)
             return null;
 
         var now = UtcNow;
         if (session.ExpiresAt <= now)
             return null;
 
-        if (now - session.LastSeenAt < RenewInterval)
+        var renewInterval = type is SessionTokenType.Connector
+                                ? ConnectorRenewInterval
+                                : RenewInterval;
+
+        if (now - session.LastSeenAt < renewInterval)
             return new(session, false);
 
         // Slide the expiry
@@ -220,11 +265,20 @@ public class SessionService
         var auth = config.CurrentValue;
         return TimeSpan.FromDays(kind switch
         {
-            SessionKind.App    => auth.AppSessionDays ?? DefaultAppSessionDays,
-            SessionKind.Device => auth.DeviceSessionDays ?? DefaultDeviceSessionDays,
-            _                  => auth.WebSessionDays ?? DefaultWebSessionDays
+            SessionKind.App       => auth.AppSessionDays ?? DefaultAppSessionDays,
+            SessionKind.Device    => auth.DeviceSessionDays ?? DefaultDeviceSessionDays,
+            SessionKind.Connector => auth.ConnectorSessionDays ?? DefaultConnectorSessionDays,
+            _                     => auth.WebSessionDays ?? DefaultWebSessionDays
         });
     }
+
+    private static SessionTokenType GetTokenType(SessionKind kind)
+        => kind switch
+        {
+            SessionKind.Device    => SessionTokenType.Device,
+            SessionKind.Connector => SessionTokenType.Connector,
+            _                     => SessionTokenType.Cookie
+        };
 
     private void SetCache(string key, SessionInfo session)
     {

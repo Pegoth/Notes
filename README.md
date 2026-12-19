@@ -36,6 +36,10 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a></p>
 
+- **Your own AI:** users can connect an AI app they already use (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes. It then searches, reads and edits notes for them, within what they allow: an access level, single actions, and the groups it may see. Notes itself contains no AI and sends nothing to one. What a connected app changes syncs like any edit and shows in History under its name, where it can be undone. Off until the server's owner turns it on (see [Connecting an AI app](#connecting-an-ai-app)).
+
+  <p><a href="images/connect.png"><img src="images/connect.png" alt="Choosing what Claude may do" height="160"></a> <a href="images/settings-connections.png"><img src="images/settings-connections.png" alt="The connected apps in Settings" height="160"></a></p>
+
 - **Card or continuous view**, light and dark themes, English and Hungarian.
 
   <p><a href="images/notes-continuous.png"><img src="images/notes-continuous.png" alt="The continuous view" height="160"></a> <a href="images/notes-dark.png"><img src="images/notes-dark.png" alt="The dark theme" height="160"></a> <a href="images/settings-hungarian.png"><img src="images/settings-hungarian.png" alt="Settings in Hungarian" height="160"></a></p>
@@ -79,6 +83,28 @@ docker run -d --name notes \
 - Don't put a single sign-on layer (Authelia, Authentik) in front of the site: the app has its own login, and an SSO redirect breaks the API, the offline app and the widgets.
 - Check with `curl -I https://notes.example.com/` that no security header is sent twice. The app sets `X-Content-Type-Options`, `Referrer-Policy` and `Content-Security-Policy: frame-ancestors 'none'`, and some proxy configurations add their own.
 
+### Letting users connect AI apps
+
+Users can connect their own AI apps ([below](#connecting-an-ai-app)) once these two are set:
+
+```sh
+  -e Mcp__Enabled=true \
+  -e Mcp__PublicUrl='https://notes.example.com' \
+```
+
+- `Mcp__PublicUrl` is the address the server is reached at: https, without a path. The server acts as the sign-in (OAuth) server for the AI apps itself; no other service is involved.
+- The reverse proxy must pass on `/mcp` and `/.well-known/` like the rest of the site. A proxy that answers `/.well-known/` itself should keep only `/.well-known/acme-challenge/`.
+- **Cloud apps** (Claude, ChatGPT) call the server from their makers' servers, so it must be reachable from the internet. Claude also needs port 443. A server that is only reachable at home works with apps that run there: Claude Code on your computer, or a self-hosted AI app.
+- Claude, Claude Code and ChatGPT are known to every server. Another app that signs in with OAuth has to be added with its redirect (callback) address, for example LibreChat:
+
+  ```sh
+  -e Mcp__Clients__librechat__Name=LibreChat \
+  -e Mcp__Clients__librechat__RedirectUris__0='https://chat.example.com/api/mcp/notes/oauth/callback' \
+  ```
+
+  `librechat` is then the client ID to enter in that app. Add `Mcp__Clients__librechat__Secret` if the app insists on a client secret. Removing an app here disconnects it for everyone. Apps that can send a token need none of this.
+- Changes apply after a restart. While the feature is off, the connections are kept but don't work.
+
 ### Encrypting the database
 
 Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multiple Ciphers in the SQLCipher 4 format.
@@ -104,20 +130,23 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. |
 | `DATABASE_KEY` | – | Encrypts the database file (see above). Set it only in the container's environment, never in a config file. |
 | `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
-| `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays` | 30, 180, 365 | Session lifetimes for browsers, the Android app and its widgets. Each use extends them. |
-| `Auth:ReauthenticationMinutes` | 10 | How long the admin pages stay open after the password was entered. |
+| `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
+| `Auth:ReauthenticationMinutes` | 10 | How long after entering the password the admin pages stay open and AI apps can be connected. |
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
 | `History:KeepVersions` | 1000 | How many note versions are kept per user. Older ones are removed by maintenance, except each note's latest. |
 | `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
+| `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
+| `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |
+| `Mcp:Clients:<client ID>:Name`, `RedirectUris`, `Secret` | – | More AI apps that may sign in with OAuth. `RedirectUris` is a list; `Secret` is optional. |
 | `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and old history versions are purged. |
 | `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A purged note's history goes with it, so a deleted note can be restored until then. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
 
-The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per address otherwise, and 10 password checks a minute per address.
+The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password checks a minute per address.
 
 ## The web app
 
@@ -125,9 +154,39 @@ Open the server's address in a browser and log in. The page is a progressive web
 
 History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**. On phones these buttons are icons; a long press shows their names. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
 
-Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the sync status and the app's version. Admins also get the Admin page for users.
+Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the connected AI apps (when the server allows them), the sync status and the app's version. Admins also get the Admin page for users.
 
 <p><a href="images/settings.png"><img src="images/settings.png" alt="The Settings page" height="160"></a></p>
+
+### Connecting an AI app
+
+An AI app that supports remote MCP servers ("connectors") can work with your notes. You add your Notes server to the app once; the app then opens a page of your server, where you choose what it may do. This needs a server that [allows it](#letting-users-connect-ai-apps): Settings then has a **Connected apps** card with the address and the client IDs to copy.
+
+| App | How to connect |
+|---|---|
+| **Claude** (web, desktop, phone) | On [claude.ai/customize/connectors](https://claude.ai/customize/connectors): **Add** → **Add custom connector**, and enter `https://notes.example.com/mcp`. As the sign-in method choose OAuth with **your own OAuth client**, with the client ID `claude` and no secret. In Team and Enterprise plans an owner adds it once for the organization, and then everyone signs in to Notes with their own user. |
+| **Claude Code** | `claude mcp add --transport http --client-id claude-code notes https://notes.example.com/mcp`, then `/mcp` in Claude Code to sign in. |
+| **ChatGPT** | On [chatgpt.com/plugins](https://chatgpt.com/plugins): **+** → **Add custom MCP server**, with the address above and the client ID `chatgpt`. Needs a Business, Enterprise or Edu plan. Not tested yet: OpenAI's help doesn't say where to enter a client ID. |
+| **A self-hosted AI app or a script** | **Create access token** in Settings → Connected apps, and enter the token in the app as a Bearer token or API key, or send it as the header `Authorization: Bearer notes_…`. Apps with OAuth can also sign in like the ones above, once the server's owner has [added them](#letting-users-connect-ai-apps). |
+
+An AI app with several users should use OAuth: with one token, everyone there would work in the notes of the token's owner.
+
+**What it may do** is chosen when connecting:
+
+| Level | Allows |
+|---|---|
+| Read only | searching and reading notes |
+| Read and edit | also creating, editing, ticking, moving, pinning and reordering notes |
+| Full | also deleting notes, seeing the history and restoring from it, and creating, changing and deleting groups |
+| Custom | any selection of these actions |
+
+- For each group, the app has the access chosen above, can only read, or has no access. Notes without access are invisible to it, as if they didn't exist, their old versions included. Notes without a group, and groups you create later, have a setting of their own.
+- It never gets to your account, password, sessions or the Admin page.
+- Connecting an app and changing its access ask for your password, unless you entered it in the last 10 minutes.
+- **Edit** in Settings changes the access, which applies at once; **Disconnect** ends it at once. Changing your password and "Log out everywhere" disconnect every app, and an app that isn't used for 180 days is disconnected too.
+- Its edits show in History under the name you gave the connection. A deleted note can be restored there like any other.
+
+**Before you connect one:** the AI reads your notes to answer you, so what it reads goes to the company that runs it and is handled under its terms. With a model on your own hardware, it stays with you. An AI can also make mistakes, or be misled by text in a note that came from someone else. Give it no more access than it needs, and leave out the groups that it shouldn't see.
 
 ### Text formatting
 

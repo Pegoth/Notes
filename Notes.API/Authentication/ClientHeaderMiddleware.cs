@@ -1,18 +1,23 @@
 using System.Globalization;
+using Notes.API.Models.Connections;
 using Notes.API.Utils;
 
 namespace Notes.API.Authentication;
 
 /// <summary>
 ///     CSRF protection and client version check for <c>/api</c>. Every request except GET and HEAD must send <c>X-Notes-Client: &lt;protocolVersion&gt;</c>,
-///     which a cross-site form can't. A version below <see cref="ClientProtocol.Minimum" /> gets 426. Device-token requests are exempt.
+///     which a cross-site form can't. A version below <see cref="ClientProtocol.Minimum" /> gets 426. Device-token requests are exempt,
+///     and so are the OAuth endpoints that AI apps call themselves, which use no cookie.
 /// </summary>
 public class ClientHeaderMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
-        if (!request.Path.StartsWithSegments("/api") || SessionAuthenticationHandler.GetDeviceToken(request) is not null)
+        if (!request.Path.StartsWithSegments("/api")
+         || SessionAuthenticationHandler.GetDeviceToken(request) is not null
+         || request.Path.Equals(ConnectorDefaults.TokenPath, StringComparison.OrdinalIgnoreCase)
+         || request.Path.Equals(ConnectorDefaults.RevocationPath, StringComparison.OrdinalIgnoreCase))
         {
             await next(context);
             return;

@@ -5,6 +5,8 @@ using Notes.API.Interfaces;
 using Notes.API.Models.Configs;
 using Notes.Persistence;
 using Notes.Persistence.Constants;
+using OpenIddict.EntityFrameworkCore.Models;
+using static OpenIddict.Abstractions.OpenIddictConstants;
 
 namespace Notes.API.Services;
 
@@ -22,6 +24,12 @@ public class MaintenanceService
     public const int DefaultKeepVersions       = 1000;
 
     private static readonly TimeSpan ErrorDelay = TimeSpan.FromMinutes(1);
+
+    // Used OAuth tokens are kept this long, so a stolen one that is used again still ends the connection's tokens
+    private static readonly TimeSpan KeepUsedOAuthTokensFor = TimeSpan.FromDays(14);
+
+    // Sign-ins that never became a connection. Longer than one takes
+    private static readonly TimeSpan KeepUnconnectedOAuthFor = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -66,6 +74,7 @@ public class MaintenanceService
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
+        await DeleteOldOAuthTokens(db, cancellationToken);
         await PurgeTombstones(db, cancellationToken);
         await TrimHistory(db, cancellationToken);
 
@@ -109,6 +118,33 @@ public class MaintenanceService
 
         activity?.SetTag("deleted", deleted);
         logger.LogInformation("Deleted {Count} expired sessions.", deleted);
+    }
+
+    /// <summary>
+    ///     Deletes the OAuth tokens that no longer work, and the tokens and authorizations whose connection is gone. Runs with <c>Mcp:Enabled</c> off too.
+    /// </summary>
+    private async Task DeleteOldOAuthTokens(NotesDbContext db, CancellationToken cancellationToken)
+    {
+        using var activity = Telemetry.StartActivity("maintenance.delete_old_oauth_tokens");
+
+        var now               = time.GetUtcNow().UtcDateTime;
+        var usedBefore        = now - KeepUsedOAuthTokensFor;
+        var unconnectedBefore = now - KeepUnconnectedOAuthFor;
+
+        // Tokens first: they refer to their authorization
+        var tokens = await db.Set<OpenIddictEntityFrameworkCoreToken>()
+                             .Where(t => t.ExpirationDate <= now
+                                      || t.Status != Statuses.Valid && t.CreationDate < usedBefore
+                                      || t.CreationDate < unconnectedBefore && !db.Connections.Any(c => c.AuthorizationId == t.Authorization!.Id))
+                             .ExecuteDeleteAsync(cancellationToken);
+
+        var authorizations = await db.Set<OpenIddictEntityFrameworkCoreAuthorization>()
+                                     .Where(a => a.CreationDate < unconnectedBefore && !db.Connections.Any(c => c.AuthorizationId == a.Id) && !a.Tokens.Any())
+                                     .ExecuteDeleteAsync(cancellationToken);
+
+        activity?.SetTag("tokens", tokens);
+        activity?.SetTag("authorizations", authorizations);
+        logger.LogInformation("Deleted {TokenCount} OAuth tokens and {AuthorizationCount} authorizations.", tokens, authorizations);
     }
 
     /// <summary>

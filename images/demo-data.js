@@ -136,3 +136,7 @@ await (async () => {
 //   Ideas: "…balcony railing in dark green", "Plant basil and mint on the window sill", add "Book a weekend in the mountains".
 // And back in the first session: delete "Parking".
 // For the Admin page: the users anna, ben and chris (an admin).
+// For the Connected apps card, with Mcp__PublicUrl set to https://notes.example.com: Claude (Read and edit), and the access token
+//   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as
+//   ?response_type=code&client_id=claude&redirect_uri=https://claude.ai/api/mcp/auth_callback&code_challenge=<43 characters>
+//   &code_challenge_method=S256&scope=notes offline_access. Allow leaves for claude.ai, where the sign-in then fails; the connection is made.

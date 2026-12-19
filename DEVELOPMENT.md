@@ -52,7 +52,7 @@ Then open http://localhost:9853 and log in as `admin` / `admin`.
 | What | Port |
 |---|---|
 | API, http / https | 9851 / 9852 |
-| Vite dev server (proxies `/api` to https://localhost:9852) | 9853 |
+| Vite dev server (proxies `/api`, `/mcp` and `/.well-known` to https://localhost:9852) | 9853 |
 | Aspire dashboard, https / http | 17257 / 15029 |
 | Firefox debugger, dashboard / web app | 6000 / 6001 |
 
@@ -61,7 +61,8 @@ Then open http://localhost:9853 and log in as `admin` / `admin`.
 `appsettings.Development.json` makes local work easier:
 - the database is `dev.db` in the repo root (git-ignored), with `admin` / `admin` seeded;
 - the cookie is `notes_session`, because Chromium rejects `__Host-` cookies on `localhost`;
-- the admin pages ask for the password again after 1 minute instead of 10, so the re-prompt can be tested;
+- the admin pages and connecting an AI app ask for the password again after 1 minute instead of 10, so the re-prompt can be tested;
+- AI apps can connect (`Mcp:Enabled`), at http://localhost:9853/mcp;
 - maintenance is off;
 - HTTPS redirection is off, so the Android app can use plain http on :9851;
 - the OpenAPI document (`/openapi/v1.json`) and the Scalar UI (`/scalar`) are mapped only here.
@@ -73,6 +74,17 @@ Then open http://localhost:9853 and log in as `admin` / `admin`.
 `bun run publish:local` (in `Notes.Client`) builds the web app into `Notes.API/wwwroot`, where the API serves it on http://localhost:9851 as in production, service worker included. That is the way to test offline behaviour and updates; the dev server registers no service worker.
 
 After a rebuild, open pages keep running the previous build from the service worker until its "New version" prompt is accepted.
+
+### Connecting an AI app locally
+
+Start the API and `bun dev`: the sign-in goes through the web app on :9853.
+- **Claude Code:** `claude mcp add --transport http --client-id claude-code notes http://localhost:9853/mcp`, then `claude mcp login notes` in a terminal (both in the same folder). The Connect button of the Claude desktop app refuses a sign-in address that isn't https ("Couldn't sign in"), but it uses the sign-in made in the terminal. Cloud apps can't reach localhost.
+- **MCP Inspector** lists and calls the tools with an access token from Settings → Connected apps:
+  ```powershell
+  npx @modelcontextprotocol/inspector --cli http://localhost:9853/mcp --header "Authorization: Bearer <token>" --method tools/list --strict
+  ```
+  `--strict` shows the schema warnings: keep it without any.
+- The `publish:local` build needs `$env:Mcp__PublicUrl = "http://localhost:9851"` before starting the API, or the sign-in goes to :9853.
 
 ## Commands
 
@@ -100,7 +112,7 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 
 **Server** (`Notes.API.Tests`, xUnit v3)
 - Each test creates its own `NotesApiFactory`: the API on a temporary SQLite file, with the Development settings (so `admin` / `admin` exists) and a `TestClock` in place of `TimeProvider`, so expiry, freshness and lockout windows are tested without waiting.
-- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`.
+- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), and `McpSession` calls the tools through the SDK's own client.
 - `Droid/` compiles three files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
 - The tests use `xunit.v3.mtp-off`: plain `xunit.v3` 4.x brings Microsoft Testing Platform v2, and `dotnet test` then fails with "Testing with VSTest target is no longer supported".
 - Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins.
@@ -110,7 +122,7 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 - `fake-indexeddb` stands in for IndexedDB, so the Dexie code runs as is.
 - The merge, key and tree logic is pure and tested with tables. The sync engine runs against `src/test/fakeSyncServer.ts`, an in-memory copy of the server's sync rules: keep it in step when those rules change.
 - There is no `window`: code that adds global listeners must be safe to construct and stop without them.
-- `src/utils/textFormat.cases.json` holds the cases both text format parsers and both calculators (TypeScript and C#) are tested against. Add a case there for any rule change, not to either test.
+- `src/utils/textFormat.cases.json` holds the cases both text format parsers and both calculators (TypeScript and C#) are tested against. Add a case there for any rule change, not to either test. `src/sync/keys.cases.json` does the same for the sort keys of `sync/keys.ts` and the server's `SortKeys.cs`.
 
 **CI** (`build_deploy.yml`) runs the server tests and the client's lint, type-check and tests before it builds the image.
 
