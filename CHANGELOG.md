@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Text sizes** (web app): some small texts and headings had lost their styles. On the History page the days and the line about the selected dot are smaller, so the line fits a phone, and the Created, Deleted and Restored labels no longer shrink next to a long title. The headings of the formatting help, the Account card and the slider creator look like the others.
+
 ## 1.9.0: server and web app (2026-12-19)
 
 - **Your own AI** (server and web app): users can connect an AI app (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes over MCP. Connecting opens a page that asks what the app may do: an access level (read only, read and edit, full) or single actions, and the access to each group. The new Connected apps card in Settings has the address and client IDs, the connected apps with Edit and Disconnect, and access tokens for apps without OAuth. The app can search, read and edit notes and, if allowed, delete them, use the history and manage groups; its changes show in History under its name. Off by default. New settings: `Mcp:Enabled`, `Mcp:PublicUrl`, `Mcp:Clients` and `Auth:ConnectorSessionDays` (180).

@@ -124,10 +124,10 @@
       <!-- The format bar acts on the text field that had the focus last -->
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
         <div v-if="preview" class="note-editor__formatted">
-          <div v-if="model.type === 'Text'" class="note-editor__preview text-body-1"><FormattedText :text="model.text ?? ''" /></div>
+          <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" /></div>
           <ChecklistPreview v-else :items="model.items ?? []" :movable="movable" :note-id="noteId ?? ''" />
 
-          <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis text-body-2 font-italic">{{ t("previewEmpty") }}</div>
+          <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis font-italic">{{ t("previewEmpty") }}</div>
         </div>
 
         <v-textarea

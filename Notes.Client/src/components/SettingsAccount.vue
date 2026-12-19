@@ -4,7 +4,7 @@
       <v-row>
         <v-col cols="12" md="6">
           <v-form :key="usernameFormKey" @submit.prevent="changeUsername">
-            <div class="text-subtitle-1 mb-2">{{ t("userName.title") }}</div>
+            <div class="text-title-small mb-2">{{ t("userName.title") }}</div>
             <UserNameField v-model="newUsername" is-new :label="t('userName.new')" />
             <PasswordField v-model="usernamePassword" autocomplete="current-password" :label="t('currentPassword')" />
 
@@ -24,7 +24,7 @@
 
         <v-col cols="12" md="6">
           <v-form :key="passwordFormKey" @submit.prevent="changePassword">
-            <div class="text-subtitle-1 mb-2">{{ t("password.title") }}</div>
+            <div class="text-title-small mb-2">{{ t("password.title") }}</div>
 
             <!-- Lets password managers match the new password to the account -->
             <input autocomplete="username" class="d-none" readonly :value="sessionStore.userName">
