@@ -134,8 +134,8 @@ public class MaintenanceService
         // Tokens first: they refer to their authorization
         var tokens = await db.Set<OpenIddictEntityFrameworkCoreToken>()
                              .Where(t => t.ExpirationDate <= now
-                                      || (t.Status != Statuses.Valid && t.CreationDate < usedBefore)
-                                      || (t.CreationDate < unconnectedBefore && !db.Connections.Any(c => c.AuthorizationId == t.Authorization!.Id)))
+                                      || t.Status != Statuses.Valid && t.CreationDate < usedBefore
+                                      || t.CreationDate < unconnectedBefore && !db.Connections.Any(c => c.AuthorizationId == t.Authorization!.Id))
                              .ExecuteDeleteAsync(cancellationToken);
 
         var authorizations = await db.Set<OpenIddictEntityFrameworkCoreAuthorization>()

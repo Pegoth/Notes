@@ -62,11 +62,7 @@ public static class ConnectorSetup
                                      // Plain PKCE protects nothing, and most AI apps are public clients
                                      o.CodeChallengeMethods.Clear();
                                      o.CodeChallengeMethods.Add(CodeChallengeMethods.Sha256);
-                                     o.ClientAuthenticationMethods.UnionWith([
-                                         ClientAuthenticationMethods.None,
-                                         ClientAuthenticationMethods.ClientSecretBasic,
-                                         ClientAuthenticationMethods.ClientSecretPost
-                                     ]);
+                                     o.ClientAuthenticationMethods.UnionWith([ClientAuthenticationMethods.None, ClientAuthenticationMethods.ClientSecretBasic, ClientAuthenticationMethods.ClientSecretPost]);
                                  });
 
                          var host = options.UseAspNetCore()
@@ -121,16 +117,18 @@ public static class ConnectorSetup
             {
                 RejectionStatusCode = StatusCodes.Status429TooManyRequests,
                 OnRejected          = onRejected,
-                GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-                    RateLimitPartition.GetFixedWindowLimiter(context.GetClientIpAddress() ?? "",
-                                                             _ => new()
-                                                             {
-                                                                 PermitLimit = 10,
-                                                                 Window      = TimeSpan.FromSeconds(1)
-                                                             }))
+                GlobalLimiter       = PartitionedRateLimiter.Create<HttpContext, string>(GetOAuthPartition)
             };
 
             app.UseWhen(context => IsOAuthPath(context.Request.Path), branch => branch.UseRateLimiter(options));
         }
     }
+
+    private static RateLimitPartition<string> GetOAuthPartition(HttpContext context)
+        => RateLimitPartition.GetFixedWindowLimiter(context.GetClientIpAddress() ?? "",
+                                                    _ => new()
+                                                    {
+                                                        PermitLimit = 10,
+                                                        Window      = TimeSpan.FromSeconds(1)
+                                                    });
 }

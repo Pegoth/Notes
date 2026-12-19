@@ -53,7 +53,7 @@ public class ConnectorNotesService(ConnectorStore store)
         if (group is not null)
         {
             var groupId = ConnectorStore.ParseGroup(group);
-            if (groupId is { } id)
+            if (groupId is {} id)
                 await store.GetGroup(id, false, cancellationToken);
 
             notes = notes.Where(n => n.GroupId == groupId).ToList();
@@ -85,7 +85,7 @@ public class ConnectorNotesService(ConnectorStore store)
             Title   = note.Title,
             Type    = note.Type,
             GroupId = note.GroupId,
-            GroupName = note.GroupId is { } groupId
+            GroupName = note.GroupId is {} groupId
                             ? (await store.GetGroup(groupId, false, cancellationToken)).Name
                             : null,
             Pinned    = note.Pinned,
@@ -175,15 +175,19 @@ public class ConnectorNotesService(ConnectorStore store)
 
         return new()
         {
-            Id             = note.Id,
-            Title          = note.Title,
-            Type           = note.Type,
-            GroupId        = note.GroupId,
-            Pinned         = note.Pinned,
-            UpdatedAt      = note.UpdatedAt,
-            Preview        = SearchText.GetPreview(text, words, MaxPreviewCharacters),
-            Entries        = items is null ? null : note.Entries.Count,
-            CheckedEntries = items is null ? null : note.Entries.Count(e => e.Checked)
+            Id        = note.Id,
+            Title     = note.Title,
+            Type      = note.Type,
+            GroupId   = note.GroupId,
+            Pinned    = note.Pinned,
+            UpdatedAt = note.UpdatedAt,
+            Preview   = SearchText.GetPreview(text, words, MaxPreviewCharacters),
+            Entries = items is null
+                          ? null
+                          : note.Entries.Count,
+            CheckedEntries = items is null
+                                 ? null
+                                 : note.Entries.Count(e => e.Checked)
         };
     }
     #endregion
@@ -379,7 +383,7 @@ public class ConnectorNotesService(ConnectorStore store)
             throw new ConnectorException("Give at least one entry.");
 
         Guid[]? entryIds = null;
-        var note = await store.EditNote(id, change => ChecklistEdits.Insert(GetItems(change), ChecklistEdits.Build(entries, out entryIds), place), cancellationToken);
+        var     note     = await store.EditNote(id, change => ChecklistEdits.Insert(GetItems(change), ChecklistEdits.Build(entries, out entryIds), place), cancellationToken);
         return ToChanged(note, entryIds);
     }
 

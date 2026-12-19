@@ -26,7 +26,7 @@ public class ConnectorClientSync
         foreach (var client in clients)
         {
             var descriptor = GetDescriptor(client);
-            if (await applications.FindByClientIdAsync(client.Id, cancellationToken) is { } application)
+            if (await applications.FindByClientIdAsync(client.Id, cancellationToken) is {} application)
                 await applications.UpdateAsync(application, descriptor, cancellationToken);
             else
                 await applications.CreateAsync(descriptor, cancellationToken);
@@ -36,7 +36,7 @@ public class ConnectorClientSync
         var clientIds = clients.Select(c => c.Id).ToList();
         var removed   = new List<object>();
         await foreach (var application in applications.ListAsync(cancellationToken: cancellationToken))
-            if (await applications.GetClientIdAsync(application, cancellationToken) is not { } clientId || !clientIds.Contains(clientId))
+            if (await applications.GetClientIdAsync(application, cancellationToken) is not {} clientId || !clientIds.Contains(clientId))
                 removed.Add(application);
 
         foreach (var application in removed)

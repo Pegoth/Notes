@@ -32,7 +32,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                           ? null
                           : ConnectorStore.ParseGroup(group);
 
-        if (groupId is { } id)
+        if (groupId is {} id)
             await store.GetGroup(id, false, cancellationToken);
 
         var notes = await GetNotes(access, noteId, cancellationToken);
@@ -46,7 +46,16 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                                         && (kind == null || v.Kind == kind)
                                         && (beforeVersionId == null || v.Id < beforeVersionId))
                                .OrderByDescending(v => v.Id)
-                               .Select(v => new VersionRow(v.Id, v.NoteId, v.GroupId, v.Title, v.Kind, v.SessionId, v.SessionKind, v.DeviceName, v.CreatedAt, v.UpdatedAt))
+                               .Select(v => new VersionRow(v.Id,
+                                                           v.NoteId,
+                                                           v.GroupId,
+                                                           v.Title,
+                                                           v.Kind,
+                                                           v.SessionId,
+                                                           v.SessionKind,
+                                                           v.DeviceName,
+                                                           v.CreatedAt,
+                                                           v.UpdatedAt))
                                .ToListAsync(cancellationToken);
 
         limit = Math.Clamp(limit, 1, MaxVersionsPerPage);

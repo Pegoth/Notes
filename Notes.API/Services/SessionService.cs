@@ -58,10 +58,24 @@ public class SessionService
         string?           ipAddress,
         CancellationToken cancellationToken
     )
-        => Create(userId, kind, parentSessionId, deviceName, userAgent, ipAddress, null, cancellationToken);
+        => Create(userId,
+                  kind,
+                  parentSessionId,
+                  deviceName,
+                  userAgent,
+                  ipAddress,
+                  null,
+                  cancellationToken);
 
     public Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken)
-        => Create(userId, SessionKind.Connector, null, name, null, null, connection, cancellationToken);
+        => Create(userId,
+                  SessionKind.Connector,
+                  null,
+                  name,
+                  null,
+                  null,
+                  connection,
+                  cancellationToken);
 
     private async Task<SessionCreateResult> Create
     (

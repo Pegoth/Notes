@@ -20,16 +20,6 @@ public class SortKeysTests
         => test.GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToArray();
 
     [Fact]
-    public void IsValid_MatchesTheWebApp()
-        => Assert.All(Cases.GetProperty("valid").EnumerateArray(),
-                      test => Assert.Equal(test.GetProperty("valid").GetBoolean(), SortKeys.IsValid(test.GetProperty("key").GetString()!)));
-
-    [Fact]
-    public void GetBetween_MatchesTheWebApp()
-        => Assert.All(Cases.GetProperty("between").EnumerateArray(),
-                      test => Assert.Equal(test.GetProperty("key").GetString(), SortKeys.GetBetween(test.GetProperty("previous").GetString(), GetStrings(test, "following"))));
-
-    [Fact]
     public void GetBeside_MatchesTheWebApp()
         => Assert.All(Cases.GetProperty("beside").EnumerateArray(),
                       test => Assert.Equal(test.GetProperty("key").GetString(),
@@ -58,4 +48,14 @@ public class SortKeysTests
         Assert.Equal(keys.Order(StringComparer.Ordinal), keys);
         Assert.Equal(keys.Count, keys.Distinct().Count());
     }
+
+    [Fact]
+    public void GetBetween_MatchesTheWebApp()
+        => Assert.All(Cases.GetProperty("between").EnumerateArray(),
+                      test => Assert.Equal(test.GetProperty("key").GetString(), SortKeys.GetBetween(test.GetProperty("previous").GetString(), GetStrings(test, "following"))));
+
+    [Fact]
+    public void IsValid_MatchesTheWebApp()
+        => Assert.All(Cases.GetProperty("valid").EnumerateArray(),
+                      test => Assert.Equal(test.GetProperty("valid").GetBoolean(), SortKeys.IsValid(test.GetProperty("key").GetString()!)));
 }

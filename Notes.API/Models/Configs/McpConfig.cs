@@ -77,10 +77,6 @@ public class McpConfig
                                                                              : c.Value.Secret))
                                         .ToList();
 
-        return
-        [
-            .. ConnectorClient.BuiltIn.Where(b => configured.All(c => c.Id != b.Id)),
-            .. configured
-        ];
+        return [.. ConnectorClient.BuiltIn.Where(b => configured.All(c => c.Id != b.Id)), .. configured];
     }
 }

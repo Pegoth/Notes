@@ -56,7 +56,7 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
     public static async Task<T> Retry<T>(Func<Task<T?>> change) where T : class
     {
         for (var attempt = 0; attempt < MaxAttempts; attempt++)
-            if (await change() is { } result)
+            if (await change() is {} result)
                 return result;
 
         throw new ConnectorException("Another device keeps changing this at the same time. Try again in a moment.");
@@ -251,7 +251,7 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
     /// </summary>
     public async Task CheckTarget(Guid? groupId, CancellationToken cancellationToken)
     {
-        if (groupId is { } id)
+        if (groupId is {} id)
             await GetGroup(id, true, cancellationToken);
         else if (!(await GetAccess(cancellationToken)).CanWrite(null))
             throw new ConnectorException("This connection may not put notes outside the groups. Give the id of a group from list_groups.");

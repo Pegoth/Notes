@@ -116,7 +116,7 @@ public class ConnectionsController
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> CreateToken([FromBody] AccessTokenCreateRequest request, CancellationToken cancellationToken = default)
     {
-        var userId      = UserId;
+        var userId = UserId;
         var (id, token) = await connections.CreateAccessToken(userId, request.Name, request.Permissions, cancellationToken);
 
         logger.LogInformation("User {UserId} created the access token of connection {ConnectionId}.", userId, id);
@@ -142,7 +142,7 @@ public class ConnectionsController
     public async Task<IActionResult> Update(uint id, [FromBody] ConnectionUpdateRequest request, CancellationToken cancellationToken = default)
     {
         var userId = UserId;
-        if (!await connections.Update(userId, id, request.Name, request.Permissions, cancellationToken) || await connections.GetConnection(userId, id, cancellationToken) is not { } connection)
+        if (!await connections.Update(userId, id, request.Name, request.Permissions, cancellationToken) || await connections.GetConnection(userId, id, cancellationToken) is not {} connection)
             return ConnectionNotFound();
 
         logger.LogInformation("User {UserId} changed connection {ConnectionId}.", userId, id);

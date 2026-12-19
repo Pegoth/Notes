@@ -64,9 +64,14 @@ public class OAuthController
             return RedirectToConsent(query);
 
         var session = (await HttpContext.AuthenticateAsync(SessionSchemes.Session)).Principal;
-        if (session?.GetUserId() is not { } userId
-         || session.GetSessionId() is not { } sessionId
-         || connections.TakeTicket(ticketId, userId, sessionId, request.ClientId, request.RedirectUri, request.CodeChallenge) is not { } ticket)
+        if (session?.GetUserId() is not {} userId
+         || session.GetSessionId() is not {} sessionId
+         || connections.TakeTicket(ticketId,
+                                   userId,
+                                   sessionId,
+                                   request.ClientId,
+                                   request.RedirectUri,
+                                   request.CodeChallenge) is not {} ticket)
         {
             // Too late, or another login in between: ask again
             query.Add("expired", "true");
@@ -105,7 +110,7 @@ public class OAuthController
     public async Task<IActionResult> Token(CancellationToken cancellationToken = default)
     {
         var principal = (await HttpContext.AuthenticateAsync(OpenIddictServerAspNetCoreDefaults.AuthenticationScheme)).Principal;
-        if (principal?.GetSessionId() is not { } sessionId || await sessions.ValidateConnection(sessionId, cancellationToken) is null)
+        if (principal?.GetSessionId() is not {} sessionId || await sessions.ValidateConnection(sessionId, cancellationToken) is null)
             return Refuse(Errors.InvalidGrant, "The app was disconnected.");
 
         return SignIn(principal, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);

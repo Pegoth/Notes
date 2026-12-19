@@ -12,16 +12,15 @@ namespace Notes.API.Authentication;
 /// </summary>
 public class DisconnectOnRevocation(ISessionService sessions, ILogger<DisconnectOnRevocation> logger) : IOpenIddictServerHandler<HandleRevocationRequestContext>
 {
-    public static OpenIddictServerHandlerDescriptor Descriptor { get; }
-        = OpenIddictServerHandlerDescriptor.CreateBuilder<HandleRevocationRequestContext>()
-                                           .UseSingletonHandler<DisconnectOnRevocation>()
-                                           .SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order + 500)
-                                           .SetType(OpenIddictServerHandlerType.Custom)
-                                           .Build();
+    public static OpenIddictServerHandlerDescriptor Descriptor { get; } = OpenIddictServerHandlerDescriptor.CreateBuilder<HandleRevocationRequestContext>()
+                                                                                                           .UseSingletonHandler<DisconnectOnRevocation>()
+                                                                                                           .SetOrder(OpenIddictServerHandlers.Revocation.RevokeToken.Descriptor.Order + 500)
+                                                                                                           .SetType(OpenIddictServerHandlerType.Custom)
+                                                                                                           .Build();
 
     public async ValueTask HandleAsync(HandleRevocationRequestContext context)
     {
-        if (context.GenericTokenPrincipal is not { } principal || !principal.HasTokenType(TokenTypeIdentifiers.RefreshToken) || principal.GetSessionId() is not { } sessionId)
+        if (context.GenericTokenPrincipal is not {} principal || !principal.HasTokenType(TokenTypeIdentifiers.RefreshToken) || principal.GetSessionId() is not {} sessionId)
             return;
 
         if (await sessions.Revoke(s => s.Id == sessionId, context.CancellationToken) > 0)

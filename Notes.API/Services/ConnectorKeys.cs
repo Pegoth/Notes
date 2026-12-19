@@ -53,7 +53,7 @@ public sealed class ConnectorKeys : IConfigureOptions<OpenIddictServerOptions>
 
     private static async Task<byte[]> GetOrCreate(NotesDbContext db, string stateKey, Func<byte[]> create, CancellationToken cancellationToken)
     {
-        if (await db.GetStateValue<string>(stateKey, null, cancellationToken) is { } stored)
+        if (await db.GetStateValue<string>(stateKey, null, cancellationToken) is {} stored)
             return Convert.FromBase64String(stored);
 
         var created = create();

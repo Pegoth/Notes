@@ -87,7 +87,7 @@ builder.Services
                                       .AddRuntimeInstrumentation())
        .WithTracing(tracing => tracing.AddSource(Telemetry.ActivitySourceName)
                                       .AddAspNetCoreInstrumentation(options => options.Filter = context => context.Request.Path.StartsWithSegments("/api")
-                                                                                                                             || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath))
+                                                                                                        || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath))
                                       .AddHttpClientInstrumentation()
                                       .AddEntityFrameworkCoreInstrumentation());
 
@@ -196,7 +196,7 @@ builder.Services.AddRateLimiter(options =>
         if (!isMcp && !context.Request.Path.StartsWithSegments("/api"))
             return RateLimitPartition.GetNoLimiter("");
 
-        if (isMcp && context.User.GetSessionId() is { } connectionId)
+        if (isMcp && context.User.GetSessionId() is {} connectionId)
             return RateLimitPartition.GetFixedWindowLimiter($"connection:{connectionId}",
                                                             _ => new()
                                                             {

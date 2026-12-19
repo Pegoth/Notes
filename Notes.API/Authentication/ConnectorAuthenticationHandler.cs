@@ -45,7 +45,7 @@ public class ConnectorAuthenticationHandler
     private async Task<SessionValidationResult?> ValidateOAuthToken()
     {
         var result = await Context.AuthenticateAsync(OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
-        return result.Succeeded && result.Principal.GetSessionId() is { } sessionId
+        return result.Succeeded && result.Principal.GetSessionId() is {} sessionId
                    ? await sessions.ValidateConnection(sessionId, Context.RequestAborted)
                    : null;
     }

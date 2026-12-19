@@ -11,11 +11,15 @@ public sealed class ToolAccessAttribute : Attribute
 {
     private readonly ConnectionAction? _action;
 
-    public ToolAccessAttribute() {}
+    public ToolAccessAttribute()
+    {
+    }
 
     public ToolAccessAttribute(ConnectionAction action)
-        => _action = action;
+    {
+        _action = action;
+    }
 
     public bool IsAllowed(ConnectorAccess access)
-        => _action is not { } action || access.Can(action);
+        => _action is not {} action || access.Can(action);
 }

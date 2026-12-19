@@ -19,8 +19,7 @@ public sealed class NoteTools(ConnectorNotesService notes)
     [Description("Finds notes whose title or content contains every word of the query, or lists all notes without one. Returns a short preview of each: read the whole note with get_note.")]
     public Task<NoteListResponse> Search
     (
-        [Description("Words to find, in any order. Case and accents don't matter, and parts of words match.")]
-        string? query = null,
+        [Description("Words to find, in any order. Case and accents don't matter, and parts of words match.")] string? query = null,
         [Description("Only the notes of this group. " + GroupDescription)]
         string? group = null,
         [Description("Only notes of this type.")]
@@ -33,7 +32,13 @@ public sealed class NoteTools(ConnectorNotesService notes)
         int limit = 20,
         CancellationToken cancellationToken = default
     )
-        => notes.Search(query, group, type, recentFirst, offset, limit, cancellationToken);
+        => notes.Search(query,
+                        group,
+                        type,
+                        recentFirst,
+                        offset,
+                        limit,
+                        cancellationToken);
 
     [ToolAccess]
     [McpServerTool(Name = "get_note", Title = "Read a note", ReadOnly = true, OpenWorld = false)]
@@ -53,8 +58,7 @@ public sealed class NoteTools(ConnectorNotesService notes)
     [Description("Adds a text note (with text) or a checklist (with entries) at the top of the notes. Formatting uses the app's tags such as ${b}bold${/b}, not Markdown.")]
     public Task<NoteChangedResponse> Create
     (
-        [Description("One line, at most 500 characters, without formatting.")]
-        string? title = null,
+        [Description("One line, at most 500 characters, without formatting.")] string? title = null,
         [Description("The content of a text note, at most 100000 characters.")]
         string? text = null,
         [Description("The entries of a checklist, sub-entries after their parent, at most 2000.")]
@@ -113,7 +117,12 @@ public sealed class NoteTools(ConnectorNotesService notes)
         Guid? afterNoteId = null,
         CancellationToken cancellationToken = default
     )
-        => notes.Organize(noteId, group, pinned, beforeNoteId, afterNoteId, cancellationToken);
+        => notes.Organize(noteId,
+                          group,
+                          pinned,
+                          beforeNoteId,
+                          afterNoteId,
+                          cancellationToken);
 
     [ToolAccess(ConnectionAction.DeleteNotes)]
     [McpServerTool(Name = "delete_note", Title = "Delete a note", Destructive = true, OpenWorld = false)]

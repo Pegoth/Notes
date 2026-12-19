@@ -14,7 +14,7 @@ Phase P20, on `dev`. Updated after each part.
 | | tests | done |
 | P20.3 Web app | consent page, Settings card, access tokens | done |
 | | texts, tests, browser checks | done |
-| P20.4 Docs and checks | docs, images, MCP Inspector, formatting | not started |
+| P20.4 Docs and checks | docs, images, MCP Inspector, formatting | done |
 
 ## Context
 

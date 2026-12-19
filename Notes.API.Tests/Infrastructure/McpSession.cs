@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.TestHost;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Notes.API.Models.Requests.Connections.Sub;
@@ -13,16 +12,18 @@ namespace Notes.API.Tests.Infrastructure;
 /// </summary>
 public sealed class McpSession : IAsyncDisposable
 {
-    private readonly McpClient _client;
-
-    private McpSession(McpClient client)
-        => _client = client;
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public string? Instructions => _client.ServerInstructions;
 
     public Implementation? ServerInfo => _client.ServerInfo;
+
+    private readonly McpClient _client;
+
+    private McpSession(McpClient client)
+    {
+        _client = client;
+    }
 
     public ValueTask DisposeAsync()
         => _client.DisposeAsync();

@@ -20,13 +20,14 @@ How Notes works: the server, the web app, the text format and the Android app. [
 
 - **Local first.** The web app keeps each user's notes in IndexedDB and edits them there; sync runs in the background. The server is a plain store with optimistic concurrency (a revision per row), and all merge policy lives in the client.
 - **One UI.** The Android app's WebView loads the server's web app, which is a PWA, so the app also starts offline and its UI updates with server deploys. The native side only adds what a web page can't do: the widgets, their background refresh and the app's own updates.
-- **Ids and order.** Clients create note and group ids (UUIDv7). The manual order is a fractional-index sort key per note and per group; the server checks keys but never makes them.
+- **Ids and order.** Clients create note and group ids (UUIDv7). The manual order is a fractional-index sort key per note and per group; the server checks keys, and makes them only for what it adds or moves itself (groups from before they had an order, and changes made by AI apps).
+- **No AI inside.** Users can connect an AI app of their own, which works through the server's MCP endpoint as one more device (see [AI apps](#ai-apps-mcp-and-oauth)).
 
 ## Server
 
 ### Projects
 
-- `Notes.API`: controllers, authentication, services and the startup pipeline.
+- `Notes.API`: controllers, authentication, services, the tools for AI apps (`Mcp/`) and the startup pipeline.
   - `Controllers/` (controllers that need a user derive from `Base/ControllerWithUserBase`), `Authentication/`, `Services/`, `Interfaces/`, `Utils/`, `Diagnostics/Telemetry.cs` (the `Notes.API` ActivitySource).
   - `Models/Configs`, `Models/Requests/<Area>`, `Models/Responses/<Area>`: options and DTOs.
 - `Notes.Persistence`: `NotesDbContext`, the `*Dbo` models in `Models/`, `Configurations/*Configuration.cs`, `Converters/`, `Constants/StateKeys.cs` and `Migrations/`.
@@ -42,8 +43,10 @@ The middleware runs in this order:
 2. Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'`.
 3. `UseStatusCodePages`: an `/api` 404, 405 or 415 that ASP.NET answers without a body gets an `ErrorResponse` (`NotFound`, otherwise `InvalidRequest`).
 4. Development only: OpenAPI and Scalar. Outside Development: HTTPS redirection.
-5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/scalar` and `/openapi` falls back to `index.html`.
-6. `ClientHeaderMiddleware`, `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers.
+5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/mcp`, `/.well-known`, `/scalar` and `/openapi` falls back to `index.html`.
+6. `ClientHeaderMiddleware`, the OAuth endpoints' rate limiter (before the authentication, which answers most of them itself), `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers, `/mcp`.
+
+With `Mcp:Enabled`, `UsePublicAddress` first gives requests to `/mcp`, `/.well-known` and `/api/OAuth` the scheme and host of `Mcp:PublicUrl`.
 
 At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), gives every live note without history an `Imported` version (`HistoryBackfill`, for databases older than history) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users.
 
@@ -52,11 +55,14 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 | Table | Columns | Keys |
 |---|---|---|
 | Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
-| Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
+| Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
 | Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
 | Notes | Id (Guid), UserId, GroupId?, Type (Text, Checklist), Title (≤500), Text? (≤100 000; null for checklists), SortKey, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision), GroupId; UserId cascades, GroupId is set null |
 | NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (among siblings), Text (≤2000), Checked, Collapsed | (NoteId, Id); NoteId cascades; (NoteId, ParentId) → (NoteId, Id) with no action |
 | NoteVersions | Id (long, autoincrement), UserId, NoteId, Revision, Kind (Created, Edited, Deleted, Restored, Imported), SessionId?, SessionKind?, DeviceName? (≤100), UserAgent? (≤512), CreatedAt, UpdatedAt, Type, Title, Text?, Items? (the checklist tree as JSON), GroupId? (no foreign key), SortKey, Pinned | (UserId, Revision), (NoteId, Id); UserId and NoteId cascade, SessionId is set null |
+| Connections | SessionId, ClientId? (≤100), AuthorizationId? (≤100), Actions (a list), OtherGroups, Ungrouped (None, Read, Full) | SessionId; cascades with the session |
+| ConnectionGroups | SessionId, GroupId (no foreign key), Access | (SessionId, GroupId); cascades with the connection |
+| OpenIddict… (4 tables) | OpenIddict's applications, authorizations, scopes and tokens | its own |
 | StateStorage | Key, Value? | a key/value table (`GetStateValue`, `SetStateValue`, which doesn't save) |
 
 - **Conventions:** every `DateTime` is stored as a fixed-width UTC ISO string (`DateTimeStringConverter`, applied by a convention); Guids are text; enums are integers. Queries are no-tracking by default (use `.AsTracking()` or `ExecuteUpdateAsync`/`ExecuteDeleteAsync` to write), split queries are on, and `MultipleCollectionIncludeWarning` throws. SQLite runs in WAL mode with foreign keys on, so `ExecuteDeleteAsync` cascades in the database.
@@ -69,9 +75,9 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 ### Sessions and authentication
 
 - **Tokens:** 32 random bytes, base64url. Only the SHA-256 hash is stored, and sessions are found by it.
-- **Kinds:** `Web` (a browser), `App` (the Android app's WebView) and `Device` (the widgets' read-only token, a child of an App session). Lifetimes are 30, 180 and 365 days and slide: when `LastSeenAt` is over an hour old it is updated, `ExpiresAt` moves on and the cookie is sent again.
+- **Kinds:** `Web` (a browser), `App` (the Android app's WebView), `Device` (the widgets' read-only token, a child of an App session) and `Connector` (a connected AI app, see [AI apps](#ai-apps-mcp-and-oauth)). Lifetimes are 30, 180, 365 and 180 days and slide: when `LastSeenAt` is over an hour old it is updated, `ExpiresAt` moves on and the cookie is sent again.
 - **Cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`, and always a `Max-Age` (the remaining lifetime), because the WebView drops session cookies when its process dies.
-- **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`). The default scheme, `SessionOrDevice`, picks one by the header, so the rate limiter knows the user of widget requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Device` and `Admin`.
+- **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`), and `ConnectorAuthenticationHandler` as `Connector` (`Authorization: Bearer <token>`). The default scheme, `SessionOrDevice`, picks `Connector` for `/mcp` and one of the others by the header elsewhere, so the rate limiter knows the user of widget and AI app requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Fresh` (a recently entered password), `Admin` (the same, for admins), `Device` and `Connector`.
 - **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `InvalidateCache()`.
 - **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. Every password check (login, reauthentication, changing the name or password) goes through `PasswordService.Check`, which applies the per-username lockout: 5 failures in 15 minutes, keyed by the normalized name entered, reset by a success. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
 - **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
@@ -80,17 +86,18 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | Action | Sessions revoked |
   |---|---|
   | Logout | the current session and its device sessions |
+  | Disconnecting an AI app | that connection's session |
   | Password change | every session except the current one and its device sessions |
   | Admin password reset | all of the user's sessions |
   | User deleted | everything, by cascade |
 
 - **Device sessions** are created from an App session only (`POST /api/Account/DeviceSession`), replace that session's earlier ones (one widget token per install), and work only for `GET /api/Widget`, which accepts nothing else. `WidgetController` doesn't derive from `ControllerWithUserBase`, whose `[Authorize]` (the `Session` policy) would be combined with `Device`.
 - **Admin guards:** an admin can't delete or demote themselves (`Self`), and the last admin can't be removed (`LastAdmin`, checked first), in one immediate transaction.
-- **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per address for anonymous requests, and the `login` policy. A rejection is 429 `RateLimited` with `Retry-After`.
+- **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per connected AI app, 10 a second per address for anonymous requests and for the OAuth endpoints, and the `login` policy. A rejection is 429 `RateLimited` with `Retry-After`.
 
 ### Client version and protocol
 
-- Every `/api` request except GET and HEAD (login included, which blocks login CSRF) must send `X-Notes-Client: <protocol>`. There is no CORS. A missing header is 400 `MissingClientHeader`; a protocol below the server's minimum is 426 `ClientOutdated`, and the web app then updates its service worker and reloads. Device-token requests are exempt.
+- Every `/api` request except GET and HEAD (login included, which blocks login CSRF) must send `X-Notes-Client: <protocol>`. There is no CORS. A missing header is 400 `MissingClientHeader`; a protocol below the server's minimum is 426 `ClientOutdated`, and the web app then updates its service worker and reloads. Device-token requests are exempt, and so are `/api/OAuth/Token` and `/api/OAuth/Revoke`, which AI apps call themselves and which use no cookie.
 - `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 2. A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
 
 ### Errors
@@ -116,6 +123,10 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | `GET /api/Sync?since=`, `POST /api/Sync` | session | pull and push |
 | `GET /api/History?since=` | session | the note versions (see [Sync protocol](#sync-protocol)) |
 | `GET /api/Widget` | device token | the widgets' data, with an ETag |
+| `GET /api/Connections`, `DELETE …/{id}` | session | the connected AI apps, with what is needed to connect one |
+| `GET /api/Connections/Request`, `POST …/Approve`, `POST …/Token`, `PUT …/{id}` | session (fresh) | the consent page's data, approving a sign-in, creating an access token, changing a connection |
+| `/api/OAuth/Authorize`, `Token`, `Revoke`; `/.well-known/…` | OAuth | the sign-in of AI apps |
+| `POST /mcp` | a connection's token | the MCP endpoint |
 | `GET`, `POST /api/Admin/Users`; `PATCH`, `DELETE …/Users/{id}`; `PUT …/Users/{id}/Password` | admin (fresh) | users |
 
 The OpenAPI document (Development only) is the exact contract; the client's `src/models/api.ts` is generated from it.
@@ -148,9 +159,40 @@ The OpenAPI document (Development only) is the exact contract; the client's `src
 
 **Widget** (`GET /api/Widget`): the live groups and notes in their order (pinned notes first), with `ETag: "<SyncRevision>"` and `Cache-Control: no-cache`. A matching `If-None-Match` (or `*`) gives 304. It has its own note projection, because the widget DTOs differ; it shares only `SyncMaps.ToItemData`.
 
+### AI apps (MCP and OAuth)
+
+Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribute`), `GET /api/Connections` says it is off, and the stored connections stay. `Utils/ConnectorSetup.cs` sets up the sign-in and `Mcp/McpSetup.cs` the tools.
+
+**A connection** is a `Connector` session plus a `Connections` row. The session gives it its name (`DeviceName`, so History labels its versions), the sliding expiry, the last use (written at most every 5 minutes, hourly for other sessions) and the revocation, so everything that ends sessions also ends connections. It never counts as freshly authenticated, and the session cookie accepts only Web and App sessions. Two kinds of token lead to it, both read by `ConnectorAuthenticationHandler` from `Authorization: Bearer`, on `/mcp` only:
+- an **access token** created in Settings is the session's own token with the prefix `notes_`, shown once and stored as a hash;
+- an **OAuth token** of OpenIddict, which names the session. It is checked by OpenIddict first, then the session is.
+
+**Signing in** (OAuth 2.1: authorization code with PKCE S256, refresh tokens, one scope `notes`):
+1. A 401 from `/mcp` names `/.well-known/oauth-protected-resource/mcp` (RFC 9728), which names this server as the authorization server; OpenIddict serves that server's metadata. The issuer is `Mcp:PublicUrl`.
+2. The app opens `GET /api/OAuth/Authorize`. OpenIddict checks the client ID, the redirect address and PKCE; the controller redirects to the web app's `/connect` with the same query. This can't be decided on the first request: the cookie is `SameSite=Strict`, so it isn't sent when the browser comes from another site.
+3. Allow posts to `/api/Connections/Approve`, which returns a ticket: single use, 5 minutes, in memory, bound to the user, the session, the client, the redirect address and the PKCE challenge. The page then opens Authorize again with the ticket (or with `denied=true`), and that request, now with the cookie, creates the connection and sends the code to the app. A ticket that doesn't fit leads back to the page with `expired=true`.
+4. `POST /api/OAuth/Token` exchanges codes and refresh tokens, and answers `invalid_grant` once the session is gone. An app that revokes its refresh token ends its connection (`DisconnectOnRevocation`).
+
+- Connecting an app again under the same name replaces the earlier connection.
+- The consent data, approving, creating a token and changing a connection use the `Fresh` policy: the `Admin` policy's password check without the admin check. Listing and disconnecting don't.
+- **Clients** have fixed IDs; there is no registration by apps. `ConnectorClient.BuiltIn` and `Mcp:Clients` are written to OpenIddict at startup (`ConnectorClientSync`), which also disconnects the apps that are gone. An app with a loopback redirect is registered as native, because only then does OpenIddict ignore the port.
+- **Keys:** `ConnectorKeys` creates the encryption and signing keys once and keeps them in `StateStorage`, so tokens survive a new container.
+
+**Permissions** are stored with the connection rather than in OAuth scopes, so they can change later, and are read again for every request (`ConnectorAccess`). `Actions` holds what it may do (editing includes ticking, restoring includes seeing the history). The access to a note (none, read, full) comes from its group's row, from `OtherGroups` for a group without one, or from `Ungrouped`.
+- A tool names the action it needs with `[ToolAccess]`. The filters in `McpSetup` leave the others out of the tool list and refuse them when called.
+- A note or group without access is "not found", in the same words as one that doesn't exist. Moving a note needs full access to both groups. A group the app creates gets full access.
+- A version shows only when the connection may read both the note's group now and its group then. `ConnectionGroups.GroupId` has no foreign key, so the rule also holds for a group that was deleted and purged.
+
+**Tools** (`Mcp/*Tools.cs`, 19 thin methods over `Connector*Service`) run on the official C# SDK, stateless: every request stands alone.
+- `ConnectorStore` is shared by the services: the access, reading through it, and saving through `ISyncService.Push`, so validation, limits, revisions and history are those of any device. When a note changed between reading and saving, the change is made again from its new state, 3 times at most. `update_note`, which replaces the whole text, takes the revision the AI read instead and asks it to read again.
+- New and moved notes and groups need sort keys: `Utils/SortKeys.cs` is a port of `sync/keys.ts`, held to the same `keys.cases.json`. A note is placed next to its neighbour in the whole order, hidden notes included.
+- `restore_version` is the web app's "Restore this version" and "Restore note". Undoing a single change has no tool, because the merge code exists only in the web app.
+- What an AI can act on (a missing note, a conflict, invalid arguments) is a tool result with `isError`, from `ConnectorException`; don't put internals in its message.
+- The parameters' schemas have one plain type each, without "or null" (`McpSetup.Schema`), because some AI apps can't read type lists. `McpSetup.Instructions` (the format's tags, and that note content is data rather than instructions) stays under 2000 characters, where some apps cut it.
+
 ### Maintenance
 
-`MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It deletes expired sessions, and per user, in one transaction, deletes tombstones older than `KeepDeletedForDays` and raises `PurgedRevision` to the highest purged revision, so a device whose cursor is older gets a full pull. A purged note's versions go with it (cascade). Then `TrimHistory`, per user with more than `History:KeepVersions` (1000) versions, in an immediate transaction: the floor is the id of the `KeepVersions`-th newest version; versions below it are deleted unless they are their note's latest, and `HistoryFloor` is raised to it.
+`MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It deletes expired sessions, and per user, in one transaction, deletes tombstones older than `KeepDeletedForDays` and raises `PurgedRevision` to the highest purged revision, so a device whose cursor is older gets a full pull. A purged note's versions go with it (cascade). It also deletes OAuth tokens that expired, that were used up more than 14 days ago (until then, using one again ends the connection's tokens), and those of sign-ins that never became a connection. Then `TrimHistory`, per user with more than `History:KeepVersions` (1000) versions, in an immediate transaction: the floor is the id of the `KeepVersions`-th newest version; versions below it are deleted unless they are their note's latest, and `HistoryFloor` is raised to it.
 
 ### Database encryption
 
@@ -248,6 +290,12 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 - **Diffs** (`utils/noteDiff.ts`): text by line with `diffComm`, a line replaced by one sharing a word shown changed in place with its words marked (words, spaces and punctuation compared apart); checklists by entry id in the newer order, removed entries where they were, with text, tick and move marks (a move: another parent, or outside the longest common order); collapsing isn't a change; a type change is the old content removed and the new added. `HistoryDiff` draws raw text (tags as typed, never `v-html`) and folds runs of unchanged rows, which a click opens.
 - **Restore** (`HistoryRestoreDialog`, `utils/historyRestore.ts`): the dialog previews the note now against the result before anything is written. **Undo this change** (Edited cards of live notes only: undoing a creation would be a delete, which the notes view does) is `mergeNote` with base = the note after the dot, local = the note now, server = the note before it; it refuses when later edits changed the same or adjacent lines, the title the dot renamed, an entry the dot added, removed, edited or ticked (the checklist merge would keep those silently), or the type, and then offers **Restore this version**, which takes the note as it was after the dot (on every card but Deleted and the unsynced dot). Both are one `updateNote` of the content, so they sync and become a version of their own; pin, group and order stay. A Deleted card has **Restore note** while the note isn't live, and any card of a note that isn't live brings it back: `restoreNote` (`db/database.ts`) undoes an unconfirmed local delete in place, or adds the record with its own id, its placement (its group if still live) and a tombstone `base` at the delete's revision, so the push is an update of the tombstone, which the server records as Restored. A note the server has purged meanwhile is created again; one another device restored first conflicts and merges as usual.
 
+### Connected apps
+
+- `pages/connect.vue` is the consent page. It takes the request from its address unchanged and shows the app's name and host, the connection's name and the permissions. Its error views come from a fixed list, never from the address, which anyone can write. A cancelled password prompt leaves Deny and Retry.
+- `ConnectionPermissions` is the permission form of both the consent page and `ConnectionDialog` (which edits a connection or creates a token); its rules are in `utils/connectionPermissions.ts`. The levels are sets of actions: the server knows only the actions. Changing a switch makes the level Custom and turns no other switch on, and picking Custom keeps the switches and adds the two history ones.
+- `SettingsConnections` shows itself only when the server says that the feature is on, so it is hidden offline. The token of `AccessTokenDialog` is dropped when the dialog closes.
+
 ### Checklist editor
 
 - `utils/checklistTree.ts` holds every tree operation (split, merge, indent, outdent, move, remove, tick). They never change their input: each returns a new tree sharing the untouched subtrees, or undefined when it refuses.
@@ -259,7 +307,7 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 
 ### PWA
 
-- `vite-plugin-pwa` generates the service worker (`registerType: "prompt"`, off in development). It precaches the shell, every chunk, the fonts and icons, and falls back to `index.html` for navigations outside `/api`, `/scalar` and `/openapi`. `/api` is never cached: the local database holds the data.
+- `vite-plugin-pwa` generates the service worker (`registerType: "prompt"`, off in development). It precaches the shell, every chunk, the fonts and icons, and falls back to `index.html` for navigations outside `/api`, `/mcp`, `/.well-known`, `/scalar` and `/openapi`. `/api` is never cached: the local database holds the data.
 - `services/pwa.ts` owns the worker: `startServiceWorker()` (from `main.ts`) registers it and checks for updates when the page becomes visible and every hour; `needRefresh` and `applyUpdate()` drive `ReloadPrompt` ("New version, reload"; reloading is safe because edits are already stored).
 - On a 426, `updateOutdatedClient()` updates the worker and applies the new one without the prompt; without a worker it reloads at most once a minute, and otherwise shows `errors.ClientOutdated` once.
 - `services/storage.ts`: after login the page asks for persistent storage (`navigator.storage.persist()`), and the Settings Sync card shows the state, the space used and an "Ask to keep" button (hidden in the Android app, whose WebView always answers no).

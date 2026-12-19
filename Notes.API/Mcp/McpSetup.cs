@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.AI;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -51,6 +53,31 @@ public static class McpSetup
         Converters             = { new JsonStringEnumConverter() }
     };
 
+    /// <summary>
+    ///     Describes an optional parameter as "string" instead of "string or null": some AI apps allow only one type. A null is still accepted.
+    /// </summary>
+    private static readonly AIJsonSchemaCreateOptions Schema = new()
+    {
+        TransformSchemaNode = (_, node) =>
+        {
+            if (node is not JsonObject schema || schema["type"] is not JsonArray types)
+                return node;
+
+            var named = types.Select(t => t!.GetValue<string>()).Where(t => t != "null").ToList();
+            if (named.Count != 1)
+                return node;
+
+            schema["type"] = named[0];
+            if (schema["enum"] is JsonArray values)
+                schema["enum"] = new JsonArray([.. values.Where(v => v is not null).Select(v => v!.DeepClone())]);
+
+            if (schema.TryGetPropertyValue("default", out var value) && value is null)
+                schema.Remove("default");
+
+            return node;
+        }
+    };
+
     public static void AddMcpTools(this IServiceCollection services)
     {
         services.AddHttpContextAccessor()
@@ -71,15 +98,38 @@ public static class McpSetup
                      };
                  })
                 .WithHttpTransport()
-                .WithTools<NoteTools>(Json)
-                .WithTools<EntryTools>(Json)
-                .WithTools<GroupTools>(Json)
-                .WithTools<HistoryTools>(Json)
+                .WithToolsOf<NoteTools>()
+                .WithToolsOf<EntryTools>()
+                .WithToolsOf<GroupTools>()
+                .WithToolsOf<HistoryTools>()
                 .WithRequestFilters(filters => filters.AddListToolsFilter(ListAllowedTools).AddCallToolFilter(CallAllowedTool));
     }
 
     public static void MapMcpTools(this IEndpointRouteBuilder endpoints)
         => endpoints.MapMcp(ConnectorDefaults.McpPath).RequireAuthorization(SessionPolicies.Connector);
+
+    /// <summary>
+    ///     The SDK's <c>WithTools</c>, which has no way to pass the schema options.
+    /// </summary>
+    private static IMcpServerBuilder WithToolsOf<T>(this IMcpServerBuilder builder) where T : class
+    {
+        foreach (var method in typeof(T).GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (!method.IsDefined(typeof(McpServerToolAttribute)))
+                continue;
+
+            builder.Services.AddSingleton(services => McpServerTool.Create(method,
+                                                                           context => ActivatorUtilities.CreateInstance<T>(context.Services!),
+                                                                           new()
+                                                                           {
+                                                                               Services            = services,
+                                                                               SerializerOptions   = Json,
+                                                                               SchemaCreateOptions = Schema
+                                                                           }));
+        }
+
+        return builder;
+    }
 
     /// <summary>
     ///     Leaves out the tools that the connection may not use.

@@ -32,7 +32,8 @@ public sealed class GroupTools(ConnectorGroupsService groups)
     public Task<GroupSummaryData> Update
     (
         Guid groupId,
-        [Description(NameDescription)] string? name = null,
+        [Description(NameDescription)]
+        string? name = null,
         [Description("Whether the home page leaves out the group's notes. They still show on the group's own page.")]
         bool? hiddenFromHome = null,
         [Description("Place the group right before this one.")]
@@ -41,7 +42,12 @@ public sealed class GroupTools(ConnectorGroupsService groups)
         Guid? afterGroupId = null,
         CancellationToken cancellationToken = default
     )
-        => groups.Update(groupId, name, hiddenFromHome, beforeGroupId, afterGroupId, cancellationToken);
+        => groups.Update(groupId,
+                         name,
+                         hiddenFromHome,
+                         beforeGroupId,
+                         afterGroupId,
+                         cancellationToken);
 
     [ToolAccess(ConnectionAction.DeleteGroups)]
     [McpServerTool(Name = "delete_group", Title = "Delete a group", Destructive = true, OpenWorld = false)]

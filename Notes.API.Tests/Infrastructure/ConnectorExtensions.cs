@@ -28,9 +28,9 @@ public static class ConnectorExtensions
     public const string Verifier       = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     public const string State          = "state-1";
 
-    public static string Challenge { get; } = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public static string Challenge { get; } = Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(Verifier)));
 
     /// <summary>
     ///     Everything on every group, unless told otherwise.
@@ -60,8 +60,8 @@ public static class ConnectorExtensions
     /// </summary>
     public static string AuthorizeUrl
     (
-        string                                 clientId    = ClaudeId,
-        string                                 redirectUri = ClaudeRedirect,
+        string                                clientId    = ClaudeId,
+        string                                redirectUri = ClaudeRedirect,
         params (string Name, string? Value)[] changes
     )
     {

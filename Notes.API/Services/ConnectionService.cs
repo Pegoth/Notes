@@ -140,7 +140,15 @@ public class ConnectionService(NotesDbContext db, ISessionService sessions, IMem
     /// <summary>
     ///     Uses up the ticket. Null when it is unknown, used, expired, or was given for another session or request.
     /// </summary>
-    public ConnectionTicket? TakeTicket(string id, uint userId, uint sessionId, string? clientId, string? redirectUri, string? codeChallenge)
+    public ConnectionTicket? TakeTicket
+    (
+        string  id,
+        uint    userId,
+        uint    sessionId,
+        string? clientId,
+        string? redirectUri,
+        string? codeChallenge
+    )
     {
         if (!cache.TryGetValue(GetTicketKey(id), out ConnectionTicket? ticket)
          || ticket is null

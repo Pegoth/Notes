@@ -100,19 +100,19 @@ public static class ChecklistEdits
             case { BeforeEntryId: null, AfterEntryId: null, ParentEntryId: null }:
                 items.AddRange(entries);
                 break;
-            case { BeforeEntryId: { } beforeId, AfterEntryId: null, ParentEntryId: null }:
+            case { BeforeEntryId: {} beforeId, AfterEntryId: null, ParentEntryId: null }:
             {
                 var (siblings, index) = Find(items, beforeId);
                 siblings.InsertRange(index, entries);
                 break;
             }
-            case { BeforeEntryId: null, AfterEntryId: { } afterId, ParentEntryId: null }:
+            case { BeforeEntryId: null, AfterEntryId: {} afterId, ParentEntryId: null }:
             {
                 var (siblings, index) = Find(items, afterId);
                 siblings.InsertRange(index + 1, entries);
                 break;
             }
-            case { BeforeEntryId: null, AfterEntryId: null, ParentEntryId: { } parentId }:
+            case { BeforeEntryId: null, AfterEntryId: null, ParentEntryId: {} parentId }:
             {
                 var (siblings, index) = Find(items, parentId);
                 siblings[index].Children.AddRange(entries);
@@ -130,7 +130,7 @@ public static class ChecklistEdits
     {
         var (siblings, index) = Find(items, id);
         var entry = siblings[index];
-        if ((place.BeforeEntryId ?? place.AfterEntryId ?? place.ParentEntryId) is { } targetId && TryFind([entry], targetId) is not null)
+        if ((place.BeforeEntryId ?? place.AfterEntryId ?? place.ParentEntryId) is {} targetId && TryFind([entry], targetId) is not null)
             throw new ConnectorException("An entry can't be moved next to itself or into its own sub-entries.");
 
         siblings.RemoveAt(index);
@@ -174,7 +174,7 @@ public static class ChecklistEdits
             return (items, index);
 
         foreach (var item in items)
-            if (TryFind(item.Children, id) is { } found)
+            if (TryFind(item.Children, id) is {} found)
                 return found;
 
         return null;

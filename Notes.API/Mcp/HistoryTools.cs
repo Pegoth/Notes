@@ -17,8 +17,7 @@ public sealed class HistoryTools(ConnectorHistoryService history)
                + "which hold it as it was before. Find deleted notes with kind Deleted.")]
     public Task<VersionListResponse> List
     (
-        [Description("Only the versions of this note.")]
-        Guid? noteId = null,
+        [Description("Only the versions of this note.")] Guid? noteId = null,
         [Description("Only the notes of this group: its id from list_groups, or \"none\" for the notes without a group. Deleted notes count as in the group they were deleted from.")]
         string? group = null,
         [Description("Only versions of this kind.")]
@@ -29,7 +28,12 @@ public sealed class HistoryTools(ConnectorHistoryService history)
         int limit = 30,
         CancellationToken cancellationToken = default
     )
-        => history.List(noteId, group, kind, beforeVersionId, limit, cancellationToken);
+        => history.List(noteId,
+                        group,
+                        kind,
+                        beforeVersionId,
+                        limit,
+                        cancellationToken);
 
     [ToolAccess(ConnectionAction.ViewHistory)]
     [McpServerTool(Name = "get_version", Title = "Read a note version", ReadOnly = true, OpenWorld = false)]

@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
-using Notes.API.Models.Connections;
 using Notes.API.Models.Requests.Mcp.Sub;
 using Notes.API.Models.Responses.Mcp;
 using Notes.API.Services;
@@ -25,9 +24,12 @@ public sealed class EntryTools(ConnectorNotesService notes)
         Guid noteId,
         [Description("The new entries, sub-entries after their parent.")]
         NewEntryData[] entries,
-        [Description(BeforeDescription)] Guid? beforeEntryId = null,
-        [Description(AfterDescription)]  Guid? afterEntryId  = null,
-        [Description(ParentDescription)] Guid? parentEntryId = null,
+        [Description(BeforeDescription)]
+        Guid? beforeEntryId = null,
+        [Description(AfterDescription)]
+        Guid? afterEntryId = null,
+        [Description(ParentDescription)]
+        Guid? parentEntryId = null,
         CancellationToken cancellationToken = default
     )
         => notes.AddEntries(noteId, entries, new(beforeEntryId, afterEntryId, parentEntryId), cancellationToken);
@@ -58,9 +60,12 @@ public sealed class EntryTools(ConnectorNotesService notes)
     (
         Guid noteId,
         Guid entryId,
-        [Description(BeforeDescription)] Guid? beforeEntryId = null,
-        [Description(AfterDescription)]  Guid? afterEntryId  = null,
-        [Description(ParentDescription)] Guid? parentEntryId = null,
+        [Description(BeforeDescription)]
+        Guid? beforeEntryId = null,
+        [Description(AfterDescription)]
+        Guid? afterEntryId = null,
+        [Description(ParentDescription)]
+        Guid? parentEntryId = null,
         CancellationToken cancellationToken = default
     )
         => notes.MoveEntry(noteId, entryId, new(beforeEntryId, afterEntryId, parentEntryId), cancellationToken);
