@@ -3,6 +3,8 @@
 A self-hosted, multi-user notes service: plain-text and nested-checklist notes that work offline in the browser and on Android, with home-screen widgets.
 
 > The code was written by Claude, an AI model, under the owner's direction (see [AI notice](#ai-notice)). Back up the database often (see [Updating and backing up](#updating-and-backing-up)).
+>
+> **Don't store overly sensitive information in your notes.** The server isn't designed to be especially secure: by default, notes are stored as plain text in its database. An optional key [encrypts the database file](#encrypting-the-database), which protects a stolen copy of it, but there is no end-to-end encryption: the server reads the notes, and so can whoever runs it.
 
 - **Server:** an ASP.NET Core API (.NET 11) with a SQLite database, shipped as one Docker image that also serves the web app.
 - **Web app:** a Vue 3 + Vuetify progressive web app. It keeps a local copy of your notes, works offline and syncs when it can.
