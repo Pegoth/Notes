@@ -9,9 +9,9 @@ Phase P20, on `dev`. Updated after each part.
 | P20.1 OAuth and connections (server) | tables and migration | done |
 | | config, sessions, keys, sign-in, connections API, maintenance | done |
 | | tests | done |
-| P20.2 MCP (server) | `/mcp`, permission checks | not started |
-| | sort keys, note and history tools | not started |
-| | tests | not started |
+| P20.2 MCP (server) | `/mcp`, permission checks | done |
+| | sort keys, note and history tools | done |
+| | tests | done |
 | P20.3 Web app | consent page, Settings card, access tokens | not started |
 | | texts, tests | not started |
 | P20.4 Docs and checks | docs, images, formatting, browser checks | not started |

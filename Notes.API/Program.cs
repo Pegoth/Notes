@@ -16,6 +16,7 @@ using Microsoft.OpenApi;
 using Notes.API.Authentication;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
+using Notes.API.Mcp;
 using Notes.API.Models.Configs;
 using Notes.API.Models.Connections;
 using Notes.API.Models.Responses;
@@ -148,7 +149,10 @@ builder.Services
                                                                                        : SessionSchemes.Device);
 
 if (mcpEnabled)
+{
     builder.Services.AddConnectors(mcpConfig, builder.Configuration.GetSection("Auth").Get<AuthConfig>() ?? new());
+    builder.Services.AddMcpTools();
+}
 
 var sessionPolicy = new AuthorizationPolicyBuilder(SessionSchemes.Session).RequireAuthenticatedUser().Build();
 builder.Services
@@ -360,6 +364,8 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
+if (mcpEnabled)
+    app.MapMcpTools();
 
 // Validate configurations
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
