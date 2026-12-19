@@ -77,13 +77,13 @@
 <i18n lang="json" locale="en">
 {
   "title": "Confirm your password",
-  "message": "Admin actions need your password again from time to time."
+  "message": "This needs your password again from time to time."
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
   "title": "Jelszó megerősítése",
-  "message": "Az adminisztrátori műveletekhez időnként újra meg kell adnia a jelszavát."
+  "message": "Ehhez időnként újra meg kell adnia a jelszavát."
 }
 </i18n>

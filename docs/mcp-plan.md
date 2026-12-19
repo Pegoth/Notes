@@ -12,9 +12,9 @@ Phase P20, on `dev`. Updated after each part.
 | P20.2 MCP (server) | `/mcp`, permission checks | done |
 | | sort keys, note and history tools | done |
 | | tests | done |
-| P20.3 Web app | consent page, Settings card, access tokens | not started |
-| | texts, tests | not started |
-| P20.4 Docs and checks | docs, images, formatting, browser checks | not started |
+| P20.3 Web app | consent page, Settings card, access tokens | done |
+| | texts, tests, browser checks | done |
+| P20.4 Docs and checks | docs, images, MCP Inspector, formatting | not started |
 
 ## Context
 

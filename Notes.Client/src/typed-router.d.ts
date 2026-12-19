@@ -45,6 +45,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/connect': RouteRecordInfo<
+      '/connect',
+      '/connect',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/groups/[id]': RouteRecordInfo<
       '/groups/[id]',
       '/groups/:id',
@@ -97,6 +104,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/admin.vue': {
       routes:
         | '/admin'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/connect.vue': {
+      routes:
+        | '/connect'
       views:
         | never
       pathParamNames:

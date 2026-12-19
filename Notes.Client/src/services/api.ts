@@ -1,10 +1,18 @@
 import type {
+  AccessTokenCreateRequest,
+  AccessTokenCreateResponse,
   AdminPasswordResetRequest,
   AdminUserCreateRequest,
   AdminUserData,
   AdminUserUpdateRequest,
   ChangePasswordRequest,
   ChangeUserNameRequest,
+  ConnectionApproveRequest,
+  ConnectionApproveResponse,
+  ConnectionData,
+  ConnectionRequestResponse,
+  ConnectionsResponse,
+  ConnectionUpdateRequest,
   DeviceSessionCreateRequest,
   DeviceSessionCreateResponse,
   ErrorResponse,
@@ -203,6 +211,34 @@ const accountApi = {
   }
 }
 
+// The connected AI apps. All but list and disconnect need a recent password.
+const connectionsApi = {
+  // Settings shows nothing when it fails
+  async list() {
+    const resp = await client.get<ConnectionsResponse>("Connections", { background: true })
+    return resp.data
+  },
+  async request(clientId: string) {
+    const resp = await client.get<ConnectionRequestResponse>("Connections/Request", { params: { clientId } })
+    return resp.data
+  },
+  async approve(request: ConnectionApproveRequest) {
+    const resp = await client.post<ConnectionApproveResponse>("Connections/Approve", request)
+    return resp.data
+  },
+  async createToken(request: AccessTokenCreateRequest) {
+    const resp = await client.post<AccessTokenCreateResponse>("Connections/Token", request)
+    return resp.data
+  },
+  async update(id: number, request: ConnectionUpdateRequest) {
+    const resp = await client.put<ConnectionData>(`Connections/${id}`, request)
+    return resp.data
+  },
+  async disconnect(id: number) {
+    await client.delete(`Connections/${id}`)
+  }
+}
+
 const adminApi = {
   async users() {
     const resp = await client.get<AdminUserData[]>("Admin/Users")
@@ -247,7 +283,7 @@ const infoApi = {
 }
 
 export function useApi() {
-  return { authApi, accountApi, syncApi, adminApi, infoApi }
+  return { authApi, accountApi, connectionsApi, syncApi, adminApi, infoApi }
 }
 // #endregion
 

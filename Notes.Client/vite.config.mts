@@ -103,7 +103,7 @@ export default defineConfig({
         // Hungarian needs only the latin and latin-ext subsets
         globIgnores: ["**/roboto-cyrillic*", "**/roboto-greek*", "**/roboto-vietnamese*"],
         navigateFallback: "index.html",
-        navigateFallbackDenylist: [/^\/api\//, /^\/scalar/, /^\/openapi/],
+        navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/\.well-known\//, /^\/scalar/, /^\/openapi/],
         cleanupOutdatedCaches: true
         // No runtime caching: /api responses are never cached, the local database holds the data
       }
@@ -149,6 +149,17 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
         ws: true
+      },
+      // The MCP endpoint for AI apps, and where they find the sign-in
+      "/mcp": {
+        target: "https://localhost:9852",
+        changeOrigin: true,
+        secure: false
+      },
+      "/.well-known": {
+        target: "https://localhost:9852",
+        changeOrigin: true,
+        secure: false
       }
     }
   },

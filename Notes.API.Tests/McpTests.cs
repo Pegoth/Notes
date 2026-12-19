@@ -81,16 +81,28 @@ public class McpTests
         var             client  = factory.CreateApiClient();
         await client.LoginAsAdmin();
 
-        var ai = factory.CreateApiClient(clientHeader: false);
-        ai.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await client.CreateAccessToken()).Token);
-        var responses = await Task.WhenAll(Enumerable.Range(0, 30).Select(_ => ai.GetAsync("/mcp", Ct)));
+        var busy  = await CreateAi("Busy");
+        var quiet = await CreateAi("Quiet");
 
-        var limited = responses.First(r => r.StatusCode is HttpStatusCode.TooManyRequests);
+        // Sent together, so they are in the same second
+        var busyCalls  = Enumerable.Range(0, 30).Select(_ => busy.PostJson("/mcp")).ToList();
+        var quietCalls = Enumerable.Range(0, 5).Select(_ => quiet.PostJson("/mcp")).ToList();
+
+        var limited = (await Task.WhenAll(busyCalls)).First(r => r.StatusCode is HttpStatusCode.TooManyRequests);
         await limited.AssertError(HttpStatusCode.TooManyRequests, ErrorCodes.RateLimited);
         Assert.NotNull(limited.Headers.RetryAfter);
 
-        // The user's own app goes on
+        // Neither the other connection nor the user's own app is held back
+        Assert.DoesNotContain(await Task.WhenAll(quietCalls), r => r.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized);
         Assert.Equal(HttpStatusCode.OK, (await client.Get("/api/Auth/Me")).StatusCode);
+        return;
+
+        async Task<HttpClient> CreateAi(string name)
+        {
+            var ai = factory.CreateApiClient(clientHeader: false);
+            ai.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await client.CreateAccessToken(name: name)).Token);
+            return ai;
+        }
     }
     #endregion
 

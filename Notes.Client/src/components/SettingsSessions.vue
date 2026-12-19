@@ -91,7 +91,9 @@
   const kindIcons: Record<SessionKind, string> = {
     Web: "mdi-web",
     App: "mdi-cellphone",
-    Device: "mdi-widgets-outline"
+    Device: "mdi-widgets-outline",
+    // Listed under Connected apps instead
+    Connector: "mdi-connection"
   }
 
   // Most recently used first, with each app's widget session right below the app
@@ -160,7 +162,8 @@
   "kinds": {
     "Web": "Browser",
     "App": "Android app",
-    "Device": "Home screen widget"
+    "Device": "Home screen widget",
+    "Connector": "Connected app"
   },
   "revoke": "Log out this session",
   "revokeMessage": "Log out {name}?",
@@ -181,7 +184,8 @@
   "kinds": {
     "Web": "Böngésző",
     "App": "Android alkalmazás",
-    "Device": "Kezdőképernyő-modul"
+    "Device": "Kezdőképernyő-modul",
+    "Connector": "Csatlakoztatott alkalmazás"
   },
   "revoke": "Munkamenet kijelentkeztetése",
   "revokeMessage": "Kijelentkezteti ezt a munkamenetet: {name}?",
