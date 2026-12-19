@@ -6,6 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.8.1: server and web app (2026-12-19)
+
+- **History** (web app): on phones a change's buttons (Undo this change, Restore this version, Restore note) are icons with a tooltip, so they fit in one row. On wider screens they stay next to each other when the note's group is shown too.
+
 ## 1.8.0: server and web app (2026-12-19)
 
 - **Moving checklist entries on phones** (web app): the drag handles are gone there, where they took width and started the back gesture. The editor's preview button, with a move icon there, now switches between editing and moving: hold an entry anywhere and drag it to a new place or level. The help explains it first.
