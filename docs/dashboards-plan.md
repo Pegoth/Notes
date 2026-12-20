@@ -37,7 +37,7 @@ As with P19–P21, this plan goes into the repo as `docs/dashboards-plan.md` wit
   - Name, key, Columns and Rows merge field by field. If the merged Columns differ from a side's Columns, that side's items are scaled to them first (as below).
   - Items are keyed by page and note. Each item (X, Y, W, H together) takes the local side if it changed since base, otherwise the server's.
   - Additions from both sides stay. A removal applies unless the other side changed the item.
-  - Overlaps left by a merge are resolved when the layout is shown (the grid compacts them), so a dashboard never needs a conflict copy.
+  - Overlaps left by a merge are resolved when the layout is shown (the grid moves the later card down), so a dashboard never needs a conflict copy.
 - `test/fakeSyncServer.ts` gets the same rules.
 - `stores/notes`: `liveDashboards` (sorted by key), and wrappers for the helpers above.
 - `stores/app`: `notesView` gets `"dashboard"`, and `dashboardId` (per device, persisted). A missing or deleted id falls back to the first dashboard. Choosing the Dashboard view while there are none creates one called "Dashboard" ("Irányítópult").
@@ -97,7 +97,7 @@ As with P19–P21, this plan goes into the repo as `docs/dashboards-plan.md` wit
 - **Commits:** e5533f5 (plan), fe12d3b (P22.1), 55ee2c2 (P22.2), 151b48e (P22.3), 7c453fc (P22.4).
 - **Decisions made on the way:**
   - The Dexie upgrade to version 6 deletes the cursor, so the first sync is a full pull: a page of 1.12 pulls without the protocol header, so its cursor can be past dashboards it never stored.
-  - The grid is grid-layout-plus 1.1.1. It compacts upwards, so a layout has no gaps, and it ships its styles only as SCSS, so `DashboardGrid` has the few rules it needs. A touch move waits for a 200 ms hold (interact.js `hold`).
+  - The grid is grid-layout-plus 1.1.1. Its compaction is off (changed after P22.4, at the user's request), so cards keep the gaps left around them; it ships its styles only as SCSS, so `DashboardGrid` has the few rules it needs. A touch move waits for a 200 ms hold (interact.js `hold`).
   - Dashboards are pushed after notes, and items of notes or group pages the user doesn't have are dropped, not rejected.
 - **Checked** in the built-in browser at 1280×860 (Settings, creating a dashboard, the picker, moving and resizing, saving to the server, a group page, a new note in a free cell, two dashboards and a size change, the filter and 375 px falling back to cards) and in a Playwright touch context at 1024×768 (a swipe doesn't move a card, a hold does; the move reached the other session).
 - **Not checked:** offline edits merged in the browser (only the engine tests), a 1.12 page updating itself, the Hungarian texts in the page, the phone and the Android app.

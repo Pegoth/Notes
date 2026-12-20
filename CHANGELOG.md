@@ -6,7 +6,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **Dashboards** (server and web app): a third view, Dashboard, where notes are moved by their handle and resized from their corner on a grid. Each dashboard sets its columns and rows (1 to 12), which fill the screen, and keeps a layout for the home page and for each group page. Dashboards are stored on the server and sync like notes; each device picks the one it shows in Settings, This device, and Settings, Dashboards creates, edits, reorders and deletes them. Screens below 600 px and the filter show the card view.
+- **Dashboards** (server and web app): a third view, Dashboard, where notes are moved by their handle and resized from their corner on a grid, and stay where they are put, empty cells around them included. Each dashboard sets its columns and rows (1 to 12), which fill the screen, and keeps a layout for the home page and for each group page. Dashboards are stored on the server and sync like notes; each device picks the one it shows in Settings, This device, and Settings, Dashboards creates, edits, reorders and deletes them. Screens below 600 px and the filter show the card view.
 - **Before updating:** open pages update themselves (the sync protocol is now 4), and every device downloads its notes once again.
 
 ## 1.12.0: server and web app (2026-12-20)

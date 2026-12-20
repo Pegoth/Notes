@@ -1,11 +1,13 @@
 <template>
-  <!-- The dashboard's columns across the width; its rows fill the visible height, and the layout may go further down -->
+  <!-- The dashboard's columns across the width; its rows fill the visible height, and the layout may go further down.
+       Cards stay where they are put, gaps included; only a card that would overlap another is moved down. -->
   <GridLayout
     v-model:layout="layout"
     class="dashboard-grid"
     :col-num="dashboard.columns"
     :margin="[GAP, GAP]"
     :row-height="rowHeight"
+    :vertical-compact="false"
     @layout-updated="onLayoutUpdated"
   >
     <GridItem
@@ -102,7 +104,7 @@
     }
   }
 
-  // The library reports the compacted layout at the end of each move and resize, and also after its own changes, which aren't saved
+  // The library reports the layout at the end of each move and resize, and also after its own changes, which aren't saved
   function onLayoutUpdated(updated: Layout) {
     if (!interacting) {
       return
