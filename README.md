@@ -135,7 +135,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
-| `History:KeepVersions` | 1000 | How many note versions are kept per user. Maintenance removes the ones beyond that, oldest first and whatever their age, except the latest version of each note that isn't deleted. A deleted note can be restored until its last version is removed. |
+| `History:KeepVersions` | 1000 | How many note versions are kept per user. Maintenance removes the ones beyond that, oldest first and whatever their age, but keeps one older version of each note, so History can show what the note's next change did. A deleted note can be restored until its delete is beyond the limit too. |
 | `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
 | `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
 | `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |

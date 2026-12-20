@@ -6,7 +6,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **History of deleted notes** (server and web app): a deleted note's history is no longer removed with the note after `Maintenance:KeepDeletedForDays` (90 days). Only the number of versions counts now (`History:KeepVersions`), so a deleted note can be restored until newer changes push its last version out. The latest version of a note that isn't deleted always stays.
+- **History of deleted notes** (server and web app): a deleted note's history is no longer removed with the note after `Maintenance:KeepDeletedForDays` (90 days). Only the number of versions counts now (`History:KeepVersions`), so a deleted note can be restored until newer changes push its delete out. One older version of each note always stays, so the first edit of a note after a long time shows as an edit that can be undone, not as a new note. When the older versions are already gone, the card says so.
 
 ## 1.9.0: server and web app (2026-12-19)
 

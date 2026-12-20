@@ -193,8 +193,9 @@ public class MaintenanceService
     }
 
     /// <summary>
-    ///     Keeps each user's newest <c>History:KeepVersions</c> note versions and the latest one of every note that isn't deleted, and deletes the rest, whatever
-    ///     their age. Raises the user's <c>HistoryFloor</c> to the oldest version kept by the count, so clients drop the same versions from their copy.
+    ///     Keeps each user's newest <c>History:KeepVersions</c> note versions and deletes the rest, whatever their age, except each note's newest one among those:
+    ///     the note's next change is compared with it. That one goes too when it is the delete of a note that is still deleted. Raises the user's
+    ///     <c>HistoryFloor</c> to the oldest version kept by the count, so clients drop the same versions from their copy.
     /// </summary>
     private async Task TrimHistory(NotesDbContext db, CancellationToken cancellationToken)
     {
@@ -224,11 +225,12 @@ public class MaintenanceService
 
             var floor = Math.Max(oldestKept, await db.Users.Where(u => u.Id == userId).Select(u => u.HistoryFloor).FirstOrDefaultAsync(cancellationToken));
 
-            // The client's versionsToDrop is the same rule. A delete is the latest version only while the note is deleted
+            // The client's versionsToDrop is the same rule. A delete is the note's latest version only while the note is deleted
             trimmed += await db.NoteVersions
                                .Where(v => v.UserId == userId
                                         && v.Id < floor
-                                        && (v.Kind == NoteVersionKind.Deleted || db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id)))
+                                        && (db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id && o.Id < floor)
+                                         || v.Kind == NoteVersionKind.Deleted && !db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id)))
                                .ExecuteDeleteAsync(cancellationToken);
 
             await db.Users

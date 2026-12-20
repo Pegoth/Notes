@@ -322,9 +322,10 @@ public class HistoryTests
         await client.Push(notes: [Changes.Note(id, text: "1")]);
         await client.Push(notes: [Changes.Note(id, 1, text: "2")]);
         await client.Push(notes: [Changes.Note(id, 2, text: "3")]);
-        var floor = (await client.PullHistory()).Versions[1].Id;
+        await client.Push(notes: [Changes.Note(id, 3, text: "4")]);
+        var floor = (await client.PullHistory()).Versions[2].Id;
 
-        // As a trim with a lower count left it. The clients dropped the first version when the second one came
+        // As a trim with a lower count left it. The clients dropped the first version when the third one came
         await using (var db = factory.CreateDbContext())
         {
             await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.HistoryFloor, floor), Ct);
@@ -334,11 +335,11 @@ public class HistoryTests
 
         var history = await client.PullHistory();
         Assert.Equal(floor, history.Floor);
-        Assert.Equal(["2", "3"], history.Versions.Select(v => v.Text));
+        Assert.Equal(["2", "3", "4"], history.Versions.Select(v => v.Text));
     }
 
     [Fact]
-    public async Task Trim_KeepsTheNewestAndEachLiveNotesLatest()
+    public async Task Trim_KeepsTheNewestAndOneOlderVersionOfEachNote()
     {
         await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>(NoMerging) { ["History:KeepVersions"] = "3" });
         var             client  = factory.CreateApiClient();
@@ -356,14 +357,41 @@ public class HistoryTests
 
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
 
-        // c's only version is older than the floor but kept
+        // c and a2 are older than the floor, but the newest of their notes there
         var history = await client.PullHistory();
         Assert.Equal(ids[3], history.Floor);
-        Assert.Equal(["c", "b", "a3", "a4"], history.Versions.Select(v => v.Text));
+        Assert.Equal(["c", "a2", "b", "a3", "a4"], history.Versions.Select(v => v.Text));
 
         // Nothing more to trim
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
-        Assert.Equal(4, (await client.PullHistory()).Versions.Length);
+        Assert.Equal(5, (await client.PullHistory()).Versions.Length);
+    }
+
+    [Fact]
+    public async Task Trim_KeepsTheVersionANotesNextEditIsComparedWith()
+    {
+        await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>(NoMerging) { ["History:KeepVersions"] = "2" });
+        var             client  = factory.CreateApiClient();
+        var             old     = Guid.CreateVersion7();
+        var             other   = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(old, text: "old1")]);
+        await client.Push(notes: [Changes.Note(old, 1, text: "old2")]);
+        await client.Push(notes: [Changes.Note(other, text: "a")]);
+        await client.Push(notes: [Changes.Note(other, 3, text: "b")]);
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+        Assert.Equal(["old2", "a", "b"], (await client.PullHistory()).Versions.Select(v => v.Text));
+
+        // The old version isn't the note's latest any more, but the only one to compare the edit with
+        await client.Push(notes: [Changes.Note(old, 2, text: "old3")]);
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+        Assert.Equal(["old2", "a", "b", "old3"], (await client.PullHistory()).Versions.Select(v => v.Text));
+
+        // Once the edit is old too, it takes over
+        await client.Push(notes: [Changes.Note(other, 4, text: "c")]);
+        await client.Push(notes: [Changes.Note(other, 6, text: "d")]);
+        await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
+        Assert.Equal(["b", "old3", "c", "d"], (await client.PullHistory()).Versions.Select(v => v.Text));
     }
 
     [Fact]
@@ -378,11 +406,11 @@ public class HistoryTests
         await client.Push(notes: [Changes.Note(deleted, 1, deleted: true)]);
         await client.Push(notes: [Changes.Note(edited, text: "1")]);
 
-        // Only the delete is left of the note, as one of the two newest versions
+        // The delete is one of the two newest versions, so the one before it stays too
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
-        Assert.Equal([NoteVersionKind.Deleted, NoteVersionKind.Created], (await client.PullHistory()).Versions.Select(v => v.Kind));
+        Assert.Equal([NoteVersionKind.Created, NoteVersionKind.Deleted, NoteVersionKind.Created], (await client.PullHistory()).Versions.Select(v => v.Kind));
 
-        // Two newer ones push it out, although it is the note's latest
+        // Two newer ones push the note's whole history out, although the delete is its latest version
         await client.Push(notes: [Changes.Note(edited, 3, text: "2")]);
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);
         Assert.Equal(["1", "2"], (await client.PullHistory()).Versions.Select(v => v.Text));

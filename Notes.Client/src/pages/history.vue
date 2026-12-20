@@ -200,7 +200,7 @@
       return live ? [] : ["restore"]
     }
 
-    return live && change.kind === "Edited" ? ["undo", "restore"] : ["restore"]
+    return live && change.kind === "Edited" && change.before ? ["undo", "restore"] : ["restore"]
   }
 
   function openRestore(change: NoteChange, mode: "undo" | "restore") {

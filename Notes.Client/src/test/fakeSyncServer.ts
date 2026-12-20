@@ -106,12 +106,11 @@ export class FakeSyncServer {
   trimHistory(keep: number) {
     const ids = this.versions.map(version => version.id).toSorted((a, b) => b - a)
     const floor = Math.max(this.historyFloor, ids[keep - 1] ?? 0)
-    const latest = new Map<string, number>()
-    for (const version of this.versions) {
-      latest.set(version.noteId, Math.max(latest.get(version.noteId) ?? 0, version.id))
-    }
-
-    this.removeVersions(version => version.id < floor && (version.kind === "Deleted" || latest.get(version.noteId) !== version.id))
+    const all = [...this.versions]
+    this.removeVersions(version => {
+      const newer = all.filter(other => other.noteId === version.noteId && other.id > version.id)
+      return version.id < floor && (newer.some(other => other.id < floor) || (version.kind === "Deleted" && newer.length === 0))
+    })
     this.historyFloor = floor
   }
 

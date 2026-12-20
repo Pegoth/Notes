@@ -97,6 +97,17 @@ describe("pointChanges", () => {
     expect(changes(versions)).toEqual([{ id: "a", kind: "Restored", before: "x", after: "x" }])
   })
 
+  it("doesn't call an edit or a restore created when the older versions are gone", () => {
+    expect(changes([version(1, "a", { text: "x" })])).toEqual([{ id: "a", kind: "Edited", before: undefined, after: "x" }])
+    expect(changes([version(1, "a", { kind: "Restored", text: "x" })])).toEqual([{ id: "a", kind: "Restored", before: undefined, after: "x" }])
+  })
+
+  it("compares a restore with the delete in the same point when the older versions are gone", () => {
+    expect(changes([version(1, "a", { kind: "Deleted", text: "x" }), version(2, "a", { kind: "Restored", text: "z" })])).toEqual([
+      { id: "a", kind: "Restored", before: "x", after: "z" }
+    ])
+  })
+
   it("takes each note's last version in the point", () => {
     const versions = [
       version(1, "a", { session: 1, text: "old" }),
