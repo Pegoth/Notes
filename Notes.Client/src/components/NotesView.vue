@@ -40,19 +40,30 @@
       </template>
     </div>
 
-    <div class="notes-view__scroll flex-grow-1">
+    <div ref="scroll" class="notes-view__scroll flex-grow-1">
       <!-- Pulling down syncs, on touch screens; it replaces the browser's own pull to reload -->
       <v-pull-to-refresh class="notes-view__pull" :disabled="!touch || dragging" @load="pullToSync">
         <div class="px-2 pb-4">
           <!-- Pinned notes come first, in a grid of their own, so a drag can't move a note between the two -->
-          <template v-if="notes.length > 0">
+          <!-- The dashboard places every note itself, pinned or not; filtering and narrow screens show the card view -->
+          <DashboardGrid
+            v-if="dashboard && notes.length > 0"
+            :dashboard="dashboard"
+            :height="scrollHeight - DASHBOARD_BOTTOM"
+            :notes="notes"
+            :page="groupId ?? null"
+            :show-groups="groupId === undefined"
+            @drag="value => dragging = value"
+          />
+
+          <template v-else-if="notes.length > 0">
             <NotesGrid
               v-if="pinnedNotes.length > 0"
               :class="{ 'mb-4': otherNotes.length > 0 }"
               :highlight="terms"
               :notes="pinnedNotes"
               :show-groups="groupId === undefined"
-              :view="appStore.notesView"
+              :view="gridView"
               @drag="value => dragging = value"
             />
 
@@ -61,7 +72,7 @@
               :highlight="terms"
               :notes="otherNotes"
               :show-groups="groupId === undefined"
-              :view="appStore.notesView"
+              :view="gridView"
               @drag="value => dragging = value"
             />
           </template>
@@ -79,7 +90,7 @@
 
 <script setup lang="ts">
   import type { NoteType } from "@/models/api.ts"
-  import { refDebounced, useMediaQuery } from "@vueuse/core"
+  import { refDebounced, useElementSize, useMediaQuery } from "@vueuse/core"
   import { useDisplay } from "vuetify/framework"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { useAppStore } from "@/stores/app.ts"
@@ -102,6 +113,12 @@
   const touch = useMediaQuery("(pointer: coarse)")
   // A note is being dragged, which mustn't pull the page
   const dragging = ref(false)
+  // The Dashboard view needs room for its columns
+  const wide = useMediaQuery("(min-width: 600px)")
+  // The visible notes area, which the dashboard's rows fill
+  const { height: scrollHeight } = useElementSize(useTemplateRef("scroll"))
+  // The padding below the notes
+  const DASHBOARD_BOTTOM = 16
 
   // Only on this page: it is empty again on another page or group. Clearing makes it null.
   const filter = ref<string | null>("")
@@ -116,6 +133,10 @@
   const pageNotes = computed(() => props.groupId === undefined ? notesStore.homeNotes : notesStore.liveNotes.filter(note => note.groupId === props.groupId))
   // Whole notes, in their usual order
   const notes = computed(() => terms.value.length === 0 ? pageNotes.value : pageNotes.value.filter(note => noteMatches(note, terms.value)))
+  // The dashboard this device shows, when the Dashboard view can be shown
+  const dashboard = computed(() => appStore.notesView === "dashboard" && wide.value && terms.value.length === 0 ? notesStore.currentDashboard : undefined)
+  // The notes grids stand in for the Dashboard view with the card view
+  const gridView = computed(() => appStore.notesView === "dashboard" ? "card" : appStore.notesView)
   const pinnedNotes = computed(() => notes.value.filter(note => note.pinned))
   const otherNotes = computed(() => notes.value.filter(note => !note.pinned))
 
