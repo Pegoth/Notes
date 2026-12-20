@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Notes.API.Models.Responses.Mcp;
+using Notes.API.Models.Responses.Mcp.Enums;
 using Notes.API.Services;
 using Notes.Persistence.Models.Enums;
 
@@ -21,7 +22,7 @@ public sealed class HistoryTools(ConnectorHistoryService history)
         [Description("Only the notes of this group: its id from list_groups, or \"none\" for the notes without a group. Deleted notes count as in the group they were deleted from.")]
         string? group = null,
         [Description("Only versions of this kind.")]
-        NoteVersionKind? kind = null,
+        VersionKind? kind = null,
         [Description("The nextBeforeVersionId of the previous page.")]
         long? beforeVersionId = null,
         [Description("Versions per page, at most 100.")]

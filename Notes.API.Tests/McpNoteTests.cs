@@ -209,8 +209,10 @@ public class McpNoteTests
         Assert.True(pulled[1].Items![0].Children[0].Checked);
         Assert.Equal(list.EntryIds![2], pulled[1].Items![0].Children[0].Children[0].Id);
 
-        var version = (await client.PullHistory()).Versions.Single(v => v.NoteId == text.NoteId);
-        Assert.Equal((NoteVersionKind.Created, SessionKind.Connector, "Claude"), (version.Kind, version.SessionKind, version.DeviceName));
+        // Both notes are in one version of the connection
+        var history = await client.PullHistory();
+        Assert.Equal((SessionKind.Connector, "Claude", 2), (history.Versions[0].SessionKind, history.Versions[0].DeviceName, history.Versions[0].NoteCount));
+        Assert.Equal([VersionChangeKind.Created, VersionChangeKind.Created], history.Notes.Where(c => c.VersionId == history.Versions[0].Id).Select(c => c.Kind));
     }
 
     [Fact]
@@ -559,8 +561,11 @@ public class McpNoteTests
 
         Assert.Contains("Give a group", await session.CallError("organize_note", new { noteId = ids[2] }));
 
-        // Placement alone makes no version
-        Assert.All((await client.PullHistory()).Versions, v => Assert.Equal(NoteVersionKind.Created, v.Kind));
+        // The order makes no version, and the pin and the group are as before
+        var history = await client.PullHistory();
+        Assert.Equal((0, 0), (history.Versions[0].NoteCount, history.Versions[0].GroupCount));
+        Assert.Equal((ids[2], VersionChangeKind.Unchanged), (history.Notes[^1].NoteId, history.Notes[^1].Kind));
+        Assert.Equal(6, history.Notes.Length);
     }
 
     [Fact]
@@ -573,7 +578,7 @@ public class McpNoteTests
         var group = Guid.CreateVersion7();
         var note  = Guid.CreateVersion7();
         await admin.Push([Changes.Group(group, "Admin's")], [Changes.Note(note, text: "Secret")]);
-        var version = (await admin.PullHistory()).Versions.Single().Id;
+        var version = (await admin.PullHistory()).Notes.Single().Id;
 
         var other = factory.CreateApiClient();
         await other.Login("other", "password1");

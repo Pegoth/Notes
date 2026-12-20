@@ -1,17 +1,19 @@
 using Microsoft.EntityFrameworkCore;
 using Notes.API.Models.Connections;
+using Notes.API.Models.Responses.History.Sub;
 using Notes.API.Models.Responses.Mcp;
+using Notes.API.Models.Responses.Mcp.Enums;
 using Notes.API.Models.Responses.Mcp.Sub;
 using Notes.API.Utils;
 using Notes.Persistence;
-using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Services;
 
 /// <summary>
-///     What AI apps do with note versions. A version shows only when the connection may read both the note's group now and the group it was in then, so the text of a group that is
-///     off limits stays hidden after the note was moved. A deleted note counts as in the group it was deleted from.
+///     What AI apps do with the history of notes. To them a version is what one did to one note. It shows only when the connection may read the note's group now, and the groups the
+///     note was in before and after the change, so the text of a group that is off limits stays hidden after the note was moved. A deleted note counts as in the group it was
+///     deleted from.
 /// </summary>
 public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
 {
@@ -21,7 +23,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
     (
         Guid?             noteId,
         string?           group,
-        NoteVersionKind?  kind,
+        VersionKind?      kind,
         long?             beforeVersionId,
         int               limit,
         CancellationToken cancellationToken
@@ -39,27 +41,30 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
         if (noteId is not null && notes.Count == 0)
             throw new ConnectorException("There is no note with this id.");
 
-        // Every version the server keeps is a short list without the content
-        var versions = await db.NoteVersions
-                               .Where(v => v.UserId == access.UserId
-                                        && (noteId == null || v.NoteId == noteId)
-                                        && (kind == null || v.Kind == kind)
-                                        && (beforeVersionId == null || v.Id < beforeVersionId))
-                               .OrderByDescending(v => v.Id)
-                               .Select(v => new VersionRow(v.Id,
-                                                           v.NoteId,
-                                                           v.GroupId,
-                                                           v.Title,
-                                                           v.Kind,
-                                                           v.SessionId,
-                                                           v.SessionKind,
-                                                           v.DeviceName,
-                                                           v.CreatedAt,
-                                                           v.UpdatedAt))
+        // Every change the server keeps is a short list without the content
+        var changeKind = (VersionChangeKind?) kind;
+        var versions = await db.VersionNotes
+                               .Where(c => c.Version!.UserId == access.UserId
+                                        && c.Kind != VersionChangeKind.Unchanged
+                                        && (noteId == null || c.NoteId == noteId)
+                                        && (changeKind == null || c.Kind == changeKind)
+                                        && (beforeVersionId == null || c.Id < beforeVersionId))
+                               .OrderByDescending(c => c.Id)
+                               .Select(c => new VersionRow(c.Id,
+                                                           c.NoteId,
+                                                           c.Kind,
+                                                           c.Before!.GroupId,
+                                                           c.After!.GroupId,
+                                                           c.After.Title ?? c.Before.Title,
+                                                           c.Version!.SessionId,
+                                                           c.Version.SessionKind,
+                                                           c.Version.DeviceName,
+                                                           c.Version.CreatedAt,
+                                                           c.Version.UpdatedAt))
                                .ToListAsync(cancellationToken);
 
         limit = Math.Clamp(limit, 1, MaxVersionsPerPage);
-        var page = versions.Where(v => notes.TryGetValue(v.NoteId, out var note) && access.CanRead(v.GroupId) && (group is null || note.GroupId == groupId))
+        var page = versions.Where(v => notes.TryGetValue(v.NoteId, out var note) && CanRead(access, v) && (group is null || note.GroupId == groupId))
                            .Take(limit + 1)
                            .ToList();
 
@@ -75,25 +80,12 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
     public async Task<VersionResponse> Get(long id, int offset, CancellationToken cancellationToken)
     {
         var access = await store.GetAccess(cancellationToken);
-        var (version, note) = await GetVersion(access, id, cancellationToken);
-
-        var data = HistoryMaps.ToData(version);
-        var row = new VersionRow(version.Id,
-                                 version.NoteId,
-                                 version.GroupId,
-                                 version.Title,
-                                 version.Kind,
-                                 version.SessionId,
-                                 version.SessionKind,
-                                 version.DeviceName,
-                                 version.CreatedAt,
-                                 version.UpdatedAt);
-
+        var (version, snapshot, note) = await GetVersion(access, id, cancellationToken);
         return new()
         {
-            Version = ToSummary(row, note, access),
-            Type    = version.Type,
-            Content = ConnectorNotesService.GetContent(data.Text, data.Items, offset)
+            Version = ToSummary(version, note, access),
+            Type    = snapshot.Type,
+            Content = ConnectorNotesService.GetContent(snapshot.Text, snapshot.Items, offset)
         };
     }
 
@@ -105,7 +97,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
         var access = await store.GetAccess(cancellationToken);
         var note = await ConnectorStore.Retry(async () =>
         {
-            var (version, state) = await GetVersion(access, id, cancellationToken);
+            var (version, snapshot, state) = await GetVersion(access, id, cancellationToken);
             if (!access.CanWrite(state.GroupId))
                 throw new ConnectorException(state.GroupId is null
                                                  ? "This connection may only read the notes without a group."
@@ -128,11 +120,10 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                 change.Pinned  = state.Pinned;
             }
 
-            var data = HistoryMaps.ToData(version);
-            change.Type  = data.Type;
-            change.Title = data.Title;
-            change.Text  = data.Text;
-            change.Items = data.Items;
+            change.Type  = snapshot.Type;
+            change.Title = snapshot.Title;
+            change.Text  = snapshot.Text;
+            change.Items = snapshot.Items;
             return await store.TryPushNote(change, cancellationToken);
         });
 
@@ -157,14 +148,32 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                    : throw new ConnectorException("The note's group is gone, and this connection may not put notes outside the groups.");
     }
 
-    private async Task<(NoteVersionDbo Version, NoteState Note)> GetVersion(ConnectorAccess access, long id, CancellationToken cancellationToken)
+    /// <summary>
+    ///     A version with the note as it was after the change, or before it for a delete.
+    /// </summary>
+    private async Task<(VersionRow Version, NoteSnapshotData Snapshot, NoteState Note)> GetVersion(ConnectorAccess access, long id, CancellationToken cancellationToken)
     {
-        var version = await db.NoteVersions.FirstOrDefaultAsync(v => v.Id == id && v.UserId == access.UserId, cancellationToken);
-        if (version is not null && access.CanRead(version.GroupId))
+        var change = await db.VersionNotes
+                             .Include(c => c.Version)
+                             .FirstOrDefaultAsync(c => c.Id == id && c.Version!.UserId == access.UserId && c.Kind != VersionChangeKind.Unchanged, cancellationToken);
+
+        if (change is { Version: {} version } && HistoryMaps.ToData(HistoryMaps.GetAfter(change) ?? change.Before) is {} snapshot)
         {
-            var notes = await GetNotes(access, version.NoteId, cancellationToken);
-            if (notes.TryGetValue(version.NoteId, out var note))
-                return (version, note);
+            var row = new VersionRow(change.Id,
+                                     change.NoteId,
+                                     change.Kind,
+                                     change.Before?.GroupId,
+                                     change.After?.GroupId,
+                                     snapshot.Title,
+                                     version.SessionId,
+                                     version.SessionKind,
+                                     version.DeviceName,
+                                     version.CreatedAt,
+                                     version.UpdatedAt);
+
+            var notes = await GetNotes(access, change.NoteId, cancellationToken);
+            if (CanRead(access, row) && notes.TryGetValue(change.NoteId, out var note))
+                return (row, snapshot, note);
         }
 
         throw new ConnectorException("There is no version with this id.");
@@ -180,18 +189,26 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                            .Select(n => new NoteState(n.Id, false, n.GroupId, n.SortKey, n.Pinned))
                            .ToListAsync(cancellationToken);
 
-        // A tombstone has no group, but its latest version still has the one it was deleted from
-        var deleted = await db.NoteVersions
-                              .Where(v => v.UserId == access.UserId
-                                       && v.Note!.DeletedAt != null
-                                       && (noteId == null || v.NoteId == noteId)
-                                       && !db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id))
-                              .Select(v => new NoteState(v.NoteId, true, v.GroupId, v.SortKey, v.Pinned))
+        // A tombstone has no group, but its latest change still has the one it was deleted from
+        var deleted = await db.VersionNotes
+                              .Where(c => c.Version!.UserId == access.UserId
+                                       && c.Kind == VersionChangeKind.Deleted
+                                       && c.Note!.DeletedAt != null
+                                       && (noteId == null || c.NoteId == noteId)
+                                       && !db.VersionNotes.Any(o => o.NoteId == c.NoteId && o.Id > c.Id))
+                              .Select(c => new NoteState(c.NoteId, true, c.Before!.GroupId, c.Before.SortKey, c.Before.Pinned))
                               .ToListAsync(cancellationToken);
 
         // A note restored between the two reads is in neither, one deleted in both
         return live.Concat(deleted).DistinctBy(n => n.Id).Where(n => access.CanRead(n.GroupId)).ToDictionary(n => n.Id);
     }
+
+    /// <summary>
+    ///     Whether the connection may read the groups that the note was in before and after the change.
+    /// </summary>
+    private static bool CanRead(ConnectorAccess access, VersionRow version)
+        => (version.Kind is VersionChangeKind.Created or VersionChangeKind.Restored || access.CanRead(version.GroupBefore))
+        && (version.Kind is VersionChangeKind.Deleted || access.CanRead(version.GroupAfter));
 
     private static VersionSummaryData ToSummary(VersionRow version, NoteState note, ConnectorAccess access)
         => new()
@@ -199,7 +216,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
             VersionId        = version.Id,
             NoteId           = version.NoteId,
             Title            = version.Title,
-            Kind             = version.Kind,
+            Kind             = (VersionKind) version.Kind,
             Device           = version.DeviceName ?? GetDevice(version.SessionKind),
             ByThisConnection = version.SessionId == access.SessionId,
             StartedAt        = version.CreatedAt,
@@ -222,19 +239,20 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
     private sealed record NoteState(Guid Id, bool Deleted, Guid? GroupId, string SortKey, bool Pinned);
 
     /// <summary>
-    ///     A version without its content.
+    ///     A version without its content. Its id is that of the change.
     /// </summary>
     private sealed record VersionRow
     (
-        long            Id,
-        Guid            NoteId,
-        Guid?           GroupId,
-        string          Title,
-        NoteVersionKind Kind,
-        uint?           SessionId,
-        SessionKind?    SessionKind,
-        string?         DeviceName,
-        DateTime        CreatedAt,
-        DateTime        UpdatedAt
+        long              Id,
+        Guid              NoteId,
+        VersionChangeKind Kind,
+        Guid?             GroupBefore,
+        Guid?             GroupAfter,
+        string            Title,
+        uint?             SessionId,
+        SessionKind?      SessionKind,
+        string?           DeviceName,
+        DateTime          CreatedAt,
+        DateTime          UpdatedAt
     );
 }

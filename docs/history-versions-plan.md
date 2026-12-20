@@ -6,11 +6,15 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 
 | Step | State | Commits |
 |---|---|---|
-| P21.1 Server | next | |
-| P21.2 AI apps | | |
+| P21.1 Server | done | "Reworked the history into versions of changes" |
+| P21.2 AI apps | next | |
 | P21.3 Client data | | |
 | P21.4 History page | | |
 | P21.5 Docs | | |
+
+**Decided while building:**
+- A push writes at most one version, so a page never splits a revision. Besides deletes and restores of something the version already holds, deleting a group with notes the version changed starts a new one too: those notes' changes must say that they were in the group.
+- The conversion doesn't show moves and pins made between two old versions, because nobody knows when they happened.
 
 **Open items:** none yet.
 
@@ -61,7 +65,7 @@ Replaces `NoteVersions`:
 - `Before`/`After` are one optional EF complex type each, stored as columns, so lists can read titles and group ids without the content.
 - Kind: Created (no before), Edited, Deleted (no after), Restored (no before), Unchanged (an edit taken back; clients skip it).
 - One row per note or group in a version.
-- **Content that didn't change is stored once:** a move or a pin leaves the title and body out of `After`, in the database and in the download. Otherwise deleting a group with many notes would store each of them twice for nothing. `HistoryMaps` and one helper on the client fill it in.
+- **Content that didn't change is stored once:** a move or a pin leaves the body out of `After`, in the database and in the download. Otherwise deleting a group with many notes would store each of them twice for nothing. `HistoryMaps` and one helper on the client fill it in.
 - **Expected size:** 10,000 changes take about 5 MB with notes like the dev data's, and about 200 MB if every one is an edit of a 10,000-character note.
 
 ### Recording (`Services/SyncService.cs`)

@@ -105,6 +105,9 @@ public static class TestExtensions
 
         public Task<HistoryPullResponse> PullHistory(long since = 0)
             => client.GetJson<HistoryPullResponse>($"/api/History?since={since}");
+
+        public Task<HistoryPullResponse> PullOlderHistory(long before)
+            => client.GetJson<HistoryPullResponse>($"/api/History?before={before}");
     }
 
     extension(HttpResponseMessage response)

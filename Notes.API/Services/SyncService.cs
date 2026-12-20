@@ -103,8 +103,8 @@ public class SyncService
                               .Select(s => new PushSession(s.Id, s.Kind, s.DeviceName, s.UserAgent))
                               .FirstOrDefaultAsync(cancellationToken);
 
-        var mergeWindow = TimeSpan.FromMinutes(historyConfig.CurrentValue.MergeWithinMinutes ?? DefaultMergeWithinMinutes);
-        var push        = new PushState(user, time.GetUtcNow().UtcDateTime, session, mergeWindow);
+        var push = new PushState(user, time.GetUtcNow().UtcDateTime, session);
+        await FindVersion(push, request, cancellationToken);
 
         // Saved in between, so the notes see the groups of this push
         var groups = await PushGroups(push, request.Groups, cancellationToken);
@@ -142,7 +142,7 @@ public class SyncService
     /// <summary>
     ///     What one push shares between its changes.
     /// </summary>
-    private sealed class PushState(UserDbo user, DateTime now, PushSession? session, TimeSpan mergeWindow)
+    private sealed class PushState(UserDbo user, DateTime now, PushSession? session)
     {
         public uint UserId => user.Id;
 
@@ -154,14 +154,19 @@ public class SyncService
         public PushSession? Session => session;
 
         /// <summary>
-        ///     <c>History:MergeWithinMinutes</c>.
+        ///     The version that gets the changes of this push, tracked. Null until the first change when that starts a new one.
         /// </summary>
-        public TimeSpan MergeWindow => mergeWindow;
+        public VersionDbo? Version { get; set; }
 
         /// <summary>
-        ///     The latest version of each note of the push, tracked.
+        ///     What <see cref="Version" /> did to the notes of this push, tracked.
         /// </summary>
-        public Dictionary<Guid, NoteVersionDbo> LatestVersions { get; } = [];
+        public Dictionary<Guid, VersionNoteDbo> NoteChanges { get; } = [];
+
+        /// <summary>
+        ///     What <see cref="Version" /> did to the groups of this push, tracked.
+        /// </summary>
+        public Dictionary<Guid, VersionGroupDbo> GroupChanges { get; } = [];
 
         /// <summary>
         ///     The revision of this push, or null while nothing was applied.
@@ -181,7 +186,7 @@ public class SyncService
     }
 
     /// <summary>
-    ///     What a note version copies from the pushing session.
+    ///     What a version copies from the pushing session.
     /// </summary>
     private sealed record PushSession(uint Id, SessionKind Kind, string? DeviceName, string? UserAgent);
 
@@ -205,6 +210,10 @@ public class SyncService
                                .Where(g => ids.Contains(g.Id))
                                .ToDictionaryAsync(g => g.Id, cancellationToken);
 
+        if (push.Version is {} version)
+            foreach (var change in await db.VersionGroups.AsTracking().Where(c => c.VersionId == version.Id && ids.Contains(c.GroupId)).ToListAsync(cancellationToken))
+                push.GroupChanges[change.GroupId] = change;
+
         var deletedIds = new List<Guid>();
         var results    = new GroupSyncResultData[changes.Length];
         for (var i = 0; i < changes.Length; i++)
@@ -213,18 +222,22 @@ public class SyncService
         if (deletedIds.Count == 0)
             return results;
 
-        // Deleting a group keeps its notes: they leave the group with the same revision
+        // Deleting a group keeps its notes: they leave the group with the same revision. Their versions need the entries
         var revision = push.GetRevision();
         var orphans = await db.Notes
                               .AsTracking()
+                              .Include(n => n.Entries)
                               .Where(n => n.UserId == push.UserId && n.DeletedAt == null && n.GroupId != null && deletedIds.Contains(n.GroupId.Value))
                               .ToListAsync(cancellationToken);
 
+        await LoadNoteChanges(push, orphans.Select(n => n.Id).ToList(), cancellationToken);
         foreach (var note in orphans)
         {
+            var before = HistoryMaps.ToSnapshot(note);
             push.MovedNotes.TryAdd(note.Id, note.Revision);
             note.GroupId  = null;
             note.Revision = revision;
+            Record(push, note, VersionChangeKind.Edited, before);
         }
 
         return results;
@@ -262,6 +275,7 @@ public class SyncService
 
             db.Groups.Add(group);
             existing[group.Id] = group;
+            Record(push, group, VersionChangeKind.Created, null);
             return GroupResult(change.Id, SyncResultStatus.Applied, group);
         }
 
@@ -272,6 +286,9 @@ public class SyncService
         {
             if (group.DeletedAt is null)
             {
+                // The version keeps the name the tombstone loses
+                Record(push, group, VersionChangeKind.Deleted, HistoryMaps.ToSnapshot(group));
+
                 group.Name      = "";
                 group.DeletedAt = push.Now;
                 group.UpdatedAt = push.Now;
@@ -283,12 +300,22 @@ public class SyncService
         // A tombstone comes back when the client saw the delete and still kept its edit
         else if (group.DeletedAt is not null || group.Name != change.Name || group.SortKey != change.SortKey || group.HiddenFromHome != change.HiddenFromHome)
         {
+            var before = group.DeletedAt is null
+                             ? HistoryMaps.ToSnapshot(group)
+                             : null;
+
             group.Name           = change.Name;
             group.SortKey        = change.SortKey;
             group.HiddenFromHome = change.HiddenFromHome;
             group.DeletedAt      = null;
             group.UpdatedAt      = push.Now;
             group.Revision       = push.GetRevision();
+
+            // The order alone makes no version
+            if (before is null)
+                Record(push, group, VersionChangeKind.Restored, null);
+            else if (before.Name != group.Name || before.HiddenFromHome != group.HiddenFromHome)
+                Record(push, group, VersionChangeKind.Edited, before);
         }
 
         return GroupResult(change.Id, SyncResultStatus.Applied, group);
@@ -364,14 +391,7 @@ public class SyncService
                                     .Select(g => g.Id)
                                     .ToListAsync(cancellationToken)).ToHashSet();
 
-        // Each note's latest version, which an edit of the same session may update
-        var latest = await db.NoteVersions
-                             .AsTracking()
-                             .Where(v => v.UserId == push.UserId && ids.Contains(v.NoteId) && !db.NoteVersions.Any(o => o.NoteId == v.NoteId && o.Id > v.Id))
-                             .ToListAsync(cancellationToken);
-
-        foreach (var version in latest)
-            push.LatestVersions[version.NoteId] = version;
+        await LoadNoteChanges(push, ids, cancellationToken);
 
         var results = new NoteSyncResultData[changes.Length];
         for (var i = 0; i < changes.Length; i++)
@@ -409,12 +429,12 @@ public class SyncService
             SetContent(push, note, change, liveGroupIds);
             db.Notes.Add(note);
             existing[note.Id] = note;
-            Record(push, note, NoteVersionKind.Created);
+            Record(push, note, VersionChangeKind.Created, null);
             return NoteResult(change.Id, SyncResultStatus.Applied, note);
         }
 
         // A note that left a group deleted by this push still matches the revision it had before
-        var baseMatches = change.BaseRevision == note.Revision || push.MovedNotes.TryGetValue(note.Id, out var before) && change.BaseRevision == before;
+        var baseMatches = change.BaseRevision == note.Revision || push.MovedNotes.TryGetValue(note.Id, out var movedFrom) && change.BaseRevision == movedFrom;
         if (!baseMatches)
             return NoteResult(change.Id, SyncResultStatus.Conflict, note);
 
@@ -423,7 +443,7 @@ public class SyncService
             if (note.DeletedAt is null)
             {
                 // The version keeps the content the tombstone loses
-                Record(push, note, NoteVersionKind.Deleted);
+                Record(push, note, VersionChangeKind.Deleted, HistoryMaps.ToSnapshot(note));
 
                 note.GroupId   = null;
                 note.Title     = "";
@@ -437,15 +457,18 @@ public class SyncService
         else if (note.DeletedAt is not null)
         {
             SetContent(push, note, change, liveGroupIds);
-            Record(push, note, NoteVersionKind.Restored);
+            Record(push, note, VersionChangeKind.Restored, null);
         }
         else if (HasChanged(note, change, liveGroupIds))
         {
-            // Placement alone (group, order, pin, collapsing) makes no version
-            var contentChanged = HasContentChanged(note, change);
+            // The order and collapsing alone make no version
+            var before = IsVersionChange(note, change, liveGroupIds)
+                             ? HistoryMaps.ToSnapshot(note)
+                             : null;
+
             SetContent(push, note, change, liveGroupIds);
-            if (contentChanged)
-                Record(push, note, NoteVersionKind.Edited);
+            if (before is not null)
+                Record(push, note, VersionChangeKind.Edited, before);
         }
 
         return NoteResult(change.Id, SyncResultStatus.Applied, note);
@@ -504,10 +527,12 @@ public class SyncService
         || HaveEntriesChanged(note, change, true);
 
     /// <summary>
-    ///     A change of what a note version holds: the title, the type and the content, except whether entries are collapsed.
+    ///     Whether a version is made for the change: for the title, the type, the content except which entries are collapsed, the group and the pin.
     /// </summary>
-    private static bool HasContentChanged(NoteDbo note, NoteChangeData change)
-        => note.Type != change.Type
+    private static bool IsVersionChange(NoteDbo note, NoteChangeData change, HashSet<Guid> liveGroupIds)
+        => note.GroupId != GetGroupId(change, liveGroupIds)
+        || note.Pinned != change.Pinned
+        || note.Type != change.Type
         || note.Title != change.Title
         || note.Text != change.Text
         || HaveEntriesChanged(note, change, false);
@@ -633,45 +658,6 @@ public class SyncService
             Message = message
         };
 
-    /// <summary>
-    ///     Writes the note's current content into a version: the latest one when this is the same session's edit within the merge window, otherwise a new one.
-    /// </summary>
-    private void Record(PushState push, NoteDbo note, NoteVersionKind kind)
-    {
-        push.LatestVersions.TryGetValue(note.Id, out var latest);
-
-        var merge = kind is NoteVersionKind.Edited
-                 && latest is { SessionId: not null, Kind: NoteVersionKind.Created or NoteVersionKind.Edited or NoteVersionKind.Restored }
-                 && latest.SessionId == push.Session?.Id
-                 && push.MergeWindow > TimeSpan.Zero
-                 && push.Now - latest.UpdatedAt <= push.MergeWindow;
-
-        var version = merge
-                          ? latest!
-                          : new()
-                          {
-                              UserId      = push.UserId,
-                              NoteId      = note.Id,
-                              Kind        = kind,
-                              SessionId   = push.Session?.Id,
-                              SessionKind = push.Session?.Kind,
-                              DeviceName  = push.Session?.DeviceName,
-                              UserAgent   = push.Session?.UserAgent,
-                              CreatedAt   = push.Now,
-                              SortKey     = note.SortKey
-                          };
-
-        if (!merge)
-        {
-            db.NoteVersions.Add(version);
-            push.LatestVersions[note.Id] = version;
-        }
-
-        HistoryMaps.CopyContent(note, version);
-        version.UpdatedAt = push.Now;
-        version.Revision  = push.GetRevision();
-    }
-
     private NoteSyncResultData LogRejected(NoteSyncResultData result, uint userId, string kind)
     {
         logger.LogWarning("Rejected a {Kind} change of user {UserId}: {Id} {Error} {Message}",
@@ -682,6 +668,168 @@ public class SyncService
                           result.Message);
 
         return result;
+    }
+    #endregion
+
+    #region History
+    /// <summary>
+    ///     Finds the version that this push continues: the user's newest one, when the same session wrote it within the merge window. Deleting or bringing back something
+    ///     it already changed starts a new version, because one change per note couldn't hold both. So does deleting a group with notes it changed: each note's change must
+    ///     say that the note was in the group, or restoring the group wouldn't find it.
+    /// </summary>
+    private async Task FindVersion(PushState push, SyncPushRequest request, CancellationToken cancellationToken)
+    {
+        var mergeWindow = TimeSpan.FromMinutes(historyConfig.CurrentValue.MergeWithinMinutes ?? DefaultMergeWithinMinutes);
+        if (push.Session is null || mergeWindow <= TimeSpan.Zero)
+            return;
+
+        var version = await db.Versions
+                              .AsTracking()
+                              .Where(v => v.UserId == push.UserId)
+                              .OrderByDescending(v => v.Id)
+                              .FirstOrDefaultAsync(cancellationToken);
+
+        if (version is null || version.SessionId != push.Session.Id || push.Now - version.UpdatedAt > mergeWindow)
+            return;
+
+        var groupIds        = request.Groups.Select(c => c.Id).ToList();
+        var deletedGroupIds = request.Groups.Where(c => c.Deleted).Select(c => c.Id).ToList();
+        var noteIds         = request.Notes.Select(c => c.Id).ToList();
+        var deletedNoteIds  = request.Notes.Where(c => c.Deleted).Select(c => c.Id).ToList();
+
+        var startsNew = await db.VersionGroups.AnyAsync(c => c.VersionId == version.Id
+                                                          && groupIds.Contains(c.GroupId)
+                                                          && (c.Kind == VersionChangeKind.Deleted || deletedGroupIds.Contains(c.GroupId)),
+                                                        cancellationToken)
+                     || await db.VersionNotes.AnyAsync(c => c.VersionId == version.Id
+                                                         && (noteIds.Contains(c.NoteId) && (c.Kind == VersionChangeKind.Deleted || deletedNoteIds.Contains(c.NoteId))
+                                                          || c.Note!.GroupId != null && deletedGroupIds.Contains(c.Note.GroupId.Value)),
+                                                       cancellationToken);
+
+        if (!startsNew)
+            push.Version = version;
+    }
+
+    /// <summary>
+    ///     Loads what the continued version did to these notes.
+    /// </summary>
+    private async Task LoadNoteChanges(PushState push, List<Guid> noteIds, CancellationToken cancellationToken)
+    {
+        if (push.Version is not {} version)
+            return;
+
+        foreach (var change in await db.VersionNotes.AsTracking().Where(c => c.VersionId == version.Id && noteIds.Contains(c.NoteId)).ToListAsync(cancellationToken))
+            push.NoteChanges[change.NoteId] = change;
+    }
+
+    /// <summary>
+    ///     Adds what happened to the note to the push's version.
+    /// </summary>
+    /// <param name="push">The push.</param>
+    /// <param name="note">The note after the change; for a delete, before its content is cleared.</param>
+    /// <param name="kind">What happened to it.</param>
+    /// <param name="before">The note before the change, or null when it is new or comes back.</param>
+    private void Record(PushState push, NoteDbo note, VersionChangeKind kind, NoteSnapshot? before)
+    {
+        var version = TouchVersion(push);
+        if (push.NoteChanges.TryGetValue(note.Id, out var change))
+        {
+            // The version holds the note from before its first change
+            kind   = HistoryMaps.Merge(change.Kind, kind);
+            before = change.Before ?? before;
+        }
+        else
+        {
+            change = new()
+            {
+                NoteId = note.Id,
+                Kind   = VersionChangeKind.Unchanged
+            };
+
+            version.Notes.Add(change);
+            push.NoteChanges[note.Id] = change;
+        }
+
+        var wasVisible = change.Kind is not VersionChangeKind.Unchanged;
+        HistoryMaps.SetChange(change,
+                              kind,
+                              kind is VersionChangeKind.Created or VersionChangeKind.Restored
+                                  ? null
+                                  : before,
+                              kind is VersionChangeKind.Deleted
+                                  ? null
+                                  : HistoryMaps.ToSnapshot(note));
+
+        change.Revision   =  version.Revision;
+        version.NoteCount += GetCountChange(wasVisible, change.Kind);
+    }
+
+    /// <inheritdoc cref="Record(PushState, NoteDbo, VersionChangeKind, NoteSnapshot)" />
+    private void Record(PushState push, GroupDbo group, VersionChangeKind kind, GroupSnapshot? before)
+    {
+        var version = TouchVersion(push);
+        if (push.GroupChanges.TryGetValue(group.Id, out var change))
+        {
+            kind   = HistoryMaps.Merge(change.Kind, kind);
+            before = change.Before ?? before;
+        }
+        else
+        {
+            change = new()
+            {
+                GroupId = group.Id,
+                Kind    = VersionChangeKind.Unchanged
+            };
+
+            version.Groups.Add(change);
+            push.GroupChanges[group.Id] = change;
+        }
+
+        var wasVisible = change.Kind is not VersionChangeKind.Unchanged;
+        HistoryMaps.SetChange(change,
+                              kind,
+                              kind is VersionChangeKind.Created or VersionChangeKind.Restored
+                                  ? null
+                                  : before,
+                              kind is VersionChangeKind.Deleted
+                                  ? null
+                                  : HistoryMaps.ToSnapshot(group));
+
+        change.Revision    =  version.Revision;
+        version.GroupCount += GetCountChange(wasVisible, change.Kind);
+    }
+
+    private static int GetCountChange(bool wasVisible, VersionChangeKind kind)
+        => (kind is VersionChangeKind.Unchanged
+                ? 0
+                : 1)
+         - (wasVisible
+                ? 1
+                : 0);
+
+    /// <summary>
+    ///     The version of this push, which its first change creates unless it continues one.
+    /// </summary>
+    private VersionDbo TouchVersion(PushState push)
+    {
+        if (push.Version is null)
+        {
+            push.Version = new()
+            {
+                UserId      = push.UserId,
+                SessionId   = push.Session?.Id,
+                SessionKind = push.Session?.Kind,
+                DeviceName  = push.Session?.DeviceName,
+                UserAgent   = push.Session?.UserAgent,
+                CreatedAt   = push.Now
+            };
+
+            db.Versions.Add(push.Version);
+        }
+
+        push.Version.UpdatedAt = push.Now;
+        push.Version.Revision  = push.GetRevision();
+        return push.Version;
     }
     #endregion
 }

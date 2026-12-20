@@ -52,7 +52,11 @@ public class NotesDbContext : DbContext
 
     public DbSet<NoteEntryDbo> NoteEntries { get; set; } = null!;
 
-    public DbSet<NoteVersionDbo> NoteVersions { get; set; } = null!;
+    public DbSet<VersionDbo> Versions { get; set; } = null!;
+
+    public DbSet<VersionNoteDbo> VersionNotes { get; set; } = null!;
+
+    public DbSet<VersionGroupDbo> VersionGroups { get; set; } = null!;
 
     public DbSet<ConnectionDbo> Connections { get; set; } = null!;
 

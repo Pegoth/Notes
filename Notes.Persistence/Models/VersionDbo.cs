@@ -5,9 +5,10 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.Persistence.Models;
 
 /// <summary>
-///     A snapshot of a note's content. Edits of one session close together update its latest version instead of adding one.
+///     What one session changed in the user's notes and groups in one go, like a commit. Changes that follow closely are added to the user's newest version, so only
+///     that one ever changes.
 /// </summary>
-public class NoteVersionDbo
+public class VersionDbo
 {
     /// <summary>
     ///     Never reused (AUTOINCREMENT), so it gives the order of the versions.
@@ -18,17 +19,13 @@ public class NoteVersionDbo
 
     public uint UserId { get; set; }
 
-    public Guid NoteId { get; set; }
-
     /// <summary>
-    ///     The revision of the push that last wrote this version, in the user's sync revisions.
+    ///     The revision of the push that last wrote this version, in the user's sync revisions. A push writes at most one version.
     /// </summary>
     public long Revision { get; set; }
 
-    public NoteVersionKind Kind { get; set; }
-
     /// <summary>
-    ///     The session that made the version. Null once the session is gone, or for imported versions.
+    ///     The session that made the version. Null once the session is gone.
     /// </summary>
     public uint? SessionId { get; set; }
 
@@ -49,39 +46,25 @@ public class NoteVersionDbo
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
-    ///     The last edit merged into this version.
+    ///     The last change added to this version.
     /// </summary>
     public DateTime UpdatedAt { get; set; }
 
-    public NoteType Type { get; set; }
-
-    [MaxLength(500)]
-    public string Title { get; set; } = "";
+    /// <summary>
+    ///     The number of <see cref="Notes" /> that aren't <see cref="VersionChangeKind.Unchanged" />. A version without any note or group left isn't shown.
+    /// </summary>
+    public int NoteCount { get; set; }
 
     /// <summary>
-    ///     The content of text notes. Null for checklists.
+    ///     The number of <see cref="Groups" /> that aren't <see cref="VersionChangeKind.Unchanged" />.
     /// </summary>
-    [MaxLength(100_000)]
-    public string? Text { get; set; }
-
-    /// <summary>
-    ///     The checklist tree as JSON. Null for text notes.
-    /// </summary>
-    public string? Items { get; set; }
-
-    /// <summary>
-    ///     The group at the time. Not a foreign key: the group may be gone.
-    /// </summary>
-    public Guid? GroupId { get; set; }
-
-    [MaxLength(256)]
-    public required string SortKey { get; set; }
-
-    public bool Pinned { get; set; }
+    public int GroupCount { get; set; }
 
     public virtual UserDbo? User { get; set; }
 
-    public virtual NoteDbo? Note { get; set; }
-
     public virtual SessionDbo? Session { get; set; }
+
+    public virtual ICollection<VersionNoteDbo> Notes { get; set; } = [];
+
+    public virtual ICollection<VersionGroupDbo> Groups { get; set; } = [];
 }

@@ -62,8 +62,8 @@ public class ChecklistEntryTests
         {
             Assert.Equal(0, await db.NoteEntries.CountAsync(Ct));
 
-            // A note with versions left isn't purged
-            await db.NoteVersions.ExecuteDeleteAsync(Ct);
+            // A note that a version still has isn't purged
+            await db.Versions.ExecuteDeleteAsync(Ct);
         }
 
         // Past the 90 days of Maintenance:KeepDeletedForDays

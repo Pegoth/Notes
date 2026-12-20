@@ -3,19 +3,24 @@ namespace Notes.API.Models.Configs;
 public class HistoryConfig
 {
     /// <summary>
-    ///     How many note versions a user keeps. The latest version of a note that isn't deleted is kept beyond this.
+    ///     The <see cref="KeepVersions" /> that never deletes a version.
+    /// </summary>
+    public const int KeepAll = -1;
+
+    /// <summary>
+    ///     How many versions a user keeps, or <see cref="KeepAll" />. A version holds what was changed in one go, however much that is.
     /// </summary>
     public int? KeepVersions { get; set; }
 
     /// <summary>
-    ///     Edits of one session within this many minutes of its last version of a note update that version instead of adding one.
+    ///     Changes of one session within this many minutes of its last one are added to the user's newest version instead of making another.
     /// </summary>
     public int? MergeWithinMinutes { get; set; }
 
     public void Validate()
     {
-        if (KeepVersions is <= 0)
-            throw new InvalidOperationException("History:KeepVersions must be a positive integer.");
+        if (KeepVersions is < 1 and not KeepAll)
+            throw new InvalidOperationException($"History:KeepVersions must be 1 or more, or {KeepAll} to keep every version.");
 
         if (MergeWithinMinutes is < 0)
             throw new InvalidOperationException("History:MergeWithinMinutes can't be negative.");

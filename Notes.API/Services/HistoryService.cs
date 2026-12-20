@@ -1,8 +1,6 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
-using Notes.API.Models.Configs;
 using Notes.API.Models.Responses.History;
 using Notes.API.Utils;
 using Notes.Persistence;
@@ -10,14 +8,15 @@ using Notes.Persistence.Models;
 
 namespace Notes.API.Services;
 
-public class HistoryService
-(
-    NotesDbContext                 db,
-    IOptionsMonitor<HistoryConfig> config,
-    ILogger<HistoryService>        logger
-) : IHistoryService
+public class HistoryService(NotesDbContext db, ILogger<HistoryService> logger) : IHistoryService
 {
-    public async Task<HistoryPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
+    public Task<HistoryPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
+        => Pull(userId, since, null, cancellationToken);
+
+    public Task<HistoryPullResponse?> PullOlder(uint userId, long before, CancellationToken cancellationToken)
+        => Pull(userId, 0, before, cancellationToken);
+
+    private async Task<HistoryPullResponse?> Pull(uint userId, long since, long? before, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("history.pull");
 
@@ -37,32 +36,51 @@ public class HistoryService
             return null;
 
         // A cursor ahead of the server means the database was restored
-        var full = since == 0 || since > user.SyncRevision;
+        var full = before is null && (since == 0 || since > user.SyncRevision);
         var from = full
                        ? 0
                        : since;
 
-        var (page, more) = await GetPage(userId, from, cancellationToken);
+        // Only the newest version ever changes, so the versions after a cursor are the newest ones, and in the order of their ids also in that of their revisions
+        var newestFirst = full || before is not null;
+        var versions    = db.Versions.Where(v => v.UserId == userId);
+        if (before is not null)
+            versions = versions.Where(v => v.Id < before);
+
+        versions = newestFirst
+                       ? versions.OrderByDescending(v => v.Id)
+                       : versions.Where(v => v.Revision > from).OrderBy(v => v.Id);
+
+        var (page, more) = await GetPage(versions, from, cancellationToken);
+        var ids = page.Select(v => v.Id).ToList();
 
         var response = new HistoryPullResponse
         {
-            Cursor = more
-                         ? page[^1].Revision
-                         : user.SyncRevision,
-            Full               = full,
-            More               = more,
-            Floor              = user.HistoryFloor,
-            MergeWithinMinutes = config.CurrentValue.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes,
-            Versions           = page.Select(HistoryMaps.ToData).ToArray()
+            Cursor = before is not null
+                         ? null
+                         : more && !full
+                             ? page[^1].Revision
+                             : user.SyncRevision,
+            Full     = full,
+            More     = more,
+            Floor    = user.HistoryFloor,
+            Versions = page.Select(HistoryMaps.ToData).ToArray(),
+            Notes = (await db.VersionNotes.Where(c => ids.Contains(c.VersionId) && c.Revision > from).OrderBy(c => c.Id).ToListAsync(cancellationToken))
+                   .Select(HistoryMaps.ToData)
+                   .ToArray(),
+            Groups = (await db.VersionGroups.Where(c => ids.Contains(c.VersionId) && c.Revision > from).OrderBy(c => c.Id).ToListAsync(cancellationToken))
+                    .Select(HistoryMaps.ToData)
+                    .ToArray()
         };
 
         activity?.SetTag("user.id", userId);
         activity?.SetTag("full", full);
         activity?.SetTag("versions", response.Versions.Length);
-        logger.LogDebug("User {UserId} pulled {Versions} note versions since {Since} (full: {Full}, more: {More}, cursor: {Cursor}).",
+        logger.LogDebug("User {UserId} pulled {Versions} versions since {Since} or before {Before} (full: {Full}, more: {More}, cursor: {Cursor}).",
                         userId,
                         response.Versions.Length,
                         since,
+                        before,
                         full,
                         more,
                         response.Cursor);
@@ -71,54 +89,51 @@ public class HistoryService
     }
 
     /// <summary>
-    ///     The versions after <paramref name="from" /> in whole revisions, so a cursor between pages never splits one. A push has at most
-    ///     <see cref="SyncService.MaxChangesPerPush" /> changes, so a revision has at most that many versions.
+    ///     The first versions that fit in a page, at least one. A version is never split, so a client always has all of its changes.
     /// </summary>
-    private async Task<(List<NoteVersionDbo> Page, bool More)> GetPage(uint userId, long from, CancellationToken cancellationToken)
+    private async Task<(List<VersionDbo> Page, bool More)> GetPage(IQueryable<VersionDbo> versions, long from, CancellationToken cancellationToken)
     {
-        var rows = await db.NoteVersions
-                           .Where(v => v.UserId == userId && v.Revision > from)
-                           .OrderBy(v => v.Revision)
-                           .ThenBy(v => v.Id)
-                           .Take(MaxVersionsPerPull + 1)
-                           .ToListAsync(cancellationToken);
+        var rows = await versions.Take(MaxVersionsPerPull + 1).ToListAsync(cancellationToken);
+        var ids  = rows.Select(v => v.Id).ToList();
 
-        var  page = new List<NoteVersionDbo>();
-        long size = 0;
-        for (var i = 0; i < rows.Count;)
+        // Measured in the database, so a long history isn't read only to be left for the next page
+        var sizes = await db.VersionNotes
+                            .Where(c => ids.Contains(c.VersionId) && c.Revision > from)
+                            .GroupBy(c => c.VersionId)
+                            .Select(g => new
+                             {
+                                 VersionId = g.Key,
+                                 Size = g.Sum(c => ChangeOverhead
+                                                 + (long) (c.Before!.Title ?? "").Length
+                                                 + (c.Before.Text ?? "").Length
+                                                 + (c.Before.Items ?? "").Length
+                                                 + (c.After!.Title ?? "").Length
+                                                 + (c.After.Text ?? "").Length
+                                                 + (c.After.Items ?? "").Length)
+                             })
+                            .ToDictionaryAsync(g => g.VersionId, g => g.Size, cancellationToken);
+
+        var  count = 0;
+        long size  = 0;
+        while (count < Math.Min(rows.Count, MaxVersionsPerPull))
         {
-            var  revision     = rows[i].Revision;
-            var  end          = i;
-            long revisionSize = 0;
-            while (end < rows.Count && rows[end].Revision == revision)
-                revisionSize += HistoryMaps.GetSize(rows[end++]);
+            size += sizes.GetValueOrDefault(rows[count].Id) + rows[count].GroupCount * ChangeOverhead;
+            if (count > 0 && size > MaxCharactersPerPull)
+                break;
 
-            // The last revision may go on past the rows read
-            var complete = end < rows.Count || rows.Count <= MaxVersionsPerPull;
-            if (page.Count > 0 && (!complete || page.Count + end - i > MaxVersionsPerPull || size + revisionSize > MaxCharactersPerPull))
-                return (page, true);
-
-            if (!complete)
-            {
-                // Only when one revision has more versions than a page: send it whole
-                page.AddRange(await db.NoteVersions
-                                      .Where(v => v.UserId == userId && v.Revision == revision)
-                                      .OrderBy(v => v.Id)
-                                      .ToListAsync(cancellationToken));
-
-                return (page, await db.NoteVersions.AnyAsync(v => v.UserId == userId && v.Revision > revision, cancellationToken));
-            }
-
-            page.AddRange(rows[i..end]);
-            size += revisionSize;
-            i    =  end;
+            count++;
         }
 
-        return (page, false);
+        return (rows[..count], count < rows.Count);
     }
 
     #region Limits
     public const int  MaxVersionsPerPull   = 200;
     public const long MaxCharactersPerPull = 4_000_000;
+
+    /// <summary>
+    ///     About what a change takes in a response besides its content.
+    /// </summary>
+    private const int ChangeOverhead = 400;
     #endregion
 }

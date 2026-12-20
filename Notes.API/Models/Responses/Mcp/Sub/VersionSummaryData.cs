@@ -1,4 +1,4 @@
-using Notes.Persistence.Models.Enums;
+using Notes.API.Models.Responses.Mcp.Enums;
 
 namespace Notes.API.Models.Responses.Mcp.Sub;
 
@@ -10,10 +10,10 @@ public class VersionSummaryData
 
     public required string Title { get; set; }
 
-    public required NoteVersionKind Kind { get; set; }
+    public required VersionKind Kind { get; set; }
 
     /// <summary>
-    ///     The device or AI app that made the change. Null for versions from before history was kept.
+    ///     The device or AI app that made the change.
     /// </summary>
     public string? Device { get; set; }
 
@@ -22,7 +22,7 @@ public class VersionSummaryData
     public required DateTime StartedAt { get; set; }
 
     /// <summary>
-    ///     The last edit of the version: edits close together are one version.
+    ///     The last change of the version: changes close together are one version.
     /// </summary>
     public required DateTime EndedAt { get; set; }
 

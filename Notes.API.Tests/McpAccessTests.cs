@@ -1,4 +1,5 @@
 using Notes.API.Models.Responses.Mcp;
+using Notes.API.Models.Responses.Mcp.Enums;
 using Notes.API.Models.Responses.Mcp.Sub;
 using Notes.API.Tests.Infrastructure;
 using Notes.Persistence.Models.Enums;
@@ -191,7 +192,7 @@ public class McpAccessTests
         var hidden    = await AddNote(client, _hidden, "Secret");
         var ungrouped = await AddNote(client, null, "Loose");
         var open      = await AddNote(client, _open, "Visible");
-        var version   = (await client.PullHistory()).Versions.Single(v => v.NoteId == hidden).Id;
+        var version   = (await client.PullHistory()).Notes.Single(c => c.NoteId == hidden).Id;
 
         var groups = await session.Call<GroupListResponse>("list_groups");
         Assert.Equal([("Open", 1, true), ("Read only", 0, false)], groups.Groups.Select(g => (g.Name, g.Notes, g.CanChange)));
@@ -307,7 +308,7 @@ public class McpAccessTests
         Assert.Equal(["Open", "Open"], await GetVersionTitles(session, new { group = _open.ToString() }));
         Assert.Empty(await GetVersionTitles(session, new { group                   = "none" }));
 
-        // The note is without a group now and can be read, but not what it was in the hidden group
+        // The note is without a group now and can be read, but not what it was in the hidden group, nor that it left it
         await DeleteGroup(client, _hidden);
         Assert.Equal("Loose", (await session.Call<NoteResponse>("get_note", new { noteId = loose })).Title);
         Assert.Equal(["Open", "Open"], await GetVersionTitles(session));
@@ -334,13 +335,22 @@ public class McpAccessTests
         factory.Clock.Advance(TimeSpan.FromMinutes(20));
         await EditNote(client, id, "Open 2", _open);
 
+        factory.Clock.Advance(TimeSpan.FromMinutes(20));
+        await EditNote(client, id, "Open 3", _open);
+
+        // Moving there and back holds the hidden text too, after the one and before the other
         var versions = (await session.Call<VersionListResponse>("list_versions", new { noteId = id })).Versions;
-        Assert.Equal([NoteVersionKind.Edited, NoteVersionKind.Created], versions.Select(v => v.Kind));
+        Assert.Equal([VersionKind.Edited, VersionKind.Created], versions.Select(v => v.Kind));
+        Assert.Equal("Open 3", (await session.Call<VersionResponse>("get_version", new { versionId = versions[0].VersionId })).Content.Text);
         Assert.Equal("Open 1", (await session.Call<VersionResponse>("get_version", new { versionId = versions[1].VersionId })).Content.Text);
 
-        var secret = (await client.PullHistory()).Versions.Single(v => v.Text == "Secret").Id;
-        Assert.Equal(NoVersion, await session.CallError("get_version", new { versionId     = secret }));
-        Assert.Equal(NoVersion, await session.CallError("restore_version", new { versionId = secret }));
+        var moves = (await client.PullHistory()).Notes.Where(c => c.Before?.Text == "Secret" || c.After?.Text == "Secret").ToList();
+        Assert.Equal(2, moves.Count);
+        foreach (var move in moves)
+        {
+            Assert.Equal(NoVersion, await session.CallError("get_version", new { versionId     = move.Id }));
+            Assert.Equal(NoVersion, await session.CallError("restore_version", new { versionId = move.Id }));
+        }
     }
 
     [Fact]
@@ -471,7 +481,7 @@ public class McpAccessTests
                     name    = "X"
                 }),
             ("delete_group", new { groupId      = _readOnly }),
-            ("restore_version", new { versionId = (await client.PullHistory()).Versions.Single(v => v.NoteId == id).Id })
+            ("restore_version", new { versionId = (await client.PullHistory()).Notes.Single(c => c.NoteId == id).Id })
         ];
 
         foreach (var (tool, arguments) in calls)
@@ -505,7 +515,7 @@ public class McpAccessTests
 
         var note = (await client.Pull(0)).Notes.Single();
         Assert.Equal((id, "Back", "Text", _open, "a5"), (note.Id, note.Title, note.Text, note.GroupId, note.SortKey));
-        Assert.Equal(NoteVersionKind.Restored, (await client.PullHistory()).Versions.MaxBy(v => v.Id)!.Kind);
+        Assert.Equal(VersionChangeKind.Restored, (await client.PullHistory()).Notes[^1].Kind);
     }
 
     [Fact]
@@ -518,7 +528,7 @@ public class McpAccessTests
         var item = Guid.CreateVersion7();
         var id   = Guid.CreateVersion7();
         await client.Push(notes: [Changes.Checklist(id, [Changes.Item(item, "A", true)], title: "Before", sortKey: "a1")]);
-        var created = (await client.PullHistory()).Versions.Single().Id;
+        var created = (await client.PullHistory()).Notes.Single().Id;
         factory.Clock.Advance(TimeSpan.FromMinutes(20));
 
         // Turned into a text, moved and pinned meanwhile
@@ -546,10 +556,9 @@ public class McpAccessTests
         Assert.Equal(("Before", NoteType.Checklist, null), (note.Title, note.Type, note.Text));
         Assert.Equal((item, true), (note.Items!.Single().Id, note.Items!.Single().Checked));
         Assert.Equal((_open, "a7", true), (note.GroupId, note.SortKey, note.Pinned));
-        Assert.Equal((NoteVersionKind.Edited, "Script"),
-                     (await client.PullHistory()).Versions.MaxBy(v => v.Id) is var last
-                         ? (last!.Kind, last.DeviceName)
-                         : default);
+
+        var history = await client.PullHistory();
+        Assert.Equal((VersionChangeKind.Edited, "Script"), (history.Notes[^1].Kind, history.Versions[0].DeviceName));
     }
 
     [Fact]

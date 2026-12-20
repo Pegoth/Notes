@@ -5,32 +5,38 @@ namespace Notes.API.Models.Responses.History;
 public class HistoryPullResponse
 {
     /// <summary>
-    ///     Send it as <c>since</c> next time.
+    ///     Send it as <c>since</c> next time. Null for a page of older versions (<c>before</c>), which doesn't change the cursor.
     /// </summary>
-    public required long Cursor { get; set; }
+    public long? Cursor { get; set; }
 
     /// <summary>
-    ///     True when the versions start from the beginning instead of <c>since</c>. The client then drops its copy first.
+    ///     True when this is the newest page of the whole history instead of what came after <c>since</c>. The client then drops its copy first.
     /// </summary>
     public required bool Full { get; set; }
 
     /// <summary>
-    ///     True when more versions are waiting: pull again with <see cref="Cursor" />.
+    ///     True when more versions are waiting: older ones after a full page or a page of older versions (send the lowest id as <c>before</c>), otherwise newer ones
+    ///     (send <see cref="Cursor" />).
     /// </summary>
     public required bool More { get; set; }
 
     /// <summary>
-    ///     Versions with a lower id are gone, except a note's latest when it isn't a delete.
+    ///     Versions with a lower id are gone.
     /// </summary>
     public required long Floor { get; set; }
 
     /// <summary>
-    ///     The server's <c>History:MergeWithinMinutes</c>.
+    ///     Newest first when older ones may follow, otherwise oldest first.
     /// </summary>
-    public required int MergeWithinMinutes { get; set; }
+    public required VersionData[] Versions { get; set; }
 
     /// <summary>
-    ///     Ordered by revision, then id.
+    ///     What the <see cref="Versions" /> did to notes. After a cursor, only the changes written since then.
     /// </summary>
-    public required NoteVersionData[] Versions { get; set; }
+    public required VersionNoteData[] Notes { get; set; }
+
+    /// <summary>
+    ///     What the <see cref="Versions" /> did to groups. After a cursor, only the changes written since then.
+    /// </summary>
+    public required VersionGroupData[] Groups { get; set; }
 }
