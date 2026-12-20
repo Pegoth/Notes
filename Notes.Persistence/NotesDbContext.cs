@@ -42,6 +42,10 @@ public class NotesDbContext : DbContext
 
     public DbSet<SessionDbo> Sessions { get; set; } = null!;
 
+    public DbSet<TwoFactorDbo> TwoFactors { get; set; } = null!;
+
+    public DbSet<RecoveryCodeDbo> RecoveryCodes { get; set; } = null!;
+
     public DbSet<GroupDbo> Groups { get; set; } = null!;
 
     public DbSet<NoteDbo> Notes { get; set; } = null!;

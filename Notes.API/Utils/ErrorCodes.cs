@@ -36,9 +36,29 @@ public static class ErrorCodes
     public const string InvalidPassword = nameof(InvalidPassword);
 
     /// <summary>
-    ///     Too many failed password attempts for this user name.
+    ///     Too many failed password attempts for this user name, or too many wrong two-factor codes for this user.
     /// </summary>
     public const string TooManyFailedLogins = nameof(TooManyFailedLogins);
+
+    /// <summary>
+    ///     The user has two-factor authentication on, and the request had no code. At login only after the right password.
+    /// </summary>
+    public const string TwoFactorRequired = nameof(TwoFactorRequired);
+
+    /// <summary>
+    ///     The two-factor code or recovery code is wrong, or was already used.
+    /// </summary>
+    public const string InvalidTwoFactorCode = nameof(InvalidTwoFactorCode);
+
+    /// <summary>
+    ///     Two-factor authentication was already turned on or off, for example on another device.
+    /// </summary>
+    public const string TwoFactorChanged = nameof(TwoFactorChanged);
+
+    /// <summary>
+    ///     The started two-factor setup is too old, or was started in another session.
+    /// </summary>
+    public const string TwoFactorSetupExpired = nameof(TwoFactorSetupExpired);
 
     /// <summary>
     ///     A rate limit was hit.

@@ -15,7 +15,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261219183845_Connections";
+    public override string LastMigrationId => "20261219230340_TwoFactor";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -279,6 +279,20 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("NoteVersions");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
+            {
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("CodeHash")
+                    .HasMaxLength(32)
+                    .HasColumnType("BLOB");
+
+                b.HasKey("UserId", "CodeHash");
+
+                b.ToTable("RecoveryCodes");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
             {
                 b.Property<uint>("Id")
@@ -351,6 +365,28 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Key");
 
                 b.ToTable("StateStorage");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.TwoFactorDbo", b =>
+            {
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("EnabledAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("LastStep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<byte[]>("Secret")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("BLOB");
+
+                b.HasKey("UserId");
+
+                b.ToTable("TwoFactors");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.UserDbo", b =>
@@ -705,6 +741,17 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.TwoFactorDbo", "TwoFactor")
+                    .WithMany("RecoveryCodes")
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("TwoFactor");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.SessionDbo", "ParentSession")
@@ -719,6 +766,17 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("ParentSession");
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.TwoFactorDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithOne("TwoFactor")
+                    .HasForeignKey("Notes.Persistence.Models.TwoFactorDbo", "UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
 
                 b.Navigation("User");
             });
@@ -769,6 +827,11 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Connection");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.TwoFactorDbo", b =>
+            {
+                b.Navigation("RecoveryCodes");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.UserDbo", b =>
             {
                 b.Navigation("Groups");
@@ -776,6 +839,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Notes");
 
                 b.Navigation("Sessions");
+
+                b.Navigation("TwoFactor");
             });
 
         modelBuilder.Entity("OpenIddict.EntityFrameworkCore.Models.OpenIddictEntityFrameworkCoreApplication", b =>

@@ -14,7 +14,9 @@ export const useAppStore = defineStore("app", {
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
-    openedMenuGroups: ["groups"] as string[]
+    openedMenuGroups: ["groups"] as string[],
+    // Whether the server lets AI apps connect, as it last said: Settings lists Connected apps only then
+    connectionsEnabled: false
   }),
   getters: {
     theme(): "dark" | "light" {

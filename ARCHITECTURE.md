@@ -48,7 +48,7 @@ The middleware runs in this order:
 
 With `Mcp:Enabled`, `UsePublicAddress` first gives requests to `/mcp`, `/.well-known` and `/api/OAuth` the scheme and host of `Mcp:PublicUrl`.
 
-At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), gives every live note without history an `Imported` version (`HistoryBackfill`, for databases older than history) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users.
+At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), gives every live note without history an `Imported` version (`HistoryBackfill`, for databases older than history) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users. Last, it turns off the two-factor authentication of the user named in `RESET_TWO_FACTOR`.
 
 ### Data model
 
@@ -56,6 +56,8 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 |---|---|---|
 | Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
+| TwoFactors | UserId, Secret (20 bytes), LastStep, EnabledAt; a row exists only while two-factor authentication is on | UserId; cascades with the user |
+| RecoveryCodes | UserId, CodeHash (32 bytes); only unused ones | (UserId, CodeHash); cascades with the TwoFactors row |
 | Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
 | Notes | Id (Guid), UserId, GroupId?, Type (Text, Checklist), Title (≤500), Text? (≤100 000; null for checklists), SortKey, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision), GroupId; UserId cascades, GroupId is set null |
 | NoteEntries | NoteId, Id (Guid), ParentId? (null at the root), Position (among siblings), Text (≤2000), Checked, Collapsed | (NoteId, Id); NoteId cascades; (NoteId, ParentId) → (NoteId, Id) with no action |
@@ -80,7 +82,16 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 - **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`), and `ConnectorAuthenticationHandler` as `Connector` (`Authorization: Bearer <token>`). The default scheme, `SessionOrDevice`, picks `Connector` for `/mcp` and one of the others by the header elsewhere, so the rate limiter knows the user of widget and AI app requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Fresh` (a recently entered password), `Admin` (the same, for admins), `Device` and `Connector`.
 - **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `InvalidateCache()`.
 - **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. Every password check (login, reauthentication, changing the name or password) goes through `PasswordService.Check`, which applies the per-username lockout: 5 failures in 15 minutes, keyed by the normalized name entered, reset by a success. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
-- **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
+- **Two-factor authentication** (`TwoFactorService`, `Utils/Totp.cs`): TOTP with the values every authenticator app supports (SHA-1, 6 digits, 30 seconds), per user and off by default.
+  - **Turning on:** `Setup` makes a new secret and keeps it in memory for 30 minutes, bound to the session; its response is the only one that ever holds the secret. The first valid code stores it. Both need a recent password (the `Fresh` policy).
+  - **Login:** the password is checked first, and only a right one without a code is answered with 403 `TwoFactorRequired`, so nobody else learns who uses it. The login page then sends the same request again with the code; the server keeps nothing in between.
+  - **Codes** are accepted one step before and after the current one. Each works once: `LastStep` is raised by an update that requires a lower one, so of two requests with the same code one fails, and codes older than the last used one fail too. The code that turned it on counts as used.
+  - **Recovery codes:** ten of 80 random bits in base32, stored as SHA-256 hashes (enough for random values of this length). Using one deletes its row. They work wherever a code does.
+  - **Lockout:** wrong codes have their own count in `LoginThrottleService`, under a key per user that can't equal a normalized user name. A right password must not reset it, or someone who knows the password could guess codes without end.
+  - **Turning off** and replacing the recovery codes need the password and a code in the same request, because with two-factor authentication a recent confirmation may have been only a code.
+  - **The secret** is stored as it is, because checking a code needs it, and a key kept next to it in the same database would add nothing: `DATABASE_KEY` is what protects it.
+- **Reauthentication** (`POST /api/Auth/Reauthenticate`) takes the password, or only a code while two-factor authentication is on. Changing the user name or password always takes the current password, so that an unlocked phone with both the app and the authenticator isn't enough to take over the account.
+- **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password (or code) entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
 - **Revocation:**
 
   | Action | Sessions revoked |
@@ -89,10 +100,11 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | Disconnecting an AI app | that connection's session |
   | Password change | every session except the current one and its device sessions |
   | Admin password reset | all of the user's sessions |
+  | Turning on two-factor authentication | as for a password change, only when the user asks for it; turning it off revokes none |
   | User deleted | everything, by cascade |
 
 - **Device sessions** are created from an App session only (`POST /api/Account/DeviceSession`), replace that session's earlier ones (one widget token per install), and work only for `GET /api/Widget`, which accepts nothing else. `WidgetController` doesn't derive from `ControllerWithUserBase`, whose `[Authorize]` (the `Session` policy) would be combined with `Device`.
-- **Admin guards:** an admin can't delete or demote themselves (`Self`), and the last admin can't be removed (`LastAdmin`, checked first), in one immediate transaction.
+- **Admin guards:** an admin can't delete or demote themselves, or turn off their own two-factor authentication on the Admin page (`Self`), and the last admin can't be removed (`LastAdmin`, checked first), in one immediate transaction.
 - **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per connected AI app, 10 a second per address for anonymous requests and for the OAuth endpoints, and the `login` policy. A rejection is 429 `RateLimited` with `Retry-After`.
 
 ### Client version and protocol
@@ -106,10 +118,10 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 
 | Status | Meaning |
 |---|---|
-| 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `Self`/`LastAdmin` |
+| 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `InvalidTwoFactorCode`, `TwoFactorSetupExpired`, `Self`/`LastAdmin` |
 | 401 | Only "the session is invalid" (`Unauthorized`), and `InvalidCredentials` for a wrong login. The web app goes to the login page and keeps its local data. |
-| 403 | `ReauthenticationRequired` (ask for the password), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
-| 409, 413, 426, 429 | `UserNameTaken`; `TooManyChanges`; `ClientOutdated`; `RateLimited` or `TooManyFailedLogins`, with `Retry-After` |
+| 403 | `ReauthenticationRequired` (ask for the password or a code), `TwoFactorRequired` (ask for a code), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
+| 409, 413, 426, 429 | `UserNameTaken`, `TwoFactorChanged` (turned on or off elsewhere meanwhile); `TooManyChanges`; `ClientOutdated`; `RateLimited` or `TooManyFailedLogins`, with `Retry-After` |
 
 ### API
 
@@ -119,6 +131,8 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | `POST /api/Auth/Login`, `Logout`, `Reauthenticate`; `GET /api/Auth/Me` | anonymous / session | sessions; login and reauthentication use the `login` limit |
 | `PUT /api/Account/UserName`, `Password` | session | changing the name and password (the current password is required) |
 | `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session |
+| `GET /api/Account/TwoFactor`; `POST …/Disable`, `…/RecoveryCodes` | session | whether it is on and how many recovery codes are left; turning it off, new recovery codes |
+| `POST /api/Account/TwoFactor/Setup`, `POST /api/Account/TwoFactor` | session (fresh) | a new key, and turning it on with a code |
 | `POST /api/Account/DeviceSession` | App session | a widget token |
 | `GET /api/Sync?since=`, `POST /api/Sync` | session | pull and push |
 | `GET /api/History?since=` | session | the note versions (see [Sync protocol](#sync-protocol)) |
@@ -127,7 +141,7 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | `GET /api/Connections/Request`, `POST …/Approve`, `POST …/Token`, `PUT …/{id}` | session (fresh) | the consent page's data, approving a sign-in, creating an access token, changing a connection |
 | `/api/OAuth/Authorize`, `Token`, `Revoke`; `/.well-known/…` | OAuth | the sign-in of AI apps |
 | `POST /mcp` | a connection's token | the MCP endpoint |
-| `GET`, `POST /api/Admin/Users`; `PATCH`, `DELETE …/Users/{id}`; `PUT …/Users/{id}/Password` | admin (fresh) | users |
+| `GET`, `POST /api/Admin/Users`; `PATCH`, `DELETE …/Users/{id}`; `PUT …/Users/{id}/Password`; `DELETE …/Users/{id}/TwoFactor` | admin (fresh) | users |
 
 The OpenAPI document (Development only) is the exact contract; the client's `src/models/api.ts` is generated from it.
 
@@ -207,7 +221,7 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 
 - `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
 - `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`.
-- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
+- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`; and `connectionsEnabled`, the server's last answer), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
 - `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions, history grouping, diffs and restores).
 - The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
 
@@ -218,10 +232,12 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 - Every API call goes through `useApi()` (`services/api.ts`), one axios instance that sends `X-Notes-Client`. Its interceptor reports every failure itself and rejects with `ApiError { status?, code? }`, so callers only stop their loading state:
   - a code becomes a localized alert;
   - a 401 (other than a wrong login) clears the session store once and goes to `/login?redirect=…`;
-  - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert;
+  - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert. The dialog first asks the server whether the user has two-factor authentication, and then asks for a code instead of the password;
+  - 403 `TwoFactorRequired` raises no alert: the login page and `ReauthDialog` ask for the code;
   - 426 updates the service worker (see [PWA](#pwa));
   - requests marked `{ background: true }` (the startup `Auth/Me`, `Info`, sync) raise no alert for network errors, 5xx or 429.
 - `ApiError` lives in `services/apiError.ts`, so the sync code and its tests don't load axios; the engine calls the server through `useApi().syncApi`.
+- **Two-factor authentication** is one row of the Account card in Settings (`SettingsTwoFactor`), hidden offline. `TwoFactorSetupDialog` turns it on, `TwoFactorConfirmDialog` turns it off or replaces the recovery codes, and `TwoFactorCodeField` is the code input everywhere, with its switch to a recovery code. `QrCode` draws the QR code from `uqr`'s matrix in the page, so the key goes nowhere else.
 - `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters). Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and emptied fields show "required" again.
 
 ### Local database
@@ -290,11 +306,17 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 - **Diffs** (`utils/noteDiff.ts`): text by line with `diffComm`, a line replaced by one sharing a word shown changed in place with its words marked (words, spaces and punctuation compared apart); checklists by entry id in the newer order, removed entries where they were, with text, tick and move marks (a move: another parent, or outside the longest common order); collapsing isn't a change; a type change is the old content removed and the new added. `HistoryDiff` draws raw text (tags as typed, never `v-html`) and folds runs of unchanged rows, which a click opens.
 - **Restore** (`HistoryRestoreDialog`, `utils/historyRestore.ts`): the dialog previews the note now against the result before anything is written. **Undo this change** (Edited cards of live notes only: undoing a creation would be a delete, which the notes view does) is `mergeNote` with base = the note after the dot, local = the note now, server = the note before it; it refuses when later edits changed the same or adjacent lines, the title the dot renamed, an entry the dot added, removed, edited or ticked (the checklist merge would keep those silently), or the type, and then offers **Restore this version**, which takes the note as it was after the dot (on every card but Deleted and the unsynced dot). Both are one `updateNote` of the content, so they sync and become a version of their own; pin, group and order stay. A Deleted card has **Restore note** while the note isn't live, and any card of a note that isn't live brings it back: `restoreNote` (`db/database.ts`) undoes an unconfirmed local delete in place, or adds the record with its own id, its placement (its group if still live) and a tombstone `base` at the delete's revision, so the push is an update of the tombstone, which the server records as Restored. A note the server has purged meanwhile is created again; one another device restored first conflicts and merges as usual.
 
+### Settings page
+
+- `pages/settings/[[section]].vue` is the whole page: the sections are in `utils/settingsSections.ts`, whose ids are also their addresses (`/settings/account`), and `SettingsSection` draws the cards (`Settings*`) of one. From 960 px the list stands beside the open section, and `/settings` shows the first one. Below that `/settings` is the list, and a section has a button back to it, which goes back in the history when the list was the previous page. An unknown section goes to `/settings`.
+- Connected apps is listed only when the server has the feature. The page asks on every visit and keeps the answer (`connectionsEnabled` in the app store), so the list doesn't change while it is being used, nor offline.
+- `SettingsRow` is a setting with its value and its buttons (the Account card). Changing the user name and the password are dialogs (`ChangeUserNameDialog`, `ChangePasswordDialog`). A password change, and turning two-factor authentication on when it logs out the other devices, load the sessions below again.
+
 ### Connected apps
 
 - `pages/connect.vue` is the consent page. It takes the request from its address unchanged and shows the app's name and host, the connection's name and the permissions. Its error views come from a fixed list, never from the address, which anyone can write. A cancelled password prompt leaves Deny and Retry.
 - `ConnectionPermissions` is the permission form of both the consent page and `ConnectionDialog` (which edits a connection or creates a token); its rules are in `utils/connectionPermissions.ts`. The levels are sets of actions: the server knows only the actions. Changing a switch makes the level Custom and turns no other switch on, and picking Custom keeps the switches and adds the two history ones.
-- `SettingsConnections` shows itself only when the server says that the feature is on, so it is hidden offline. The token of `AccessTokenDialog` is dropped when the dialog closes.
+- Settings lists Connected apps only where the server has the feature (see [Settings page](#settings-page)). Opened by its address elsewhere, `SettingsConnections` says that the feature is off, and offline that it couldn't be loaded. The token of `AccessTokenDialog` is dropped when the dialog closes.
 
 ### Checklist editor
 
@@ -347,7 +369,7 @@ Formats are tags in the text of a note or entry (the syntax is in [README.md](RE
 `Bridge/NativeBridge` is a `WebMessageListener` registered as `window.NotesNative` for the server's origin only (`Bridge/BridgeMessages.cs`; the web side is `services/native.ts`). Messages are JSON with a `type`, handled one at a time off the UI thread.
 - **Web → app:** `hello`, `snapshot {data, pending}`, `setDeviceToken {sessionId, token}`, `clearDeviceToken`, `theme {dark}`, `locale {locale}`, `setWidgetRefresh {minutes}`, `loggedIn`, `openNativeSettings`, `noteDialog {open}`.
 - **App → web:** `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes}`, `openNote {id}`, `openGroup {id}`, `deviceTokenInvalid`, `syncNow`, `back`.
-- `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`) only inside the app.
+- `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`, in This device) only inside the app.
 - Inside the app the login page waits up to 1 s for the hello and sends `kind: "App"` and the device name. The web app mints the widget token (`ensureDeviceToken`) after the hello, after every login, on `syncNow` and on `deviceTokenInvalid`, while online and signed in. It sends the snapshot (the widget data built from the local database, plus whether anything is unsynced) 1 s after the data changes, only when it differs.
 - Widget taps carry a `noteId` or `groupId`: on a cold start they become the page's address, otherwise `openNote`/`openGroup` over the bridge. The editor syncs once before saying a note doesn't exist, because a widget may name a note this device hasn't pulled yet.
 

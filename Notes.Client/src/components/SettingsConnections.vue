@@ -1,7 +1,22 @@
 <template>
-  <!-- Only where the server lets AI apps connect (Mcp:Enabled) -->
+  <!-- Settings lists it only where the server lets AI apps connect (Mcp:Enabled), but its address opens it anywhere -->
   <v-card
-    v-if="data?.enabled"
+    v-if="!data?.enabled"
+    id="connections"
+    :loading="!data && !failed"
+    prepend-icon="mdi-connection"
+    :title="t('title')"
+  >
+    <v-card-text v-if="data">{{ t("disabled") }}</v-card-text>
+
+    <v-card-text v-else-if="failed" class="d-flex align-center ga-2">
+      {{ t("loadFailed") }}
+      <v-btn prepend-icon="mdi-refresh" :text="t('retry')" variant="text" @click="load" />
+    </v-card-text>
+  </v-card>
+
+  <v-card
+    v-else
     id="connections"
     class="connections"
     prepend-icon="mdi-connection"
@@ -110,11 +125,14 @@
   import { mergeProps } from "vue"
   import { addAlert } from "@/services/alert.ts"
   import { useApi } from "@/services/api.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { hasGroupLimits, levelOf } from "@/utils/connectionPermissions.ts"
 
   const { t, d } = useI18n()
   const { connectionsApi } = useApi()
+  const appStore = useAppStore()
   const data = ref<ConnectionsResponse>()
+  const failed = ref(false)
   const dialogVisible = ref(false)
   // The connection being edited; undefined while creating an access token
   const editing = ref<ConnectionData>()
@@ -179,8 +197,10 @@
   async function load() {
     try {
       data.value = await connectionsApi.list()
+      appStore.connectionsEnabled = data.value.enabled
+      failed.value = false
     } catch {
-      // Offline the card stays hidden: whether the server has the feature isn't known
+      failed.value = true
     }
   }
 
@@ -209,6 +229,8 @@
 {
   "title": "Connected apps",
   "subtitle": "AI apps that can use your notes",
+  "disabled": "This server doesn't let AI apps connect.",
+  "loadFailed": "The connected apps couldn't be loaded.",
   "empty": "No app is connected.",
   "levels": {
     "read": "Read only",
@@ -239,6 +261,8 @@
 {
   "title": "Csatlakoztatott alkalmazások",
   "subtitle": "AI alkalmazások, amelyek használhatják a jegyzeteit",
+  "disabled": "Ez a szerver nem engedi az AI alkalmazások csatlakozását.",
+  "loadFailed": "Nem sikerült betölteni a csatlakoztatott alkalmazásokat.",
   "empty": "Nincs csatlakoztatott alkalmazás.",
   "levels": {
     "read": "Csak olvasás",
