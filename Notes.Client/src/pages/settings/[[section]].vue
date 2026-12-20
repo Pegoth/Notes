@@ -124,6 +124,15 @@
 </script>
 
 <style scoped>
+  /* The rows of the list and the cards wrap on phones instead of being cut */
+  .page :deep(.v-list-item-title) {
+    white-space: normal;
+  }
+
+  .page :deep(.v-list-item-subtitle) {
+    -webkit-line-clamp: none;
+  }
+
   .settings--wide {
     max-width: 1240px;
   }

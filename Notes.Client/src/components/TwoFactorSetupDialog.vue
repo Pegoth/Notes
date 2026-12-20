@@ -1,7 +1,7 @@
 <template>
   <!-- persistent: a click beside it would lose the recovery codes or the scanned key -->
   <v-dialog v-model="visible" max-width="100%" persistent width="560px">
-    <v-card class="two-factor" prepend-icon="mdi-shield-key-outline" :title="codes ? t('doneTitle') : t('title')">
+    <v-card prepend-icon="mdi-shield-key-outline" :title="codes ? t('doneTitle') : t('title')">
       <template v-if="codes">
         <v-card-text>
           <RecoveryCodes :codes="codes" />
@@ -96,13 +96,6 @@
     }
   }
 </script>
-
-<style scoped>
-  /* Wrapped on phones instead of cut */
-  .two-factor > :deep(.v-card-item) .v-card-title {
-    white-space: normal;
-  }
-</style>
 
 <i18n lang="json" locale="en">
 {
