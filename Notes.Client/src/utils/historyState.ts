@@ -1,186 +1,175 @@
-import type { HistoryRecord } from "@/db/database.ts"
-import type { SessionKind } from "@/models/api.ts"
-import type { NoteFields } from "@/sync/merge.ts"
-import { contentEqual, type NoteSnapshot } from "@/utils/noteDiff.ts"
+import type { GroupRecord, NoteRecord, VersionGroupRecord, VersionNoteRecord } from "@/db/database.ts"
+import type { GroupSnapshotData, NoteSnapshotData, VersionChangeKind } from "@/models/api.ts"
+import type { GroupFields, NoteFields } from "@/sync/merge.ts"
+import { bodyEqual } from "@/utils/noteDiff.ts"
+
+// A note or a group at one moment
+export type NoteState = Omit<NoteFields, "deleted">
+export type GroupState = Omit<GroupFields, "deleted">
+
+export type ChangeKind = Exclude<VersionChangeKind, "Unchanged">
 
 /**
- * A dot of the timeline: one session's burst of versions across notes, the notes that were there before history, or the local edits not
- * synced yet.
- */
-export interface HistoryPoint {
-  // The id of the point's first version, or "unsynced"
-  key: string
-  kind: "change" | "imported" | "unsynced"
-  // In id order; empty for the unsynced point
-  versions: HistoryRecord[]
-  sessionId: number | null
-  sessionKind: SessionKind | null
-  deviceName: string | null
-  userAgent: string | null
-  // When the burst started and ended (server times); null for the unsynced point
-  start: string | null
-  end: string | null
-}
-
-export type ChangeKind = "Created" | "Edited" | "Deleted" | "Restored" | "Imported"
-
-/**
- * What a point did to one note.
+ * What a version, or the edits not synced yet, did to one note.
  */
 export interface NoteChange {
   noteId: string
   kind: ChangeKind
-  // The note just before the point; null when it didn't exist, and for an edit or a restore when its older versions are no longer kept
-  before: NoteSnapshot | null
-  // The note right after the point; null when the point deleted it
-  after: NoteSnapshot | null
-  // The note's last version in the point (for a delete, the content it had), with its group, key and pin; null for unsynced edits
-  version: HistoryRecord | null
+  // Null when it was created or restored
+  before: NoteState | null
+  // Null when it was deleted
+  after: NoteState | null
 }
 
-export const UNSYNCED_KEY = "unsynced"
-
-export function snapshotOf(source: NoteSnapshot): NoteSnapshot {
-  return { type: source.type, title: source.title, text: source.text ?? null, items: source.items ?? null }
+export interface GroupChange {
+  groupId: string
+  kind: ChangeKind
+  before: GroupState | null
+  after: GroupState | null
+  // The notes that a delete left without a group, or that came back with the group, and weren't changed otherwise
+  notes: { id: string, title: string }[]
 }
 
-function newPoint(version: HistoryRecord): HistoryPoint {
+export interface Changes {
+  groups: GroupChange[]
+  notes: NoteChange[]
+}
+
+// #region States
+export function noteState(source: NoteSnapshotData): NoteState {
   return {
-    key: String(version.id),
-    kind: version.kind === "Imported" ? "imported" : "change",
-    versions: [version],
-    sessionId: version.sessionId ?? null,
-    sessionKind: version.sessionKind ?? null,
-    deviceName: version.deviceName ?? null,
-    userAgent: version.userAgent ?? null,
-    start: version.createdAt,
-    end: version.updatedAt
+    groupId: source.groupId ?? null,
+    type: source.type,
+    title: source.title,
+    text: source.text ?? null,
+    items: source.items ?? null,
+    sortKey: source.sortKey,
+    pinned: source.pinned
   }
 }
 
+export function groupState({ name, hiddenFromHome, sortKey }: GroupSnapshotData): GroupState {
+  return { name, hiddenFromHome, sortKey }
+}
+
 /**
- * Groups the versions into the timeline's points, oldest first. Consecutive versions of one session form a point while each starts within
- * `mergeWithinMinutes` of the previous one's end (the server merges a note's versions by the same rule); consecutive imported versions form
- * one point.
+ * The note after a change. The history holds the body once when it didn't change, in `before`.
  */
-export function groupPoints(versions: readonly HistoryRecord[], mergeWithinMinutes: number): HistoryPoint[] {
-  const window = mergeWithinMinutes * 60_000
-  const points: HistoryPoint[] = []
-  for (const version of versions.toSorted((a, b) => a.id - b.id)) {
-    const point = points.at(-1)
-    const previous = point?.versions.at(-1)
-    const joins = point && previous && (point.kind === "imported"
-      ? version.kind === "Imported"
-      : version.kind !== "Imported" &&
-        version.sessionId != null &&
-        version.sessionId === point.sessionId &&
-        Date.parse(version.createdAt) - Date.parse(previous.updatedAt) <= window)
-    if (joins) {
-      point.versions.push(version)
-      if (version.updatedAt > point.end!) {
-        point.end = version.updatedAt
+function stateAfter({ before, after }: VersionNoteRecord): NoteState | null {
+  if (!after) {
+    return null
+  }
+
+  const state = noteState(after)
+  return before && state.text === null && state.items === null ? { ...state, text: before.text ?? null, items: before.items ?? null } : state
+}
+
+// The order isn't a change, and neither is which entries are collapsed
+function isNoteChanged(a: NoteState, b: NoteState) {
+  return a.groupId !== b.groupId || isChangedInside(a, b)
+}
+
+function isChangedInside(a: NoteState, b: NoteState) {
+  return a.title !== b.title || a.pinned !== b.pinned || !bodyEqual(a, b)
+}
+
+function isGroupChanged(a: GroupState, b: GroupState) {
+  return a.name !== b.name || a.hiddenFromHome !== b.hiddenFromHome
+}
+// #endregion
+
+/**
+ * Whether a change is a note leaving the group because that was deleted.
+ */
+export function isRemovedWithGroup(change: { kind: VersionChangeKind, before?: NoteSnapshotData | null, after?: NoteSnapshotData | null }, groupId: string): boolean {
+  return change.kind === "Edited" && change.before?.groupId === groupId && change.after != null && change.after.groupId == null
+}
+
+/**
+ * Moves the notes that only left or came back with their group from the notes' changes to the group's, so they don't need a card each.
+ */
+function attachNotes(groups: GroupChange[], notes: NoteChange[]): Changes {
+  const attached = new Set<NoteChange>()
+  for (const group of groups) {
+    for (const note of notes) {
+      const follows = group.kind === "Deleted"
+        ? isRemovedWithGroup(note, group.groupId)
+        : group.kind === "Restored" && note.kind === "Edited" && note.before?.groupId === null && note.after?.groupId === group.groupId
+      if (follows && !isChangedInside(note.before!, note.after!)) {
+        group.notes.push({ id: note.noteId, title: note.after!.title })
+        attached.add(note)
       }
-    } else {
-      points.push(newPoint(version))
     }
   }
 
-  return points
+  return { groups, notes: notes.filter(note => !attached.has(note)) }
 }
 
 /**
- * Each note's versions in id order.
+ * What a version changed, in the order of its first changes. Edits that were taken back are left out.
  */
-export function versionsByNote(versions: readonly HistoryRecord[]): Map<string, HistoryRecord[]> {
-  const result = new Map<string, HistoryRecord[]>()
-  for (const version of versions.toSorted((a, b) => a.id - b.id)) {
-    const list = result.get(version.noteId)
-    if (list) {
-      list.push(version)
-    } else {
-      result.set(version.noteId, [version])
+export function versionChanges(groups: readonly VersionGroupRecord[], notes: readonly VersionNoteRecord[]): Changes {
+  const groupChanges: GroupChange[] = []
+  for (const { groupId, kind, before, after } of groups.toSorted((a, b) => a.id - b.id)) {
+    if (kind !== "Unchanged") {
+      groupChanges.push({ groupId, kind, before: before ? groupState(before) : null, after: after ? groupState(after) : null, notes: [] })
     }
   }
 
-  return result
-}
-
-/**
- * What the point changed, one entry a note, in the order the point first touched them.
- */
-export function pointChanges(byNote: ReadonlyMap<string, readonly HistoryRecord[]>, point: HistoryPoint): NoteChange[] {
-  const changes: NoteChange[] = []
-  for (const [noteId, inPoint] of Map.groupBy(point.versions, version => version.noteId)) {
-    const first = inPoint[0]!
-    const last = inPoint.at(-1)!
-    // A delete holds the content the note had, so it stands in for an older version that is gone
-    const previous = byNote.get(noteId)?.findLast(version => version.id < first.id) ?? (first.kind === "Deleted" ? first : undefined)
-    const existed = previous !== undefined && previous.kind !== "Deleted"
-    if (last.kind === "Imported") {
-      changes.push({ noteId, kind: "Imported", before: null, after: snapshotOf(last), version: last })
-    } else if (last.kind === "Deleted") {
-      // A deleted version holds the content the note had
-      changes.push({ noteId, kind: "Deleted", before: snapshotOf(last), after: null, version: last })
-    } else if (inPoint.some(version => version.kind === "Restored")) {
-      // Brought back, maybe deleted in the same burst: compared with the content it had (a deleted version holds it)
-      changes.push({ noteId, kind: "Restored", before: previous ? snapshotOf(previous) : null, after: snapshotOf(last), version: last })
-    } else if (existed) {
-      changes.push({ noteId, kind: "Edited", before: snapshotOf(previous), after: snapshotOf(last), version: last })
-    } else {
-      // An edit with nothing before it: the server keeps only so many versions, and the older ones are gone
-      const kind = !previous && first.kind === "Edited" ? "Edited" : "Created"
-      changes.push({ noteId, kind, before: null, after: snapshotOf(last), version: last })
+  const noteChanges: NoteChange[] = []
+  for (const record of notes.toSorted((a, b) => a.id - b.id)) {
+    if (record.kind !== "Unchanged") {
+      noteChanges.push({ noteId: record.noteId, kind: record.kind, before: record.before ? noteState(record.before) : null, after: stateAfter(record) })
     }
   }
 
-  return changes
+  return attachNotes(groupChanges, noteChanges)
 }
 
 /**
- * The local edits the history doesn't have yet: dirty notes whose content differs from their latest version.
+ * The local edits the server doesn't have yet: every unsynced note and group compared with its last synced state.
  */
-export function unsyncedChanges(byNote: ReadonlyMap<string, readonly HistoryRecord[]>, notes: readonly (NoteFields & { id: string, dirty: 0 | 1 })[]): NoteChange[] {
-  const changes: NoteChange[] = []
+export function unsyncedChanges(groups: readonly GroupRecord[], notes: readonly NoteRecord[]): Changes {
+  const titles = new Map(notes.filter(note => !note.deleted).map(note => [note.id, note.title]))
+  const groupChanges: GroupChange[] = []
+  for (const group of groups) {
+    const change = unsyncedChange(group, groupState, isGroupChanged)
+    if (change) {
+      // A delete takes the notes out of the group in their synced state too, so they don't show as changed themselves
+      const removed = change.kind === "Deleted" ? group.removedNoteIds ?? [] : []
+      groupChanges.push({ groupId: group.id, ...change, notes: removed.filter(id => titles.has(id)).map(id => ({ id, title: titles.get(id)! })) })
+    }
+  }
+
+  const noteChanges: NoteChange[] = []
   for (const note of notes) {
-    if (!note.dirty) {
-      continue
-    }
-
-    const latest = byNote.get(note.id)?.at(-1)
-    const existed = latest !== undefined && latest.kind !== "Deleted"
-    if (note.deleted) {
-      if (existed) {
-        changes.push({ noteId: note.id, kind: "Deleted", before: snapshotOf(latest), after: null, version: null })
-      }
-    } else if (!latest) {
-      changes.push({ noteId: note.id, kind: "Created", before: null, after: snapshotOf(note), version: null })
-    } else if (!contentEqual(snapshotOf(latest), snapshotOf(note))) {
-      changes.push({
-        noteId: note.id,
-        kind: existed ? "Edited" : "Restored",
-        before: snapshotOf(latest),
-        after: snapshotOf(note),
-        version: null
-      })
+    const change = unsyncedChange(note, noteState, isNoteChanged)
+    if (change) {
+      noteChanges.push({ noteId: note.id, ...change })
     }
   }
 
-  return changes
+  return attachNotes(groupChanges, noteChanges)
 }
 
-/**
- * The point that stands for the local edits not synced yet.
- */
-export function unsyncedPoint(): HistoryPoint {
-  return {
-    key: UNSYNCED_KEY,
-    kind: "unsynced",
-    versions: [],
-    sessionId: null,
-    sessionKind: null,
-    deviceName: null,
-    userAgent: null,
-    start: null,
-    end: null
+function unsyncedChange<F extends { deleted: boolean }, S>(
+  record: F & { dirty: 0 | 1, base: F | null },
+  state: (source: F) => S,
+  isChanged: (a: S, b: S) => boolean
+): { kind: ChangeKind, before: S | null, after: S | null } | undefined {
+  if (!record.dirty) {
+    return undefined
   }
+
+  const before = record.base && !record.base.deleted ? state(record.base) : null
+  if (record.deleted) {
+    return before ? { kind: "Deleted", before, after: null } : undefined
+  }
+
+  const after = state(record)
+  if (!before) {
+    return { kind: record.base ? "Restored" : "Created", before, after }
+  }
+
+  return isChanged(before, after) ? { kind: "Edited", before, after } : undefined
 }

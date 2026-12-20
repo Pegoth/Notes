@@ -15,6 +15,7 @@ import {
   type NotesDatabase,
   removeGroup,
   removeNote,
+  restoreGroup,
   restoreNote
 } from "@/db/database.ts"
 import { useSyncStore } from "@/stores/sync.ts"
@@ -135,6 +136,17 @@ export const useNotesStore = defineStore("notes", {
     async deleteGroup(id: string) {
       await removeGroup(currentDatabase(), id)
       useSyncStore().schedule()
+    },
+    /**
+     * Brings a deleted group back from its history, with the given notes (see `restoreGroup`).
+     */
+    async restoreGroup(id: string, revision: number, fields: Omit<GroupFields, "deleted">, noteIds: readonly string[]) {
+      const restored = await restoreGroup(currentDatabase(), id, revision, fields, noteIds)
+      if (restored) {
+        useSyncStore().schedule()
+      }
+
+      return restored
     }
     // #endregion
   }

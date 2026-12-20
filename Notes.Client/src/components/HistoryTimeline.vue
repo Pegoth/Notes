@@ -5,6 +5,7 @@
     class="history-timeline"
     role="radiogroup"
     @keydown="onKeydown"
+    @scroll.passive="onScroll"
   >
     <div class="history-timeline__track d-flex">
       <!-- One segment a day, wide enough for its label -->
@@ -52,9 +53,15 @@
 </script>
 
 <script setup lang="ts">
+  // A long history draws its newest dots, and this many more each time the user scrolls near the left end
+  const DRAW_STEP = 300
+  const DRAW_MORE_WITHIN = 400
+
   const props = defineProps<{
-    // Oldest first
-    items: TimelineItem[]
+    // The keys of the dots, oldest first
+    keys: string[]
+    // Makes a dot when it is drawn
+    itemOf: (key: string) => TimelineItem
   }>()
 
   // The selected dot's key
@@ -63,9 +70,36 @@
   const { t } = useI18n()
   const scroller = useTemplateRef("scroller")
 
+  // The oldest dot the user scrolled to. Kept by its key, so dots that arrive at either end don't move the ones on screen
+  const oldestKey = ref<string>()
+  const start = computed(() => {
+    const newest = Math.max(0, props.keys.length - DRAW_STEP)
+    const reached = oldestKey.value === undefined ? -1 : props.keys.indexOf(oldestKey.value)
+    return reached === -1 ? newest : Math.min(reached, newest)
+  })
+  const drawnKeys = computed(() => props.keys.slice(start.value))
+
+  function onScroll() {
+    if (start.value > 0 && scroller.value && scroller.value.scrollLeft < DRAW_MORE_WITHIN) {
+      oldestKey.value = props.keys[Math.max(0, start.value - DRAW_STEP)]
+    }
+  }
+
+  // Dots added at the left end would push the others to the right
+  watch(() => drawnKeys.value[0], async() => {
+    const element = scroller.value
+    if (!element) {
+      return
+    }
+
+    const fromEnd = element.scrollWidth - element.scrollLeft
+    await nextTick()
+    element.scrollLeft = element.scrollWidth - fromEnd
+  }, { flush: "pre" })
+
   const days = computed(() => {
     const result: { label: string, items: TimelineItem[] }[] = []
-    for (const item of props.items) {
+    for (const item of drawnKeys.value.map(key => props.itemOf(key))) {
       const last = result.at(-1)
       if (last?.label === item.day) {
         last.items.push(item)
@@ -78,8 +112,8 @@
   })
 
   // The newest dot is at the right end: keep it in view while it is the selected one
-  watch(() => props.items.length, async() => {
-    if (modelValue.value === props.items.at(-1)?.key) {
+  watch(() => props.keys.at(-1), async() => {
+    if (modelValue.value === props.keys.at(-1)) {
       await nextTick()
       scroller.value?.scrollTo({ left: scroller.value.scrollWidth })
     }
@@ -87,15 +121,15 @@
 
   // Arrow keys, Home and End move the selection, as in any radio group
   function onKeydown(event: KeyboardEvent) {
-    const current = props.items.findIndex(item => item.key === modelValue.value)
-    const last = props.items.length - 1
+    const current = drawnKeys.value.indexOf(modelValue.value ?? "")
+    const last = drawnKeys.value.length - 1
     const target = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: last }[event.key]
     if (target === undefined || target < 0 || target > last) {
       return
     }
 
     event.preventDefault()
-    modelValue.value = props.items[target]!.key
+    modelValue.value = drawnKeys.value[target]
     const button = scroller.value?.querySelectorAll("button")[target]
     button?.focus()
     button?.scrollIntoView({ block: "nearest", inline: "nearest" })

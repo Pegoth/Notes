@@ -8,8 +8,8 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 |---|---|---|
 | P21.1 Server | done | "Reworked the history into versions of changes" |
 | P21.2 AI apps | done | "Added group history for AI apps" |
-| P21.3 Client data | next | |
-| P21.4 History page | | |
+| P21.3 Client data | done | "Reworked the History page for the new versions" |
+| P21.4 History page | done, checks running | "Reworked the History page for the new versions" |
 | P21.5 Docs | | |
 
 **Decided while building:**
@@ -17,6 +17,9 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 - The conversion doesn't show moves and pins made between two old versions, because nobody knows when they happened.
 
 - AI apps: restoring a deleted note puts it back where it was deleted without the permission to organize, as before. With that permission, or with `parts`, the version's pin and group apply.
+
+- Web client: a deleted group remembers which notes it had (`removedNoteIds`) until the delete syncs, so it can be brought back with them while offline. What was deleted can be restored from the "Not synced yet" dot too.
+- A restored note's card shows it plainly, without marks, because a restore has no "before".
 
 **Open items:** MCP Inspector `--strict` with the new tools (in the browser checks).
 

@@ -1,32 +1,11 @@
-import type { HistoryRecord } from "@/db/database.ts"
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
-import { addNote, editNote, MetaKeys, NotesDatabase, removeNote, restoreNote } from "@/db/database.ts"
+import { addGroup, addNote, editGroup, editNote, MetaKeys, NotesDatabase, removeGroup, removeNote, restoreGroup, restoreNote } from "@/db/database.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
-import { groupPoints, pointChanges, versionsByNote } from "@/utils/historyState.ts"
 import { SyncEngine } from "./engine.ts"
-import { versionsToDrop } from "./history.ts"
 
 // fake-indexeddb is loaded by the vitest setup (vite.config.mts)
-
-function version(id: number, noteId: string, kind: HistoryRecord["kind"] = "Edited", revision = id): HistoryRecord {
-  return { id, noteId, revision, kind, createdAt: "", updatedAt: "", type: "Text", title: "", text: "", sortKey: "a", pinned: false }
-}
-
-describe("versionsToDrop", () => {
-  it.each([
-    { name: "nothing from the floor up", versions: [version(1, "a"), version(2, "a")], floor: 1, drop: [] },
-    { name: "all but the newest version below the floor", versions: [version(1, "a"), version(2, "a"), version(3, "a"), version(4, "a")], floor: 4, drop: [1, 2] },
-    { name: "nothing of a live note with a single version below the floor", versions: [version(1, "a"), version(2, "b"), version(3, "b")], floor: 3, drop: [] },
-    { name: "a deleted note's whole history below the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 3, drop: [1, 2] },
-    { name: "nothing of a deleted note with a single version below the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 2, drop: [] },
-    { name: "a delete below the floor, but not the restore after it", versions: [version(1, "a", "Deleted"), version(2, "a", "Restored"), version(3, "b")], floor: 3, drop: [1] },
-    { name: "what is before a delete that a restore is compared with", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "a", "Restored")], floor: 3, drop: [1] }
-  ])("drops $name", ({ versions, floor, drop }) => {
-    expect(versionsToDrop(versions, floor).toSorted()).toEqual(drop)
-  })
-})
 
 interface Device {
   db: NotesDatabase
@@ -45,8 +24,41 @@ function device(server: FakeSyncServer): Device {
   return created
 }
 
+// What each version did to notes, oldest first: the text before and after
 async function texts(db: NotesDatabase) {
-  return (await db.history.orderBy("id").toArray()).map(version => version.text)
+  return (await db.versionNotes.orderBy("id").toArray()).map(change => [change.before?.text ?? null, change.after?.text ?? null])
+}
+
+async function versionIds(db: NotesDatabase) {
+  return (await db.versions.toCollection().primaryKeys()).toSorted((a, b) => a - b)
+}
+
+async function oldest(db: NotesDatabase) {
+  return (await db.meta.get(MetaKeys.historyOldest))?.value
+}
+
+/**
+ * A server that never merges, with a note that was created with "0" and edited to "1", "2"... in versions of their own.
+ */
+async function withVersions(count: number) {
+  const server = new FakeSyncServer()
+  server.mergeWithinMinutes = 0
+  server.historyPageSize = 2
+  const a = device(server)
+  const id = await addNote(a.db, { type: "Text", text: "0" })
+  expect(await a.engine.run()).toBe(true)
+  for (let i = 1; i < count; i++) {
+    await editNote(a.db, id, { text: String(i) })
+    expect(await a.engine.run()).toBe(true)
+  }
+
+  return { server, a, id }
+}
+
+async function expectSameHistory(server: FakeSyncServer, db: NotesDatabase) {
+  expect(await versionIds(db)).toEqual(server.versions.map(version => version.id))
+  expect(await db.versionNotes.orderBy("id").toArray()).toEqual(server.versionNotes)
+  expect(await db.versionGroups.orderBy("id").toArray()).toEqual(server.versionGroups)
 }
 
 afterEach(async() => {
@@ -65,7 +77,7 @@ describe("SyncEngine history", () => {
     const id = await addNote(a.db, { type: "Text", text: "1" })
     expect(await a.engine.run()).toBe(true)
 
-    // The same session within the window: one version
+    // The same session within the window: one version, updated in place
     await editNote(a.db, id, { text: "2" })
     expect(await a.engine.run()).toBe(true)
     expect(await b.engine.run()).toBe(true)
@@ -73,102 +85,115 @@ describe("SyncEngine history", () => {
     expect(await b.engine.run()).toBe(true)
     expect(await a.engine.run()).toBe(true)
 
-    expect(await texts(a.db)).toEqual(["2", "3"])
-    expect(await texts(b.db)).toEqual(["2", "3"])
-    expect((await a.db.history.toArray()).map(version => [version.kind, version.sessionId])).toEqual([["Created", a.client.sessionId], ["Edited", b.client.sessionId]])
+    expect(await texts(a.db)).toEqual([[null, "2"], ["2", "3"]])
+    await expectSameHistory(server, a.db)
+    await expectSameHistory(server, b.db)
     expect(await a.db.meta.get(MetaKeys.historyCursor)).toMatchObject({ value: server.revision })
-    expect(await a.db.meta.get(MetaKeys.historyMergeWithinMinutes)).toMatchObject({ value: 10 })
+    expect(await oldest(a.db)).toBeNull()
   })
 
-  it("pulls the history in pages", async() => {
+  it("holds notes and groups in one version, and only what changed since the last pull comes again", async() => {
     const server = new FakeSyncServer()
-    server.mergeWithinMinutes = 0
-    server.historyPageSize = 2
     const a = device(server)
-    const id = await addNote(a.db, { type: "Text", text: "0" })
+    const group = await addGroup(a.db, "Work")
+    const id = await addNote(a.db, { type: "Text", text: "1", groupId: group })
     expect(await a.engine.run()).toBe(true)
-    for (let i = 1; i <= 4; i++) {
-      await editNote(a.db, id, { text: String(i) })
+    const cursor = server.revision
+    await editGroup(a.db, group, { name: "Job" })
+    expect(await a.engine.run()).toBe(true)
+
+    const response = server.history({ since: cursor })
+    expect(response.versions).toMatchObject([{ noteCount: 1, groupCount: 1 }])
+    expect(response.notes).toEqual([])
+    expect(response.groups).toMatchObject([{ kind: "Created", after: { name: "Job" } }])
+
+    await expectSameHistory(server, a.db)
+    expect(await a.db.versionNotes.toArray()).toMatchObject([{ noteId: id, kind: "Created", after: { groupId: group } }])
+  })
+
+  it("pulls the newest versions first, then the older pages", async() => {
+    const { server } = await withVersions(5)
+    const b = device(server)
+    b.client.historyPages = 1
+    expect(await b.engine.run()).toBe(true)
+    expect(await versionIds(b.db)).toEqual([4, 5])
+    expect(await oldest(b.db)).toBe(4)
+
+    b.client.historyPages = Infinity
+    expect(await b.engine.run()).toBe(true)
+    await expectSameHistory(server, b.db)
+    expect(await oldest(b.db)).toBeNull()
+  })
+
+  it("gets what is new before it continues an interrupted download", async() => {
+    const { server, a, id } = await withVersions(6)
+    const b = device(server)
+    b.client.historyPages = 1
+    expect(await b.engine.run()).toBe(true)
+    for (const text of ["6", "7", "8"]) {
+      await editNote(a.db, id, { text })
       expect(await a.engine.run()).toBe(true)
     }
 
-    const b = device(server)
+    // Two pages of new versions, then one of the older ones
+    b.client.historyPages = 2
     expect(await b.engine.run()).toBe(true)
-    expect(await texts(b.db)).toEqual(["0", "1", "2", "3", "4"])
+    expect(await versionIds(b.db)).toEqual([5, 6, 7, 8, 9])
+    b.client.historyPages = 2
+    expect(await b.engine.run()).toBe(true)
+    expect(await versionIds(b.db)).toEqual([3, 4, 5, 6, 7, 8, 9])
+
+    b.client.historyPages = Infinity
+    expect(await b.engine.run()).toBe(true)
+    await expectSameHistory(server, b.db)
   })
 
-  it("drops what the server trimmed, a deleted note's latest version included", async() => {
-    const server = new FakeSyncServer()
-    server.mergeWithinMinutes = 0
-    const a = device(server)
-    const kept = await addNote(a.db, { type: "Text", text: "kept" })
-    const edited = await addNote(a.db, { type: "Text", text: "e1" })
-    const gone = await addNote(a.db, { type: "Text", text: "gone" })
-    expect(await a.engine.run()).toBe(true)
-    await editNote(a.db, edited, { text: "e2" })
-    expect(await a.engine.run()).toBe(true)
-    await editNote(a.db, edited, { text: "e3" })
-    await removeNote(a.db, gone)
-    expect(await a.engine.run()).toBe(true)
-    expect(await texts(a.db)).toEqual(["kept", "e1", "gone", "e2", "e3", "gone"])
-
+  it("drops the versions that the server cleaned up, also while older ones are still missing", async() => {
+    const { server, a, id } = await withVersions(8)
     const b = device(server)
-    const expectHistory = async(expected: string[]) => {
-      expect(await a.engine.syncNow()).toBe(true)
-      expect(await b.engine.syncNow()).toBe(true)
-      expect(server.versions.map(version => version.text)).toEqual(expected)
-      expect(await texts(a.db)).toEqual(expected)
-      expect(await texts(b.db)).toEqual(expected)
-    }
-
-    // e2 is the oldest of the three newest; the notes keep their newest version before it too, and the purge leaves the deleted note
-    server.trimHistory(3)
-    server.purge()
-    await expectHistory(["kept", "e1", "gone", "e2", "e3", "gone"])
-    expect(server.notes.get(gone)).toMatchObject({ deleted: true })
-
-    // A newer version pushes e1 out
-    await editNote(a.db, edited, { text: "e4" })
-    expect(await a.engine.run()).toBe(true)
-    server.trimHistory(3)
-    await expectHistory(["kept", "gone", "e2", "e3", "gone", "e4"])
-
-    // Two more push the delete out, the latest version of a note as it is; the live note keeps its own
-    await editNote(a.db, edited, { text: "e5" })
-    expect(await a.engine.run()).toBe(true)
-    await editNote(a.db, edited, { text: "e6" })
-    expect(await a.engine.run()).toBe(true)
-    server.trimHistory(3)
-    server.purge()
-    await expectHistory(["kept", "e3", "e4", "e5", "e6"])
-    expect(server.notes.has(gone)).toBe(false)
-    expect(await a.db.notes.get(kept)).toBeDefined()
-
-    // The first edit of a note in a long time is still compared with its old version, on both devices and after the next trim
-    await editNote(b.db, kept, { text: "kept, edited" })
+    b.client.historyPages = 2
     expect(await b.engine.run()).toBe(true)
-    await expectHistory(["kept", "e3", "e4", "e5", "e6", "kept, edited"])
+    expect(await oldest(b.db)).toBe(5)
+
     server.trimHistory(3)
-    await expectHistory(["kept", "e4", "e5", "e6", "kept, edited"])
-    for (const { db } of [a, b]) {
-      const versions = await db.history.toArray()
-      expect(pointChanges(versionsByNote(versions), groupPoints(versions, 0).at(-1)!)).toMatchObject([
-        { noteId: kept, kind: "Edited", before: { text: "kept" }, after: { text: "kept, edited" } }
-      ])
+    b.client.historyPages = Infinity
+    for (const { db, engine } of [a, b]) {
+      expect(await engine.syncNow()).toBe(true)
+      expect(await versionIds(db)).toEqual([6, 7, 8])
+      await expectSameHistory(server, db)
     }
+
+    // The oldest change still has what was there before it
+    expect((await texts(b.db))[0]).toEqual(["4", "5"])
+
+    // A deleted note is gone for good once nothing mentions it
+    await removeNote(a.db, id)
+    expect(await a.engine.run()).toBe(true)
+    server.purge()
+    expect(server.notes.has(id)).toBe(true)
+    await addNote(a.db, { type: "Text", text: "other" })
+    expect(await a.engine.run()).toBe(true)
+    server.trimHistory(1)
+    server.purge()
+    expect(server.notes.has(id)).toBe(false)
+    expect(await a.engine.syncNow()).toBe(true)
+    await expectSameHistory(server, a.db)
   })
 
   it("replaces the copy on a full pull", async() => {
     const server = new FakeSyncServer()
     const a = device(server)
-    await addNote(a.db, { type: "Text", text: "1" })
+    const group = await addGroup(a.db, "Work")
+    await addNote(a.db, { type: "Text", text: "1", groupId: group })
     expect(await a.engine.run()).toBe(true)
-    await a.db.history.put({ ...(await a.db.history.toArray())[0]!, id: 99, text: "stale" })
+    await a.db.versions.put({ ...(await a.db.versions.toArray())[0]!, id: 99 })
+    await a.db.versionNotes.put({ ...(await a.db.versionNotes.toArray())[0]!, id: 99 })
+    await a.db.versionGroups.put({ ...(await a.db.versionGroups.toArray())[0]!, id: 99 })
 
     // A cursor ahead of the server: the database was restored
     await a.db.meta.put({ key: MetaKeys.historyCursor, value: 50 })
     expect(await a.engine.syncNow()).toBe(true)
-    expect(await texts(a.db)).toEqual(["1"])
+    await expectSameHistory(server, a.db)
   })
 
   it.each([
@@ -187,7 +212,7 @@ describe("SyncEngine history", () => {
       expect(await a.db.notes.get(id)).toBeUndefined()
     }
 
-    const deleted = (await a.db.history.toArray()).find(version => version.kind === "Deleted")
+    const deleted = (await a.db.versionNotes.toArray()).find(change => change.kind === "Deleted")
     const revision = deleted?.revision ?? 0
     expect(await restoreNote(a.db, id, revision, { groupId: null, type: "Text", title: "T", text: "content", items: null, sortKey: "a", pinned: false })).toBe(true)
     expect(await restoreNote(a.db, id, revision, { groupId: null, type: "Text", title: "T", text: "content", items: null, sortKey: "a", pinned: false })).toBe(false)
@@ -196,7 +221,57 @@ describe("SyncEngine history", () => {
 
     expect(await b.db.notes.get(id)).toMatchObject({ deleted: false, text: "content", dirty: 0 })
     expect(await a.db.notes.get(id)).toMatchObject({ deleted: false, dirty: 0 })
-    expect((await b.db.history.toArray()).map(version => version.kind)).toEqual(synced ? ["Created", "Deleted", "Restored"] : ["Created"])
+    expect((await b.db.versionNotes.toArray()).map(change => change.kind)).toEqual(synced ? ["Created", "Deleted", "Restored"] : ["Created"])
+  })
+
+  it.each([
+    { name: "after the delete synced", synced: true },
+    { name: "before the delete synced", synced: false }
+  ])("restores a deleted group with its notes $name", async({ synced }) => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const group = await addGroup(a.db, "Work")
+    const other = await addGroup(a.db, "Home")
+    const stays = await addNote(a.db, { type: "Text", title: "Stays", groupId: group })
+    const moved = await addNote(a.db, { type: "Text", title: "Moved", groupId: group })
+    const gone = await addNote(a.db, { type: "Text", title: "Gone", groupId: group })
+    const loose = await addNote(a.db, { type: "Text", title: "Loose" })
+    expect(await a.engine.run()).toBe(true)
+    const { sortKey } = (await a.db.groups.get(group))!
+
+    await removeGroup(a.db, group)
+    expect((await a.db.groups.get(group))!.removedNoteIds!.toSorted()).toEqual([stays, moved, gone].toSorted())
+    let revision = 0
+    if (synced) {
+      expect(await a.engine.run()).toBe(true)
+      expect(await a.db.groups.get(group)).toBeUndefined()
+      const deleted = (await a.db.versionGroups.where("groupId").equals(group).toArray()).find(change => change.kind === "Deleted")!
+      expect(deleted.before).toMatchObject({ name: "Work" })
+      expect((await a.db.versionNotes.where("versionId").equals(deleted.versionId).toArray()).map(change => change.noteId).toSorted()).toEqual([stays, moved, gone].toSorted())
+      revision = deleted.revision
+    }
+
+    await editNote(a.db, moved, { groupId: other })
+    await removeNote(a.db, gone)
+    const fields = { name: "Work", sortKey, hiddenFromHome: false }
+    expect(await restoreGroup(a.db, group, revision, fields, [stays, moved, gone, "missing"])).toBe(true)
+    expect(await restoreGroup(a.db, group, revision, fields, [loose])).toBe(false)
+    expect((await a.db.groups.get(group))!.removedNoteIds).toBeUndefined()
+    expect(await a.engine.run()).toBe(true)
+    expect(await b.engine.run()).toBe(true)
+
+    for (const { db } of [a, b]) {
+      expect(await db.groups.get(group)).toMatchObject({ deleted: false, name: "Work", sortKey, dirty: 0 })
+      expect(await db.notes.get(stays)).toMatchObject({ groupId: group, dirty: 0 })
+      expect(await db.notes.get(moved)).toMatchObject({ groupId: other, dirty: 0 })
+      expect(await db.notes.get(gone)).toBeUndefined()
+      expect(await db.notes.get(loose)).toMatchObject({ groupId: null })
+      await expectSameHistory(server, db)
+    }
+
+    const kinds = (await b.db.versionGroups.where("groupId").equals(group).toArray()).map(change => change.kind)
+    expect(kinds).toEqual(synced ? ["Created", "Deleted", "Restored"] : ["Created"])
   })
 
   it("keeps syncing notes when the history fails", async() => {
@@ -207,12 +282,12 @@ describe("SyncEngine history", () => {
     const id = await addNote(a.db, { type: "Text", text: "1" })
 
     expect(await a.engine.run()).toBe(true)
-    expect(await a.db.history.count()).toBe(0)
+    expect(await a.db.versions.count()).toBe(0)
     expect(await b.engine.run()).toBe(true)
     expect(await b.db.notes.get(id)).toMatchObject({ text: "1" })
 
     a.client.historyOffline = false
     expect(await a.engine.run()).toBe(true)
-    expect(await texts(a.db)).toEqual(["1"])
+    await expectSameHistory(server, a.db)
   })
 })

@@ -1,40 +1,62 @@
 import type { HistoryPullResponse } from "@/models/api.ts"
-import { type HistoryRecord, MetaKeys, type NotesDatabase } from "@/db/database.ts"
+import { MetaKeys, type NotesDatabase } from "@/db/database.ts"
 
 /**
- * The ids of the cached versions the server no longer has. Mirrors the server's trim (`MaintenanceService.TrimHistory`): it keeps the versions
- * from `floor` up and each note's newest one below it, which the note's next change is compared with, unless that is the delete of a note that
- * is still deleted. Their age doesn't matter.
- * Only correct on a copy that is up to date, because a note's latest version must be the same on both sides.
+ * What to ask the server for: what was written to the history since a cursor (0 for none), or the versions older than one.
  */
-export function versionsToDrop(versions: readonly HistoryRecord[], floor: number): number[] {
-  const drop: number[] = []
-  for (const noteVersions of Map.groupBy(versions, version => version.noteId).values()) {
-    const older = noteVersions.filter(version => version.id < floor).toSorted((a, b) => b.id - a.id)
-    const stillDeleted = older[0]?.kind === "Deleted" && older.length === noteVersions.length
-    drop.push(...older.slice(stillDeleted ? 0 : 1).map(version => version.id))
-  }
+export type HistoryQuery = { since: number } | { before: number }
 
-  return drop
+/**
+ * Stores one page of a history pull, in one transaction. A full page, the newest of the whole history, replaces the copy; the pages of older versions then
+ * continue from it.
+ */
+export async function applyHistoryPage(db: NotesDatabase, query: HistoryQuery, response: HistoryPullResponse) {
+  await db.transaction("rw", db.versions, db.versionNotes, db.versionGroups, db.meta, async() => {
+    if (response.full) {
+      await Promise.all([db.versions.clear(), db.versionNotes.clear(), db.versionGroups.clear()])
+    }
+
+    await db.versions.bulkPut(response.versions)
+    await db.versionNotes.bulkPut(response.notes)
+    await db.versionGroups.bulkPut(response.groups)
+
+    // What the server's cleanup deleted
+    await db.versions.where("id").below(response.floor).delete()
+    await db.versionNotes.where("versionId").below(response.floor).delete()
+    await db.versionGroups.where("versionId").below(response.floor).delete()
+
+    if (response.full || "before" in query) {
+      // Newest first, so the last one is where the next page starts
+      await db.meta.put({ key: MetaKeys.historyOldest, value: response.more ? response.versions.at(-1)?.id ?? null : null })
+    }
+
+    if (response.cursor != null) {
+      await db.meta.put({ key: MetaKeys.historyCursor, value: response.cursor })
+    }
+  })
 }
 
 /**
- * Stores one page of a history pull, in one transaction: a full pull replaces the copy, and the last page drops what the server dropped.
+ * Brings the local copy of the history up to date: first what is new, then the older versions that are still missing.
+ * @param maxPages The rest comes with the next call, which continues where this one stopped.
  */
-export async function applyHistoryPage(db: NotesDatabase, response: HistoryPullResponse) {
-  await db.transaction("rw", db.history, db.meta, async() => {
-    if (response.full) {
-      await db.history.clear()
+export async function pullHistory(db: NotesDatabase, pull: (query: HistoryQuery) => Promise<HistoryPullResponse>, maxPages: number) {
+  let upToDate = false
+  for (let page = 0; page < maxPages; page++) {
+    let query: HistoryQuery
+    if (upToDate) {
+      const before = (await db.meta.get(MetaKeys.historyOldest))?.value
+      if (typeof before !== "number") {
+        return
+      }
+
+      query = { before }
+    } else {
+      query = { since: Number((await db.meta.get(MetaKeys.historyCursor))?.value ?? 0) }
     }
 
-    await db.history.bulkPut(response.versions)
-    if (!response.more) {
-      await db.history.bulkDelete(versionsToDrop(await db.history.toArray(), response.floor))
-    }
-
-    await db.meta.bulkPut([
-      { key: MetaKeys.historyCursor, value: response.cursor },
-      { key: MetaKeys.historyMergeWithinMinutes, value: response.mergeWithinMinutes }
-    ])
-  })
+    const response = await pull(query)
+    await applyHistoryPage(db, query, response)
+    upToDate ||= response.full || !response.more
+  }
 }

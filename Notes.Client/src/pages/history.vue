@@ -2,78 +2,83 @@
   <PageTitle :title="t('pages./history')" />
 
   <div class="page">
-    <template v-if="points.length > 0">
+    <template v-if="keys.length > 0">
       <div class="pt-2">
-        <HistoryTimeline v-model="selectedKey" :items="timelineItems" />
+        <HistoryTimeline v-model="selectedKey" :item-of="timelineItem" :keys="keys" />
 
-        <!-- What the selected dot is: the device, the time and how many notes it changed -->
-        <div v-if="selected" class="d-flex align-center flex-wrap ga-2 px-4 pb-2 text-body-medium">
-          <span class="history-page__swatch" :class="{ 'history-page__swatch--hollow': colorOf(selected) === null }" :style="swatchStyle(selected)" />
-          <span class="font-weight-medium">{{ deviceOf(selected) }}</span>
-          <span v-if="timeOf(selected)" class="text-medium-emphasis">{{ timeOf(selected) }}</span>
-          <span class="text-medium-emphasis">{{ t("notes", changes.length) }}</span>
+        <!-- What the selected dot is: the device, the time and how much it changed -->
+        <div class="d-flex align-center flex-wrap ga-2 px-4 pb-2 text-body-medium">
+          <span class="history-page__swatch" :class="{ 'history-page__swatch--hollow': !selected }" :style="selected ? { backgroundColor: colorOf(selected) } : undefined" />
+          <span class="font-weight-medium">{{ selected ? deviceOf(selected) : t("unsynced") }}</span>
+          <span v-if="selected" class="text-medium-emphasis">{{ timeOf(selected) }}</span>
+          <span class="text-medium-emphasis">{{ countText }}</span>
         </div>
       </div>
 
       <v-divider />
 
-      <div class="history-page__scroll flex-grow-1">
+      <div ref="scroll" class="history-page__scroll flex-grow-1">
         <div class="history-grid pa-2" :class="{ 'history-grid--continuous': appStore.notesView === 'continuous' }">
-          <HistoryChangeCard
-            v-for="change in changes"
-            :key="change.noteId"
-            :actions="actionsOf(change)"
+          <HistoryGroupCard
+            v-for="change in changes.groups"
+            :key="change.groupId"
+            :actions="actionsOf(change, liveGroupIds.has(change.groupId))"
             :change="change"
             :full="appStore.notesView === 'continuous'"
-            :group-name="groupNameOf(change)"
-            @restore="openRestore"
+            @restore="openGroupRestore"
+          />
+
+          <HistoryChangeCard
+            v-for="change in changes.notes"
+            :key="change.noteId"
+            :actions="actionsOf(change, liveNoteIds.has(change.noteId))"
+            :change="change"
+            :full="appStore.notesView === 'continuous'"
+            :group-names="groupNames"
+            @restore="openNoteRestore"
           />
         </div>
       </div>
     </template>
 
-    <v-empty-state v-else-if="history !== undefined" icon="mdi-history" :text="t('empty')" />
+    <v-empty-state v-else-if="versions !== undefined" icon="mdi-history" :text="t('empty')" />
 
-    <HistoryRestoreDialog v-model="restoreRequest" />
+    <HistoryRestoreDialog v-model="restoreRequest" :group-names="groupNames" />
   </div>
 </template>
 
 <script setup lang="ts">
+  import type { RestoreMode } from "@/components/HistoryCard.vue"
   import type { RestoreRequest } from "@/components/HistoryRestoreDialog.vue"
   import type { TimelineItem } from "@/components/HistoryTimeline.vue"
-  import { currentDatabase, MetaKeys } from "@/db/database.ts"
-  import { useLiveQuery } from "@/db/useLiveQuery.ts"
+  import { currentDatabase, type VersionRecord } from "@/db/database.ts"
+  import { useLiveQuery, useLiveQueryFor } from "@/db/useLiveQuery.ts"
   import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
-  import {
-    groupPoints,
-    type HistoryPoint,
-    type NoteChange,
-    pointChanges,
-    unsyncedChanges,
-    unsyncedPoint,
-    versionsByNote
-  } from "@/utils/historyState.ts"
+  import { type Changes, type GroupChange, isRemovedWithGroup, type NoteChange, unsyncedChanges, versionChanges } from "@/utils/historyState.ts"
   import { describeUserAgent } from "@/utils/userAgent.ts"
 
   // Device colours, in the order devices first appear; readable on both themes and apart from the diff's green and red
   const DEVICE_COLORS = ["#1e88e5", "#8e24aa", "#f4511e", "#00897b", "#d81b60", "#3949ab", "#6d4c41", "#00acc1"]
-  const IMPORTED_COLOR = "#9e9e9e"
-  const DEFAULT_MERGE_MINUTES = 10
+  // The dot of the edits not synced yet
+  const UNSYNCED_KEY = "unsynced"
 
   const { t, d, locale } = useI18n()
   const appStore = useAppStore()
   const notesStore = useNotesStore()
   const db = currentDatabase()
 
-  const history = useLiveQuery(() => db.history.toArray(), undefined)
-  const mergeWithinMinutes = useLiveQuery(async() => (await db.meta.get(MetaKeys.historyMergeWithinMinutes))?.value as number | undefined, undefined)
+  // Only the versions: what one of them changed is read when it is selected
+  const versions = useLiveQuery<VersionRecord[] | undefined>(() => db.versions.orderBy("id").filter(version => version.noteCount + version.groupCount > 0).toArray(), undefined)
+  const versionsByKey = computed(() => new Map((versions.value ?? []).map(version => [String(version.id), version])))
+  const unsynced = computed(() => unsyncedChanges(notesStore.groups, notesStore.notes))
+  const keys = computed(() => {
+    if (versions.value === undefined) {
+      return []
+    }
 
-  const byNote = computed(() => versionsByNote(history.value ?? []))
-  const unsynced = computed(() => unsyncedChanges(byNote.value, notesStore.notes))
-  const points = computed<HistoryPoint[]>(() => {
-    const result = groupPoints(history.value ?? [], mergeWithinMinutes.value ?? DEFAULT_MERGE_MINUTES)
-    return unsynced.value.length > 0 ? [...result, unsyncedPoint()] : result
+    const hasUnsynced = unsynced.value.groups.length + unsynced.value.notes.length > 0
+    return hasUnsynced ? [...versionsByKey.value.keys(), UNSYNCED_KEY] : [...versionsByKey.value.keys()]
   })
 
   // #region Selection
@@ -82,73 +87,74 @@
   const pickedKey = ref<string>()
   const selectedKey = computed({
     get: () => {
-      const newest = points.value.at(-1)?.key
-      return followNewest.value || !points.value.some(point => point.key === pickedKey.value) ? newest : pickedKey.value
+      const isThere = pickedKey.value === UNSYNCED_KEY ? keys.value.at(-1) === UNSYNCED_KEY : versionsByKey.value.has(pickedKey.value ?? "")
+      return followNewest.value || !isThere ? keys.value.at(-1) : pickedKey.value
     },
     set: key => {
       pickedKey.value = key
-      followNewest.value = key === points.value.at(-1)?.key
+      followNewest.value = key === keys.value.at(-1)
     }
   })
 
-  const selected = computed(() => points.value.find(point => point.key === selectedKey.value))
-  const changes = computed<NoteChange[]>(() => {
-    if (!selected.value) {
-      return []
+  // Undefined for the edits not synced yet
+  const selected = computed(() => versionsByKey.value.get(selectedKey.value ?? ""))
+
+  // The last result stays until the next one is read, so the cards don't blink
+  const selectedChanges = useLiveQueryFor<number | undefined, Changes>(() => selected.value?.id, async id => {
+    if (id === undefined) {
+      return { groups: [], notes: [] }
     }
 
-    return selected.value.kind === "unsynced" ? unsynced.value : pointChanges(byNote.value, selected.value)
-  })
+    const [groups, notes] = await Promise.all([db.versionGroups.where("versionId").equals(id).toArray(), db.versionNotes.where("versionId").equals(id).toArray()])
+    return versionChanges(groups, notes)
+  }, { groups: [], notes: [] })
+  const changes = computed(() => selectedKey.value === UNSYNCED_KEY ? unsynced.value : selectedChanges.value)
+
+  const scroll = useTemplateRef("scroll")
+  watch(selectedKey, () => scroll.value?.scrollTo({ top: 0 }))
   // #endregion
 
   // #region Labels
-  function deviceOf(point: HistoryPoint) {
-    if (point.kind === "unsynced") {
-      return t("unsynced")
+  // Asked for every dot, so each user agent is read once
+  const agentNames = new Map<string, string | undefined>()
+  function agentName(userAgent: string | null | undefined) {
+    if (!userAgent) {
+      return undefined
     }
 
-    if (point.kind === "imported") {
-      return t("imported")
+    if (!agentNames.has(userAgent)) {
+      agentNames.set(userAgent, describeUserAgent(userAgent))
     }
 
-    return point.deviceName ?? describeUserAgent(point.userAgent) ?? (point.sessionKind ? t(`kinds.${point.sessionKind}`) : t("unknownDevice"))
+    return agentNames.get(userAgent)
+  }
+
+  function deviceOf(version: VersionRecord) {
+    return version.deviceName ?? agentName(version.userAgent) ?? (version.sessionKind ? t(`kinds.${version.sessionKind}`) : t("unknownDevice"))
   }
 
   // Each device keeps its colour across the timeline
   const deviceColors = computed(() => {
     const colors = new Map<string, string>()
-    for (const point of points.value) {
-      if (point.kind === "change" && !colors.has(deviceOf(point))) {
-        colors.set(deviceOf(point), DEVICE_COLORS[colors.size % DEVICE_COLORS.length]!)
+    for (const version of versions.value ?? []) {
+      const device = deviceOf(version)
+      if (!colors.has(device)) {
+        colors.set(device, DEVICE_COLORS[colors.size % DEVICE_COLORS.length]!)
       }
     }
 
     return colors
   })
 
-  function colorOf(point: HistoryPoint): string | null {
-    if (point.kind === "unsynced") {
-      return null
-    }
-
-    return point.kind === "imported" ? IMPORTED_COLOR : deviceColors.value.get(deviceOf(point))!
+  function colorOf(version: VersionRecord) {
+    return deviceColors.value.get(deviceOf(version))!
   }
 
-  function swatchStyle(point: HistoryPoint) {
-    const color = colorOf(point)
-    return color === null ? undefined : { backgroundColor: color }
-  }
-
-  // The imported versions carry each note's last edit before history, so their point has no time of its own
-  function timeOf(point: HistoryPoint) {
-    if (point.kind !== "change" || !point.start || !point.end) {
-      return undefined
-    }
-
-    const start = new Date(point.start)
-    const end = new Date(point.end)
+  function timeOf(version: VersionRecord) {
+    const start = new Date(version.createdAt)
+    const end = new Date(version.updatedAt)
     const text = d(start, "shortDateTime")
-    // A burst shows its end too, when it lasted a minute or more
+    // Its end too, when it lasted a minute or more
     if (end.getTime() - start.getTime() < 60_000) {
       return text
     }
@@ -156,55 +162,73 @@
     return `${text} – ${start.toDateString() === end.toDateString() ? end.toLocaleTimeString(locale.value, { timeStyle: "short" }) : d(end, "shortDateTime")}`
   }
 
-  function dayOf(point: HistoryPoint) {
-    if (point.kind === "change" && point.start) {
-      return new Date(point.start).toLocaleDateString(locale.value, { month: "short", day: "numeric" })
-    }
-
-    return point.kind === "imported" ? t("before") : t("now")
+  function timelineItem(key: string): TimelineItem {
+    const version = versionsByKey.value.get(key)
+    return version
+      ? { key, color: colorOf(version), label: `${deviceOf(version)}, ${timeOf(version)}`, day: new Date(version.createdAt).toLocaleDateString(locale.value, { month: "short", day: "numeric" }) }
+      : { key, color: null, label: t("unsynced"), day: t("now") }
   }
 
-  const timelineItems = computed<TimelineItem[]>(() => points.value.map(point => ({
-    key: point.key,
-    color: colorOf(point),
-    label: [deviceOf(point), timeOf(point)].filter(Boolean).join(", "),
-    day: dayOf(point)
-  })))
+  // Counts the notes listed on a group's card too
+  const countText = computed(() => {
+    const groups = selected.value?.groupCount ?? unsynced.value.groups.length
+    const notes = selected.value?.noteCount ?? unsynced.value.notes.length + unsynced.value.groups.reduce((sum, change) => sum + change.notes.length, 0)
+    return [notes > 0 ? t("notes", notes) : undefined, groups > 0 ? t("groups", groups) : undefined].filter(Boolean).join(", ")
+  })
 
-  const groupNames = computed(() => new Map(notesStore.liveGroups.map(group => [group.id, group.name])))
-  const notesById = computed(() => new Map(notesStore.notes.map(note => [note.id, note])))
-
-  // The note's group now, or the one it was in when deleted
-  function groupNameOf(change: NoteChange) {
-    const note = notesById.value.get(change.noteId)
-    const groupId = note && !note.deleted ? note.groupId : change.version?.groupId
-    return groupId ? groupNames.value.get(groupId) : undefined
-  }
+  // Groups that are gone keep the last name the history knows
+  const lastGroupNames = useLiveQuery(async() => {
+    const names = new Map<string, string>()
+    await db.versionGroups.orderBy("id").each(({ groupId, before, after }) => {
+      names.set(groupId, (after ?? before)!.name)
+    })
+    return names
+  }, new Map<string, string>())
+  const groupNames = computed<ReadonlyMap<string, string>>(() => new Map([...lastGroupNames.value, ...notesStore.liveGroups.map(group => [group.id, group.name] as const)]))
   // #endregion
 
   // #region Restore
   const restoreRequest = shallowRef<RestoreRequest | null>(null)
+  const liveNoteIds = computed(() => new Set(notesStore.liveNotes.map(note => note.id)))
+  const liveGroupIds = computed(() => new Set(notesStore.liveGroups.map(group => group.id)))
 
   /**
-   * The buttons of a card. A live note can have an edit undone or a version restored; a note that isn't live can be brought back, from its
-   * delete or from any version. The local edits not synced yet have none.
+   * The buttons of a card. Something live can have an edit undone or a version restored; something deleted can be brought back, from its delete
+   * or from any version. The edits not synced yet have none, except that what was deleted can be brought back.
    */
-  function actionsOf(change: NoteChange): ("undo" | "restore")[] {
-    if (selected.value?.kind === "unsynced") {
-      return []
-    }
-
-    const note = notesById.value.get(change.noteId)
-    const live = note !== undefined && !note.deleted
+  function actionsOf(change: NoteChange | GroupChange, live: boolean): RestoreMode[] {
     if (change.kind === "Deleted") {
       return live ? [] : ["restore"]
     }
 
-    return live && change.kind === "Edited" && change.before ? ["undo", "restore"] : ["restore"]
+    if (selectedKey.value === UNSYNCED_KEY) {
+      return []
+    }
+
+    return live && change.kind === "Edited" ? ["undo", "restore"] : ["restore"]
   }
 
-  function openRestore(change: NoteChange, mode: "undo" | "restore") {
-    restoreRequest.value = { change, mode, latest: byNote.value.get(change.noteId)?.at(-1) }
+  // What was deleted comes back to its place in the order, as an update of the server's tombstone
+  async function openNoteRestore(change: NoteChange, mode: RestoreMode) {
+    const deleted = (await db.versionNotes.where("noteId").equals(change.noteId).sortBy("id")).findLast(record => record.kind === "Deleted")
+    const local = notesStore.notes.find(note => note.id === change.noteId)
+    const sortKey = (local?.base ?? deleted?.before ?? change.before ?? change.after)!.sortKey
+    restoreRequest.value = { type: "note", change, mode, revision: deleted?.revision ?? 0, sortKey }
+  }
+
+  async function openGroupRestore(change: GroupChange, mode: RestoreMode) {
+    const deleted = (await db.versionGroups.where("groupId").equals(change.groupId).sortBy("id")).findLast(record => record.kind === "Deleted")
+    const local = notesStore.groups.find(group => group.id === change.groupId)
+    const sortKey = (local?.base ?? deleted?.before ?? change.before ?? change.after)!.sortKey
+
+    // A delete that isn't synced yet knows its notes itself
+    let noteIds = local?.removedNoteIds
+    if (!noteIds) {
+      const notes = deleted ? await db.versionNotes.where("versionId").equals(deleted.versionId).toArray() : []
+      noteIds = notes.filter(note => isRemovedWithGroup(note, change.groupId)).map(note => note.noteId)
+    }
+
+    restoreRequest.value = { type: "group", change, mode, revision: deleted?.revision ?? 0, sortKey, noteIds }
   }
   // #endregion
 </script>
@@ -243,10 +267,9 @@
 {
   "empty": "No history yet. Changes show up here once they sync.",
   "notes": "1 note | {n} notes",
+  "groups": "1 group | {n} groups",
   "now": "Now",
-  "before": "Before",
   "unsynced": "Not synced yet",
-  "imported": "Before history",
   "unknownDevice": "Unknown device",
   "kinds": {
     "Web": "Browser",
@@ -261,10 +284,9 @@
 {
   "empty": "Még nincsenek előzmények. A változások a szinkronizálás után jelennek meg itt.",
   "notes": "1 jegyzet | {n} jegyzet",
+  "groups": "1 csoport | {n} csoport",
   "now": "Most",
-  "before": "Korábban",
   "unsynced": "Még nincs szinkronizálva",
-  "imported": "Az előzmények előtt",
   "unknownDevice": "Ismeretlen eszköz",
   "kinds": {
     "Web": "Böngésző",
