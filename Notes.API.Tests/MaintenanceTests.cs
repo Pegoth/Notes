@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Notes.API.Interfaces;
 using Notes.API.Tests.Infrastructure;
@@ -54,6 +55,12 @@ public class MaintenanceTests
         // Past the 90 days of Maintenance:KeepDeletedForDays, and the web session's lifetime
         factory.Clock.Advance(TimeSpan.FromDays(91));
         await client.LoginAsAdmin();
+        await using (var db = factory.CreateDbContext())
+        {
+            // A note with versions left isn't purged (HistoryTests)
+            await db.NoteVersions.Where(v => v.NoteId == purged).ExecuteDeleteAsync(Ct);
+        }
+
         await client.Push(notes: [Changes.Note(recent, 1, deleted: true)]);
 
         await factory.Services.GetRequiredService<IMaintenanceService>().Run(Ct);

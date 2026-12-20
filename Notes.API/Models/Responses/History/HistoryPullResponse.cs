@@ -20,14 +20,9 @@ public class HistoryPullResponse
     public required bool More { get; set; }
 
     /// <summary>
-    ///     Versions with a lower id are gone, except each note's latest.
+    ///     Versions with a lower id are gone, except a note's latest when it isn't a delete.
     /// </summary>
     public required long Floor { get; set; }
-
-    /// <summary>
-    ///     The highest revision of a purged tombstone: a note whose latest version is a delete at or below it is gone with its history.
-    /// </summary>
-    public required long PurgedRevision { get; set; }
 
     /// <summary>
     ///     The server's <c>History:MergeWithinMinutes</c>.

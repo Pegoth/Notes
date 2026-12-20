@@ -4,6 +4,7 @@ import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
 import { addNote, editNote, MetaKeys, NotesDatabase, removeNote, restoreNote } from "@/db/database.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
+import { groupPoints, pointChanges, versionsByNote } from "@/utils/historyState.ts"
 import { SyncEngine } from "./engine.ts"
 import { versionsToDrop } from "./history.ts"
 
@@ -15,14 +16,15 @@ function version(id: number, noteId: string, kind: HistoryRecord["kind"] = "Edit
 
 describe("versionsToDrop", () => {
   it.each([
-    { name: "nothing below the floor", versions: [version(1, "a"), version(2, "a")], floor: 1, purged: 0, drop: [] },
-    { name: "old versions below the floor", versions: [version(1, "a"), version(2, "a"), version(3, "a")], floor: 3, purged: 0, drop: [1, 2] },
-    { name: "keeps a note's latest below the floor", versions: [version(1, "a"), version(2, "b"), version(3, "b")], floor: 3, purged: 0, drop: [2] },
-    { name: "a purged note's whole history", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 0, purged: 2, drop: [1, 2] },
-    { name: "a delete after the purge stays", versions: [version(1, "a"), version(3, "a", "Deleted")], floor: 0, purged: 2, drop: [] },
-    { name: "a restored note stays", versions: [version(1, "a", "Deleted"), version(2, "a", "Restored")], floor: 0, purged: 5, drop: [] }
-  ])("drops $name", ({ versions, floor, purged, drop }) => {
-    expect(versionsToDrop(versions, floor, purged).toSorted()).toEqual(drop)
+    { name: "nothing from the floor up", versions: [version(1, "a"), version(2, "a")], floor: 1, drop: [] },
+    { name: "all but the newest version below the floor", versions: [version(1, "a"), version(2, "a"), version(3, "a"), version(4, "a")], floor: 4, drop: [1, 2] },
+    { name: "nothing of a live note with a single version below the floor", versions: [version(1, "a"), version(2, "b"), version(3, "b")], floor: 3, drop: [] },
+    { name: "a deleted note's whole history below the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 3, drop: [1, 2] },
+    { name: "nothing of a deleted note with a single version below the floor", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "b")], floor: 2, drop: [] },
+    { name: "a delete below the floor, but not the restore after it", versions: [version(1, "a", "Deleted"), version(2, "a", "Restored"), version(3, "b")], floor: 3, drop: [1] },
+    { name: "what is before a delete that a restore is compared with", versions: [version(1, "a"), version(2, "a", "Deleted"), version(3, "a", "Restored")], floor: 3, drop: [1] }
+  ])("drops $name", ({ versions, floor, drop }) => {
+    expect(versionsToDrop(versions, floor).toSorted()).toEqual(drop)
   })
 })
 
@@ -95,7 +97,7 @@ describe("SyncEngine history", () => {
     expect(await texts(b.db)).toEqual(["0", "1", "2", "3", "4"])
   })
 
-  it("drops what the server trimmed and purged", async() => {
+  it("drops what the server trimmed, a deleted note's latest version included", async() => {
     const server = new FakeSyncServer()
     server.mergeWithinMinutes = 0
     const a = device(server)
@@ -110,13 +112,50 @@ describe("SyncEngine history", () => {
     expect(await a.engine.run()).toBe(true)
     expect(await texts(a.db)).toEqual(["kept", "e1", "gone", "e2", "e3", "gone"])
 
+    const b = device(server)
+    const expectHistory = async(expected: string[]) => {
+      expect(await a.engine.syncNow()).toBe(true)
+      expect(await b.engine.syncNow()).toBe(true)
+      expect(server.versions.map(version => version.text)).toEqual(expected)
+      expect(await texts(a.db)).toEqual(expected)
+      expect(await texts(b.db)).toEqual(expected)
+    }
+
+    // e2 is the oldest of the three newest; the notes keep their newest version before it too, and the purge leaves the deleted note
     server.trimHistory(3)
     server.purge()
-    expect(await a.engine.syncNow()).toBe(true)
+    await expectHistory(["kept", "e1", "gone", "e2", "e3", "gone"])
+    expect(server.notes.get(gone)).toMatchObject({ deleted: true })
 
-    // e1 is below the floor and not its note's latest; the purged note goes whole
-    expect(await texts(a.db)).toEqual(["kept", "e2", "e3"])
+    // A newer version pushes e1 out
+    await editNote(a.db, edited, { text: "e4" })
+    expect(await a.engine.run()).toBe(true)
+    server.trimHistory(3)
+    await expectHistory(["kept", "gone", "e2", "e3", "gone", "e4"])
+
+    // Two more push the delete out, the latest version of a note as it is; the live note keeps its own
+    await editNote(a.db, edited, { text: "e5" })
+    expect(await a.engine.run()).toBe(true)
+    await editNote(a.db, edited, { text: "e6" })
+    expect(await a.engine.run()).toBe(true)
+    server.trimHistory(3)
+    server.purge()
+    await expectHistory(["kept", "e3", "e4", "e5", "e6"])
+    expect(server.notes.has(gone)).toBe(false)
     expect(await a.db.notes.get(kept)).toBeDefined()
+
+    // The first edit of a note in a long time is still compared with its old version, on both devices and after the next trim
+    await editNote(b.db, kept, { text: "kept, edited" })
+    expect(await b.engine.run()).toBe(true)
+    await expectHistory(["kept", "e3", "e4", "e5", "e6", "kept, edited"])
+    server.trimHistory(3)
+    await expectHistory(["kept", "e4", "e5", "e6", "kept, edited"])
+    for (const { db } of [a, b]) {
+      const versions = await db.history.toArray()
+      expect(pointChanges(versionsByNote(versions), groupPoints(versions, 0).at(-1)!)).toMatchObject([
+        { noteId: kept, kind: "Edited", before: { text: "kept" }, after: { text: "kept, edited" } }
+      ])
+    }
   })
 
   it("replaces the copy on a full pull", async() => {

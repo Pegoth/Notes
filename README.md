@@ -143,13 +143,13 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
-| `History:KeepVersions` | 1000 | How many note versions are kept per user. Older ones are removed by maintenance, except each note's latest. |
+| `History:KeepVersions` | 1000 | How many note versions are kept per user. Maintenance removes the ones beyond that, oldest first and whatever their age, but keeps one older version of each note, so History can show what the note's next change did. A deleted note can be restored until its delete is beyond the limit too. |
 | `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
 | `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
 | `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |
 | `Mcp:Clients:<client ID>:Name`, `RedirectUris`, `Secret` | – | More AI apps that may sign in with OAuth. `RedirectUris` is a list; `Secret` is optional. |
-| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and old history versions are purged. |
-| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A purged note's history goes with it, so a deleted note can be restored until then. |
+| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
+| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A deleted note that still has history is remembered longer, until `History:KeepVersions` removes its last version. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
@@ -160,7 +160,7 @@ The server also has a few fixed rate limits: 30 requests a second per signed-in 
 
 Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced every minute while the page is visible, shortly after each edit, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
 
-History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**. On phones these buttons are icons; a long press shows their names. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
+History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**, for as long as the server keeps its versions (`History:KeepVersions`). On phones these buttons are icons; a long press shows their names. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
 
 Settings has a section for each topic, listed beside the open one, or on phones as the first page:
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.

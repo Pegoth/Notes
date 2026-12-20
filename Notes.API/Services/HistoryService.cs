@@ -29,7 +29,6 @@ public class HistoryService
                            .Select(u => new
                             {
                                 u.SyncRevision,
-                                u.PurgedRevision,
                                 u.HistoryFloor
                             })
                            .FirstOrDefaultAsync(cancellationToken);
@@ -53,7 +52,6 @@ public class HistoryService
             Full               = full,
             More               = more,
             Floor              = user.HistoryFloor,
-            PurgedRevision     = user.PurgedRevision,
             MergeWithinMinutes = config.CurrentValue.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes,
             Versions           = page.Select(HistoryMaps.ToData).ToArray()
         };

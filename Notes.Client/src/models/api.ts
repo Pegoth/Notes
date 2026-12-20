@@ -178,7 +178,6 @@ export interface HistoryPullResponse {
     full: boolean;
     more: boolean;
     floor: number;
-    purgedRevision: number;
     mergeWithinMinutes: number;
     versions: NoteVersionData[];
 }

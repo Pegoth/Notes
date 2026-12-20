@@ -3,7 +3,7 @@ namespace Notes.API.Models.Configs;
 public class HistoryConfig
 {
     /// <summary>
-    ///     How many note versions a user keeps. Each note's latest version is kept beyond this.
+    ///     How many note versions a user keeps. The latest version of a note that isn't deleted is kept beyond this.
     /// </summary>
     public int? KeepVersions { get; set; }
 
