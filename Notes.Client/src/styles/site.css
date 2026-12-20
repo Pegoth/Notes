@@ -37,6 +37,12 @@ body.tree-dragging * {
     user-select: none;
 }
 
+/* Wrapped on phones instead of cut */
+.v-card-title,
+.v-card-subtitle {
+    white-space: normal;
+}
+
 /* A separator line of formatted text, in a card and in the editor's preview: grey rather than the text colour, so it doesn't look like the end of the note */
 .format-separator {
     border-top: thin solid rgba(var(--v-theme-on-surface), 0.38);

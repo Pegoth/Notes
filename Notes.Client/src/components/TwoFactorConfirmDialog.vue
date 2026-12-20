@@ -1,7 +1,7 @@
 <template>
   <!-- persistent while it shows the new codes: a click beside it would lose them -->
   <v-dialog v-model="visible" max-width="100%" :persistent="!!codes" width="500px">
-    <v-card class="two-factor" prepend-icon="mdi-shield-key-outline" :title="t(`${action}.title`)">
+    <v-card prepend-icon="mdi-shield-key-outline" :title="t(`${action}.title`)">
       <template v-if="codes">
         <v-card-text>
           <RecoveryCodes :codes="codes" />
@@ -100,13 +100,6 @@
     }
   }
 </script>
-
-<style scoped>
-  /* Wrapped on phones instead of cut */
-  .two-factor > :deep(.v-card-item) .v-card-title {
-    white-space: normal;
-  }
-</style>
 
 <i18n lang="json" locale="en">
 {

@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Cut-off texts on phones** (web app): the texts in Settings wrap to more lines instead of ending in "…", for example under a hidden group and in About. The names in Groups get more room there. Long titles and subtitles of dialogs wrap too.
+
 ## 1.11.0: server and web app (2026-12-20)
 
 - **History in versions** (server and web app): a dot on the History page is now one version with everything a device changed in one go, in notes and in groups. New groups, renamed, hidden and deleted groups, notes moved between groups and pins are recorded too, and a deleted group can be restored together with its notes. The server makes the versions, so the dots stay the same on every device and after logging in again. Deleting something that was just edited makes a version of its own, so it can always be restored.

@@ -341,6 +341,7 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 
 - `pages/settings/[[section]].vue` is the whole page: the sections are in `utils/settingsSections.ts`, whose ids are also their addresses (`/settings/account`), and `SettingsSection` draws the cards (`Settings*`) of one. From 960 px the list stands beside the open section, and `/settings` shows the first one. Below that `/settings` is the list, and a section has a button back to it, which goes back in the history when the list was the previous page. An unknown section goes to `/settings`.
 - Connected apps is listed only when the server has the feature. The page asks on every visit and keeps the answer (`connectionsEnabled` in the app store), so the list doesn't change while it is being used, nor offline.
+- Texts wrap instead of being cut: `styles/site.css` does it for the titles and subtitles of all cards, and the page's own styles for the rows of its lists, which Vuetify otherwise clamps.
 - `SettingsRow` is a setting with its value and its buttons (the Account card). Changing the user name and the password are dialogs (`ChangeUserNameDialog`, `ChangePasswordDialog`). A password change, and turning two-factor authentication on when it logs out the other devices, load the sessions below again.
 
 ### Connected apps

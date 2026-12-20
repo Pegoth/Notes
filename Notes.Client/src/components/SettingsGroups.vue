@@ -1,5 +1,11 @@
 <template>
-  <v-card id="groups" prepend-icon="mdi-folder-multiple-outline" :subtitle="t('subtitle')" :title="t('title')">
+  <v-card
+    id="groups"
+    class="settings-groups"
+    prepend-icon="mdi-folder-multiple-outline"
+    :subtitle="t('subtitle')"
+    :title="t('title')"
+  >
     <v-list>
       <!-- Dragged by the handle; the new neighbours give the group its new key -->
       <VueDraggable
@@ -29,6 +35,7 @@
               <template #activator="{ props: tooltipProps }">
                 <v-btn
                   :aria-label="group.hiddenFromHome ? t('show') : t('hide')"
+                  class="settings-groups__button"
                   :icon="group.hiddenFromHome ? 'mdi-eye-off-outline' : 'mdi-eye-outline'"
                   variant="text"
                   v-bind="tooltipProps"
@@ -41,6 +48,7 @@
               <template #activator="{ props: tooltipProps }">
                 <v-btn
                   :aria-label="t('rename')"
+                  class="settings-groups__button"
                   icon="mdi-pencil-outline"
                   variant="text"
                   v-bind="tooltipProps"
@@ -55,6 +63,7 @@
                   <template #activator="{ props: tooltipProps }">
                     <v-btn
                       :aria-label="t('delete')"
+                      class="settings-groups__button"
                       color="error"
                       icon="mdi-delete-outline"
                       variant="text"
@@ -187,6 +196,17 @@
     height: 40px;
     touch-action: none;
     width: 32px;
+  }
+
+  /* Leaves more room for the texts on phones */
+  @media (max-width: 599.98px) {
+    .settings-groups {
+      --v-list-prepend-gap: 12px;
+    }
+
+    .settings-groups__button {
+      width: 40px;
+    }
   }
 </style>
 

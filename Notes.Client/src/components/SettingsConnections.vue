@@ -18,7 +18,6 @@
   <v-card
     v-else
     id="connections"
-    class="connections"
     prepend-icon="mdi-connection"
     :subtitle="t('subtitle')"
     :title="t('title')"
@@ -30,8 +29,8 @@
         :prepend-icon="connection.clientId ? 'mdi-robot-outline' : 'mdi-key-outline'"
       >
         <v-list-item-title>{{ connection.name }}</v-list-item-title>
-        <v-list-item-subtitle class="connections__details">{{ getAccess(connection) }}</v-list-item-subtitle>
-        <v-list-item-subtitle class="connections__details">{{ getDetails(connection) }}</v-list-item-subtitle>
+        <v-list-item-subtitle>{{ getAccess(connection) }}</v-list-item-subtitle>
+        <v-list-item-subtitle>{{ getDetails(connection) }}</v-list-item-subtitle>
 
         <template #append>
           <Tooltip location="left" :text="t('edit')">
@@ -208,16 +207,6 @@
 </script>
 
 <style scoped>
-  /* Wrapped on phones instead of cut */
-  .connections > :deep(.v-card-item) .v-card-title,
-  .connections > :deep(.v-card-item) .v-card-subtitle {
-    white-space: normal;
-  }
-
-  .connections__details {
-    -webkit-line-clamp: none;
-  }
-
   .connections__clients {
     display: grid;
     gap: 12px;

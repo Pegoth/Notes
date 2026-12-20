@@ -150,10 +150,6 @@
   .connect {
     max-width: 632px;
   }
-
-  .connect :deep(.v-card-title) {
-    white-space: normal;
-  }
 </style>
 
 <i18n lang="json" locale="en">

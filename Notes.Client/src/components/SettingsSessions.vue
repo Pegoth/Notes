@@ -14,8 +14,8 @@
         :class="{ 'ms-8': session.parentSessionId }"
         :prepend-icon="kindIcons[session.kind]"
       >
-        <v-list-item-title class="d-flex align-center ga-2">
-          <span class="text-truncate">{{ getName(session) }}</span>
+        <v-list-item-title class="d-flex flex-wrap align-center gc-2">
+          <span>{{ getName(session) }}</span>
 
           <v-chip
             v-if="session.isCurrent"
