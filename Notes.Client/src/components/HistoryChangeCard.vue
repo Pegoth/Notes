@@ -1,202 +1,110 @@
 <template>
-  <v-card class="history-card d-flex flex-column" :class="{ 'history-card--full': full, 'history-card--deleted': change.kind === 'Deleted' }" variant="outlined">
-    <div class="d-flex align-start">
-      <v-card-title class="history-card__title text-wrap flex-grow-1">
-        <template v-if="hasTitle"><span
-          v-for="(segment, index) in diff.title"
-          :key="index"
-          :class="`history-card__word--${segment.kind}`"
-        >{{ segment.text }}</span></template>
-
-        <span v-else class="text-medium-emphasis font-italic">{{ t("untitled") }}</span>
-      </v-card-title>
-
-      <!-- An edit shows itself in the diff, and the dot says that its notes are from before history -->
+  <HistoryCard
+    :actions="actions"
+    :full="full"
+    :kind="change.kind"
+    :restore-deleted-text="t('restoreNote')"
+    :title="diff.title"
+    @restore="mode => emit('restore', change, mode)"
+  >
+    <template #chips>
       <v-chip
-        v-if="kindColor !== undefined"
-        class="ma-2 flex-shrink-0"
-        :color="kindColor"
+        v-if="pinChanged"
         label
+        :prepend-icon="change.after!.pinned ? 'mdi-pin' : 'mdi-pin-off'"
         size="small"
-        :text="t(`kinds.${change.kind}`)"
+        :text="change.after!.pinned ? t('pinned') : t('unpinned')"
       />
-    </div>
+    </template>
 
-    <!-- Scrolls in the card view; the continuous view shows it whole -->
-    <div class="history-card__content px-4">
-      <div v-if="incomparable" class="text-medium-emphasis font-italic mb-2">{{ t("incomparable") }}</div>
-      <HistoryDiff :fold="change.before !== null && (change.kind === 'Edited' || change.kind === 'Restored')" :parts="diff.parts" />
-      <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
-    </div>
+    <HistoryDiff :fold="change.kind === 'Edited'" :parts="diff.parts" />
+    <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
 
-    <div class="d-flex align-center flex-wrap px-2 pb-2 pt-2 ga-1 mt-auto">
+    <template #footer>
+      <!-- A move shows both groups; otherwise the group the note was in -->
+      <v-chip v-if="moved" class="history-change__group" prepend-icon="mdi-folder-move-outline" size="small">
+        <span class="text-truncate">{{ nameOf(change.before!.groupId) }}</span>
+        <v-icon :aria-label="t('movedTo')" class="mx-1" icon="mdi-arrow-right" size="x-small" />
+        <span class="text-truncate">{{ nameOf(change.after!.groupId) }}</span>
+      </v-chip>
+
       <v-chip
-        v-if="groupName !== undefined"
+        v-else-if="groupId !== null"
+        class="history-change__group"
         prepend-icon="mdi-folder-outline"
         size="small"
-        :text="groupName"
+        :text="nameOf(groupId)"
       />
-
-      <!-- Together, so a long group name can't separate them -->
-      <div class="d-flex align-center flex-wrap justify-end ga-1 ms-auto">
-        <template v-for="button in buttons" :key="button.mode">
-          <Tooltip v-if="mobile" location="top" :text="button.text">
-            <template #activator="{ props: tooltipProps }">
-              <v-btn
-                :aria-label="button.text"
-                density="comfortable"
-                :icon="button.icon"
-                size="small"
-                variant="text"
-                v-bind="tooltipProps"
-                @click="emit('restore', change, button.mode)"
-              />
-            </template>
-          </Tooltip>
-
-          <v-btn
-            v-else
-            :prepend-icon="button.icon"
-            size="small"
-            :text="button.text"
-            variant="text"
-            @click="emit('restore', change, button.mode)"
-          />
-        </template>
-      </div>
-    </div>
-  </v-card>
+    </template>
+  </HistoryCard>
 </template>
 
 <script setup lang="ts">
-  import type { ChangeKind, NoteChange } from "@/utils/historyState.ts"
-  import { useDisplay } from "vuetify/framework"
+  import type { RestoreMode } from "@/components/HistoryCard.vue"
+  import type { NoteChange } from "@/utils/historyState.ts"
   import { diffNote } from "@/utils/noteDiff.ts"
 
   const props = defineProps<{
     change: NoteChange
-    // Shown as a chip when set
-    groupName?: string
+    // The names of the groups, deleted ones included
+    groupNames: ReadonlyMap<string, string>
     // Shows the whole change at its natural height (the continuous view)
     full?: boolean
     // The buttons to show
-    actions: ("undo" | "restore")[]
+    actions: RestoreMode[]
   }>()
 
   const emit = defineEmits<{
-    restore: [change: NoteChange, mode: "undo" | "restore"]
+    restore: [change: NoteChange, mode: RestoreMode]
   }>()
 
   const { t } = useI18n()
-  const { mobile } = useDisplay()
 
-  // The kinds that get a chip
-  const kindColors: Partial<Record<ChangeKind, string>> = {
-    Created: "success",
-    Deleted: "error",
-    Restored: "primary"
-  }
-  const kindColor = computed(() => kindColors[props.change.kind])
+  const isEdit = computed(() => props.change.kind === "Edited")
+  const moved = computed(() => isEdit.value && props.change.before!.groupId !== props.change.after!.groupId)
+  const pinChanged = computed(() => isEdit.value && props.change.before!.pinned !== props.change.after!.pinned)
+  const groupId = computed(() => (props.change.after ?? props.change.before!).groupId)
 
-  const buttons = computed(() => props.actions.map(mode => mode === "undo"
-    ? { mode, icon: "mdi-undo", text: t("undo") }
-    : { mode, icon: "mdi-restore", text: props.change.kind === "Deleted" ? t("restoreNote") : t("restore") }))
-
-  // The version before this one is no longer kept
-  const incomparable = computed(() => props.change.before === null && (props.change.kind === "Edited" || props.change.kind === "Restored"))
-
-  // An imported note is shown as it was, without marks, and so is a change with nothing to compare it with
-  const diff = computed(() => props.change.kind === "Imported" || incomparable.value ? diffNote(props.change.after, props.change.after) : diffNote(props.change.before, props.change.after))
-  const hasTitle = computed(() => diff.value.title.some(segment => segment.text.trim() !== ""))
+  // A note that came back is shown as it came back, without marks
+  const diff = computed(() => diffNote(props.change.kind === "Restored" ? props.change.after : props.change.before, props.change.after))
   const empty = computed(() => diff.value.parts.every(part => part.type === "Text" ? part.lines.length === 0 : part.rows.length === 0))
+
+  function nameOf(id: string | null) {
+    return id === null ? t("noGroup") : props.groupNames.get(id) ?? t("unknownGroup")
+  }
 </script>
 
 <style scoped>
-  .history-card {
-    max-height: 360px;
+  /* Two long names shrink instead of widening the card */
+  .history-change__group {
+    max-width: 100%;
   }
 
-  .history-card--full {
-    max-height: none;
-  }
-
-  /* A deleted note is all removed: a faint tint marks the whole card, and the removed text keeps its stronger red */
-  .history-card--deleted {
-    background-color: rgba(var(--v-theme-error), 0.06);
-    border-color: rgba(var(--v-theme-error), 0.6);
-  }
-
-  .history-card__title {
-    font-size: 1.05rem;
-    line-height: 1.4;
-    overflow-wrap: anywhere;
-  }
-
-  .history-card__content {
-    flex: 0 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    scrollbar-width: thin;
-  }
-
-  /* As on the note cards: touch screens would draw the bar only while scrolling */
-  @media (pointer: coarse) {
-    .history-card__content {
-      scrollbar-width: auto;
-    }
-
-    .history-card__content::-webkit-scrollbar {
-      width: 4px;
-    }
-
-    .history-card__content::-webkit-scrollbar-thumb {
-      background-color: rgba(var(--v-theme-on-surface), 0.35);
-      border-radius: 2px;
-    }
-  }
-
-  .history-card--full .history-card__content {
-    overflow: visible;
-  }
-
-  .history-card__word--added {
-    background-color: rgba(var(--v-theme-success), 0.32);
-  }
-
-  .history-card__word--removed {
-    background-color: rgba(var(--v-theme-error), 0.32);
-    text-decoration: line-through;
+  .history-change__group :deep(.v-chip__content) {
+    min-width: 0;
   }
 </style>
 
 <i18n lang="json" locale="en">
 {
-  "untitled": "Untitled",
-  "undo": "Undo this change",
-  "restore": "Restore this version",
   "restoreNote": "Restore note",
   "empty": "Empty note",
-  "incomparable": "The version before this one is no longer kept, so the changes can't be marked.",
-  "kinds": {
-    "Created": "Created",
-    "Deleted": "Deleted",
-    "Restored": "Restored"
-  }
+  "pinned": "Pinned",
+  "unpinned": "Unpinned",
+  "movedTo": "moved to",
+  "noGroup": "No group",
+  "unknownGroup": "Deleted group"
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
-  "untitled": "Névtelen",
-  "undo": "A változás visszavonása",
-  "restore": "A változat visszaállítása",
   "restoreNote": "A jegyzet visszaállítása",
   "empty": "Üres jegyzet",
-  "incomparable": "Az ez előtti változat már nincs meg, ezért a változások nem jelölhetők.",
-  "kinds": {
-    "Created": "Létrehozva",
-    "Deleted": "Törölve",
-    "Restored": "Visszaállítva"
-  }
+  "pinned": "Kitűzve",
+  "unpinned": "Kitűzés levéve",
+  "movedTo": "áthelyezve ide:",
+  "noGroup": "Nincs csoport",
+  "unknownGroup": "Törölt csoport"
 }
 </i18n>

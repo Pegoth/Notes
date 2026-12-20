@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Notes.API.Models.Connections;
 using Notes.API.Models.Responses.Mcp;
 using Notes.API.Models.Responses.Mcp.Sub;
-using Notes.API.Models.Responses.Sync.Sub;
 using Notes.API.Utils;
 using Notes.Persistence;
 using Notes.Persistence.Models.Enums;
@@ -79,7 +78,7 @@ public class ConnectorGroupsService(NotesDbContext db, ConnectorStore store)
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        return ToSummary(group, 0);
+        return await store.ToSummary(group, cancellationToken);
     }
 
     /// <summary>
@@ -108,7 +107,7 @@ public class ConnectorGroupsService(NotesDbContext db, ConnectorStore store)
                                           },
                                           cancellationToken);
 
-        return ToSummary(group, await CountNotes(id, cancellationToken));
+        return await store.ToSummary(group, cancellationToken);
     }
 
     /// <summary>
@@ -119,7 +118,7 @@ public class ConnectorGroupsService(NotesDbContext db, ConnectorStore store)
     {
         // Checks the access before counting anything
         var before = await store.GetGroup(id, true, cancellationToken);
-        var notes  = await CountNotes(id, cancellationToken);
+        var notes  = await store.CountNotes(id, cancellationToken);
         var group = await store.EditGroup(id,
                                           change =>
                                           {
@@ -129,7 +128,9 @@ public class ConnectorGroupsService(NotesDbContext db, ConnectorStore store)
                                           cancellationToken);
 
         group.Name = before.Name;
-        return ToSummary(group, notes);
+        var summary = await store.ToSummary(group, cancellationToken);
+        summary.Notes = notes;
+        return summary;
     }
 
     private async Task<string> GetSortKey(Guid id, Guid? beforeGroupId, Guid? afterGroupId, CancellationToken cancellationToken)
@@ -147,17 +148,4 @@ public class ConnectorGroupsService(NotesDbContext db, ConnectorStore store)
                    ? throw new ConnectorException("There is no group with this id.")
                    : SortKeys.GetBeside(others.Select(g => g.SortKey).ToList(), index, afterGroupId is not null);
     }
-
-    private Task<int> CountNotes(Guid id, CancellationToken cancellationToken)
-        => db.Notes.CountAsync(n => n.GroupId == id && n.DeletedAt == null, cancellationToken);
-
-    private static GroupSummaryData ToSummary(GroupData group, int notes)
-        => new()
-        {
-            Id             = group.Id,
-            Name           = group.Name,
-            Notes          = notes,
-            HiddenFromHome = group.HiddenFromHome,
-            CanChange      = true
-        };
 }

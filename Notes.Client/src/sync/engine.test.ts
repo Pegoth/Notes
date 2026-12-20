@@ -232,7 +232,9 @@ describe("SyncEngine", () => {
     await removeNote(a.db, purged)
     await a.engine.run()
     // Only a note without versions is purged
-    server.versions.length = 0
+    server.versions = []
+    server.versionNotes = []
+    server.versionGroups = []
     server.purge()
     expect(server.pull(Number((await b.db.meta.get(MetaKeys.cursor))!.value)).full).toBe(true)
 

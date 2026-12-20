@@ -4,9 +4,9 @@ using Notes.Persistence.Models;
 
 namespace Notes.Persistence.Configurations;
 
-public class NoteVersionConfiguration : IEntityTypeConfiguration<NoteVersionDbo>
+public class VersionConfiguration : IEntityTypeConfiguration<VersionDbo>
 {
-    public void Configure(EntityTypeBuilder<NoteVersionDbo> builder)
+    public void Configure(EntityTypeBuilder<VersionDbo> builder)
     {
         builder.HasIndex(v => new
         {
@@ -14,24 +14,16 @@ public class NoteVersionConfiguration : IEntityTypeConfiguration<NoteVersionDbo>
             v.Revision
         });
 
-        // Finds a note's latest version
+        // Finds the user's newest version, and pages towards the oldest
         builder.HasIndex(v => new
         {
-            v.NoteId,
+            v.UserId,
             v.Id
         });
-
-        builder.Property(v => v.Title).HasDefaultValue("");
 
         builder.HasOne(v => v.User)
                .WithMany()
                .HasForeignKey(v => v.UserId)
-               .OnDelete(DeleteBehavior.Cascade);
-
-        // Maintenance purges a tombstone only once its note has no versions left, so this deletes none of them
-        builder.HasOne(v => v.Note)
-               .WithMany()
-               .HasForeignKey(v => v.NoteId)
                .OnDelete(DeleteBehavior.Cascade);
 
         // The device name and user agent are copied, so the version keeps its label

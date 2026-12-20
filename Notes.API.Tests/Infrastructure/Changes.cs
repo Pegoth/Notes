@@ -59,15 +59,16 @@ public static class Changes
         long?    baseRevision = null,
         string   title        = "List",
         string   sortKey      = "a",
-        bool     pinned       = false
+        bool     pinned       = false,
+        Guid?    groupId      = null
     )
         => new
         {
             id,
             baseRevision,
             deleted = false,
-            groupId = (Guid?) null,
-            type    = NoteType.Checklist,
+            groupId,
+            type = NoteType.Checklist,
             title,
             text = (string?) null,
             items,

@@ -48,6 +48,21 @@ describe("NotesDatabase", () => {
     db.close()
   })
 
+  it("drops the history copy of 1.10, to download it again", async() => {
+    const name = databaseName()
+    const old = new Dexie(name)
+    old.version(4).stores({ notes: "id, dirty, groupId", groups: "id, dirty", meta: "key", sliders: "[noteId+name]", history: "id, noteId, revision" })
+    await old.table("history").add({ id: 1, noteId: "n", revision: 1 })
+    await old.table("meta").bulkAdd([{ key: MetaKeys.cursor, value: 5 }, { key: MetaKeys.historyCursor, value: 5 }, { key: "historyMergeWithinMinutes", value: 10 }])
+    old.close()
+
+    const db = new NotesDatabase(name)
+    expect(await db.meta.toArray()).toEqual([{ key: MetaKeys.cursor, value: 5 }])
+    expect(db.tables.map(table => table.name).toSorted()).toEqual(["groups", "meta", "notes", "sliders", "versionGroups", "versionNotes", "versions"])
+    expect(await db.versions.count()).toBe(0)
+    db.close()
+  })
+
   it("adds a new note at the top of the unpinned notes and a new group at the end", async() => {
     const db = new NotesDatabase(databaseName())
     const pinned = await addNote(db, { type: "Text", pinned: true })

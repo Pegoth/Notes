@@ -32,6 +32,7 @@ import type {
   TwoFactorResponse,
   TwoFactorSetupResponse
 } from "@/models/api.ts"
+import type { HistoryQuery } from "@/sync/history.ts"
 import axios, { type AxiosResponse } from "axios"
 import i18n from "@/plugins/i18n.ts"
 import router from "@/router"
@@ -42,7 +43,7 @@ import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export { ApiError } from "@/services/apiError.ts"
 
@@ -302,8 +303,8 @@ const syncApi = {
     const resp = await client.post<SyncPushResponse>("Sync", request, { background: true })
     return resp.data
   },
-  async history(since: number) {
-    const resp = await client.get<HistoryPullResponse>("History", { params: { since }, background: true })
+  async history(query: HistoryQuery) {
+    const resp = await client.get<HistoryPullResponse>("History", { params: query, background: true })
     return resp.data
   }
 }

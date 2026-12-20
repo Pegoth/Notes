@@ -1,4 +1,4 @@
-import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, NoteVersionData } from "@/models/api.ts"
+import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, VersionData, VersionGroupData, VersionNoteData } from "@/models/api.ts"
 import type { GroupFields, NoteFields } from "@/sync/merge.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
@@ -39,7 +39,10 @@ export interface SyncState<TFields, TData, TChange> {
   syncError: string | null
 }
 
-export type GroupRecord = GroupFields & SyncState<GroupFields, GroupData, GroupChangeData>
+export type GroupRecord = GroupFields & SyncState<GroupFields, GroupData, GroupChangeData> & {
+  // The notes a local delete moved out of the group, to put them back if it is undone before the history has it
+  removedNoteIds?: string[]
+}
 export type NoteRecord = NoteFields & SyncState<NoteFields, NoteData, NoteChangeData>
 
 export interface MetaRecord {
@@ -54,8 +57,8 @@ export const MetaKeys = {
   lastSyncAt: "lastSyncAt",
   // The sync revision of the last history pull
   historyCursor: "historyCursor",
-  // The server's History:MergeWithinMinutes, which the timeline groups versions by
-  historyMergeWithinMinutes: "historyMergeWithinMinutes"
+  // The oldest version of the copy while the server has older ones that weren't downloaded yet, otherwise null
+  historyOldest: "historyOldest"
 } as const
 
 /**
@@ -68,10 +71,10 @@ export interface SliderRecord {
   value: number
 }
 
-/**
- * A version of a note, as the server keeps it. The local copy of the history lets it be read offline.
- */
-export type HistoryRecord = NoteVersionData
+// The versions as the server keeps them, with their changes apart, so the timeline doesn't read any content. The copy lets the history be read offline
+export type VersionRecord = VersionData
+export type VersionNoteRecord = VersionNoteData
+export type VersionGroupRecord = VersionGroupData
 // #endregion
 
 /**
@@ -82,7 +85,9 @@ export class NotesDatabase extends Dexie {
   groups!: Table<GroupRecord, string>
   meta!: Table<MetaRecord, string>
   sliders!: Table<SliderRecord, [string, string]>
-  history!: Table<HistoryRecord, number>
+  versions!: Table<VersionRecord, number>
+  versionNotes!: Table<VersionNoteRecord, number>
+  versionGroups!: Table<VersionGroupRecord, number>
 
   constructor(name: string) {
     super(name)
@@ -124,6 +129,18 @@ export class NotesDatabase extends Dexie {
 
     // The copy of the note history (1.7)
     this.version(4).stores({ ...stores, sliders: "[noteId+name]", history: "id, noteId, revision" })
+
+    // The history's versions hold changes of several notes and groups (1.11): the server converted them, so the copy is downloaded again
+    this.version(5).stores({
+      ...stores,
+      sliders: "[noteId+name]",
+      history: null,
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId"
+    }).upgrade(async transaction => {
+      await transaction.table<MetaRecord, string>("meta").bulkDelete([MetaKeys.historyCursor, "historyMergeWithinMinutes"])
+    })
   }
 }
 
@@ -360,25 +377,63 @@ export async function removeGroup(db: NotesDatabase, id: string) {
       return
     }
 
-    if (isLocalOnly(record)) {
-      await db.groups.delete(id)
-    } else {
-      record.deleted = true
-      touch(record)
-      await db.groups.put(record)
-    }
-
     // The server moves the notes out of the group when it applies the delete, so this isn't a note change to push: the base changes too
+    const removedNoteIds: string[] = []
     await db.notes.toCollection().modify(note => {
       if (note.groupId === id) {
         note.groupId = null
         note.localVersion++
+        removedNoteIds.push(note.id)
       }
 
       if (note.base?.groupId === id) {
         note.base.groupId = null
       }
     })
+
+    if (isLocalOnly(record)) {
+      await db.groups.delete(id)
+    } else {
+      record.deleted = true
+      record.removedNoteIds = removedNoteIds
+      touch(record)
+      await db.groups.put(record)
+    }
+  })
+}
+
+/**
+ * Brings a deleted group back with its own id, from its history, and puts notes back into it: those of `noteIds` that are still live and without a
+ * group. Like `restoreNote`, the push is an update of the server's tombstone (`revision`, the delete's).
+ * @returns False when the group is live: it was brought back already.
+ */
+export async function restoreGroup(db: NotesDatabase, id: string, revision: number, fields: Omit<GroupFields, "deleted">, noteIds: readonly string[]): Promise<boolean> {
+  return db.transaction("rw", db.groups, db.notes, async() => {
+    const record = await db.groups.get(id)
+    if (record && !record.deleted) {
+      return false
+    }
+
+    if (record) {
+      // A local delete that wasn't confirmed yet: undone by the next push
+      const { removedNoteIds: _, ...kept } = record
+      Object.assign(kept, { ...fields, deleted: false })
+      touch(kept)
+      await db.groups.put(kept)
+    } else {
+      const tombstone: GroupFields = { ...fields, deleted: true, name: "" }
+      await db.groups.add({ ...newSyncState(), id, serverRevision: revision, base: tombstone, ...fields, deleted: false })
+    }
+
+    for (const note of await db.notes.bulkGet([...noteIds])) {
+      if (note && !note.deleted && note.groupId === null) {
+        note.groupId = id
+        touch(note)
+        await db.notes.put(note)
+      }
+    }
+
+    return true
   })
 }
 // #endregion

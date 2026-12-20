@@ -34,9 +34,9 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/settings-sync.png"><img src="images/settings-sync.png" alt="The sync status in Settings" height="100"></a></p>
 
-- **History:** every change to a note is kept, with the device that made it. The History page shows the changes on a timeline, marks added and removed text, undoes a single change while keeping later edits, restores a note as it was, and brings deleted notes back. It works offline too.
+- **History:** every change to notes and groups is kept in versions, like commits that make themselves: what a device changes within a few minutes is one version, with everything it did. The History page shows them on a timeline and marks added and removed text, moves between groups, pins and renames. It undoes a single change while keeping later edits, restores the parts you pick of an earlier version, and brings deleted notes and groups back. It works offline too.
 
-  <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a></p>
+  <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-groups.png"><img src="images/history-groups.png" alt="A version with a renamed and a deleted group, a moved and a pinned note" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a> <a href="images/history-restore.png"><img src="images/history-restore.png" alt="Picking what to restore of an earlier version" height="160"></a></p>
 
 - **Your own AI:** users can connect an AI app they already use (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes. It then searches, reads and edits notes for them, within what they allow: an access level, single actions, and the groups it may see. Notes itself contains no AI and sends nothing to one. What a connected app changes syncs like any edit and shows in History under its name, where it can be undone. Off until the server's owner turns it on (see [Connecting an AI app](#connecting-an-ai-app)).
 
@@ -143,13 +143,13 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
-| `History:KeepVersions` | 1000 | How many note versions are kept per user. Maintenance removes the ones beyond that, oldest first and whatever their age, but keeps one older version of each note, so History can show what the note's next change did. A deleted note can be restored until its delete is beyond the limit too. |
-| `History:MergeWithinMinutes` | 10 | Edits of a note from the same session within this many minutes of each other update one version instead of adding new ones. 0 keeps every synced edit. |
+| `History:KeepVersions` | 1000 | How many versions (dots on the History page) are kept per user. Maintenance removes the ones beyond that, oldest first, whatever their age or size. `-1` keeps them all. A deleted note or group can be restored for as long as the version with its delete is kept. |
+| `History:MergeWithinMinutes` | 10 | Changes from the same session within this many minutes of each other make one version, whatever notes and groups they are in. 0 makes a version of every synced change. |
 | `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
 | `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |
 | `Mcp:Clients:<client ID>:Name`, `RedirectUris`, `Secret` | – | More AI apps that may sign in with OAuth. `RedirectUris` is a list; `Secret` is optional. |
 | `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
-| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A deleted note that still has history is remembered longer, until `History:KeepVersions` removes its last version. |
+| `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A deleted note or group that still has history is remembered longer, until `History:KeepVersions` removes its last version. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
@@ -160,7 +160,14 @@ The server also has a few fixed rate limits: 30 requests a second per signed-in 
 
 Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced every minute while the page is visible, shortly after each edit, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
 
-History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**, for as long as the server keeps its versions (`History:KeepVersions`). On phones these buttons are icons; a long press shows their names. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
+History shows what changed: a timeline of dots at the top, one for each version, coloured by device, with the newest on the right. A version holds everything a device changed in one go, in any number of notes and groups: changes less than 10 minutes apart belong together (`History:MergeWithinMinutes`), until another device changes something or you delete what you just edited. Creating, editing, ticking, moving to another group, pinning, renaming, hiding and deleting all count; the order of notes and groups, and collapsed entries, don't.
+
+Selecting a dot shows the notes and groups it changed, added text in green and removed text in red.
+- **Undo this change** takes back only what that version did and keeps later edits. What a later edit changed again can't be undone on its own; it says so, and the rest still can.
+- **Restore this version** puts the note or group back as it was right after the version.
+- **Restore note** and **Restore group** bring back something deleted, for as long as the server keeps the version with the delete (`History:KeepVersions`). A group gets its notes back too, except those that are in another group by then.
+
+Each of them first asks what to take: the title, the body, the pin and the group of a note, or the name and the home page setting of a group. Only what differs is listed, and a preview shows the result. The result is a new change, which syncs and can itself be undone. On phones the buttons are icons; a long press shows their names.
 
 Settings has a section for each topic, listed beside the open one, or on phones as the first page:
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
@@ -210,14 +217,14 @@ An AI app with several users should use OAuth: with one token, everyone there wo
 |---|---|
 | Read only | searching and reading notes |
 | Read and edit | also creating, editing, ticking, moving, pinning and reordering notes |
-| Full | also deleting notes, seeing the history and restoring from it, and creating, changing and deleting groups |
+| Full | also deleting notes, seeing the history of notes and groups and restoring from it, and creating, changing and deleting groups |
 | Custom | any selection of these actions |
 
-- For each group, the app has the access chosen above, can only read, or has no access. Notes without access are invisible to it, as if they didn't exist, their old versions included. Notes without a group, and groups you create later, have a setting of their own.
+- For each group, the app has the access chosen above, can only read, or has no access. Notes without access are invisible to it, as if they didn't exist, and so are the versions from when a note was in such a group. Notes without a group, and groups you create later, have a setting of their own.
 - It never gets to your account, password, sessions or the Admin page.
 - Connecting an app and changing its access ask for your password, unless you entered it in the last 10 minutes.
 - **Edit** in Settings changes the access, which applies at once; **Disconnect** ends it at once. Changing your password and "Log out everywhere" disconnect every app, and an app that isn't used for 180 days is disconnected too.
-- Its edits show in History under the name you gave the connection. A deleted note can be restored there like any other.
+- Its edits show in History under the name you gave the connection. A note or group it deleted can be restored there like any other.
 
 **Before you connect one:** the AI reads your notes to answer you, so what it reads goes to the company that runs it and is handled under its terms. With a model on your own hardware, it stays with you. An AI can also make mistakes, or be misled by text in a note that came from someone else. Give it no more access than it needs, and leave out the groups that it shouldn't see.
 

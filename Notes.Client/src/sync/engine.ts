@@ -13,7 +13,7 @@ import type { Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { MetaKeys, type NoteRecord, type NotesDatabase, type SentChange, type SyncState } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
-import { applyHistoryPage } from "@/sync/history.ts"
+import { type HistoryQuery, pullHistory } from "@/sync/history.ts"
 import { compareByKey, keyBetween, repairTies } from "@/sync/keys.ts"
 import { conflictCopy, type GroupFields, groupsEqual, mergeGroup, mergeNote, type NoteFields, notesEqual } from "@/sync/merge.ts"
 
@@ -21,7 +21,7 @@ export interface SyncApi {
   pull: (since: number) => Promise<SyncPullResponse>
   push: (request: SyncPushRequest) => Promise<SyncPushResponse>
   // The note history; without it the engine keeps no copy
-  history?: (since: number) => Promise<HistoryPullResponse>
+  history?: (query: HistoryQuery) => Promise<HistoryPullResponse>
 }
 
 export type SyncStatus = "idle" | "syncing" | "offline" | "error"
@@ -629,8 +629,8 @@ export class SyncEngine {
 
   // #region History
   /**
-   * Brings the local copy of the history up to date. It never fails the run: the notes are synced already, and the next run continues from the
-   * saved cursor. Only a lost session (401) fails it, like any other request.
+   * Brings the local copy of the history up to date. It never fails the run: the notes are synced already, and the next run continues where this
+   * one stopped. Only a lost session (401) fails it, like any other request.
    */
   private async pullHistory() {
     const { db, api } = this.options
@@ -639,14 +639,7 @@ export class SyncEngine {
     }
 
     try {
-      for (let page = 0; page < MAX_HISTORY_PAGES; page++) {
-        const since = Number((await db.meta.get(MetaKeys.historyCursor))?.value ?? 0)
-        const response = await api.history(since)
-        await applyHistoryPage(db, response)
-        if (!response.more) {
-          return
-        }
-      }
+      await pullHistory(db, query => api.history!(query), MAX_HISTORY_PAGES)
     } catch(error) {
       if (error instanceof ApiError && error.status === 401) {
         throw error

@@ -2,7 +2,7 @@ import type { ChecklistItemData, NoteType } from "@/models/api.ts"
 import { diffComm } from "node-diff3"
 
 /**
- * What a note version holds, and what the history compares.
+ * What of a note is compared line by line.
  */
 export interface NoteSnapshot {
   type: NoteType
@@ -264,10 +264,19 @@ export function diffNote(before: NoteSnapshot | null, after: NoteSnapshot | null
 }
 
 /**
- * Whether two versions hold the same content. Collapsing isn't content.
+ * Whether two versions have the same body: the same type, and the same text or entries. Which entries are collapsed doesn't count.
  */
-export function contentEqual(a: NoteSnapshot, b: NoteSnapshot): boolean {
-  const key = (content: NoteSnapshot) =>
-    JSON.stringify([content.type, content.title, content.text ?? null, content.items ?? null], (name, value: unknown) => name === "collapsed" ? undefined : value)
-  return key(a) === key(b)
+export function bodyEqual(a: Omit<NoteSnapshot, "title">, b: Omit<NoteSnapshot, "title">): boolean {
+  if (a.type !== b.type || (a.text ?? null) !== (b.text ?? null)) {
+    return false
+  }
+
+  return entriesEqual(a.items ?? [], b.items ?? [])
+}
+
+function entriesEqual(a: readonly ChecklistItemData[], b: readonly ChecklistItemData[]): boolean {
+  return a.length === b.length && a.every((item, i) => {
+    const other = b[i]!
+    return item.id === other.id && item.text === other.text && item.checked === other.checked && entriesEqual(item.children, other.children)
+  })
 }

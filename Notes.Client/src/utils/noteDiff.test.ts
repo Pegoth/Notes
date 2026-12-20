@@ -1,6 +1,7 @@
+import type { NoteSnapshot } from "./noteDiff.ts"
 import type { ChecklistItemData } from "@/models/api.ts"
 import { describe, expect, it } from "vitest"
-import { contentEqual, diffChecklist, diffLines, diffNote, diffWords, foldUnchanged } from "./noteDiff.ts"
+import { bodyEqual, diffChecklist, diffLines, diffNote, diffWords, foldUnchanged } from "./noteDiff.ts"
 
 function item(id: string, text: string, children: ChecklistItemData[] = [], checked = false, collapsed = false): ChecklistItemData {
   return { id, text, checked, collapsed, children }
@@ -125,9 +126,18 @@ describe("diffNote", () => {
   })
 })
 
-describe("contentEqual", () => {
+describe("bodyEqual", () => {
   it("ignores collapsing and treats missing content as null", () => {
-    expect(contentEqual({ type: "Checklist", title: "", items: [item("a", "A")] }, { type: "Checklist", title: "", items: [item("a", "A", [], false, true)], text: null })).toBe(true)
-    expect(contentEqual({ type: "Text", title: "", text: "a" }, { type: "Text", title: "", text: "b" })).toBe(false)
+    expect(bodyEqual({ type: "Checklist", items: [item("a", "A")] }, { type: "Checklist", items: [item("a", "A", [], false, true)], text: null })).toBe(true)
+    expect(bodyEqual({ type: "Text", text: "a" }, { type: "Text", text: "a", items: null })).toBe(true)
+  })
+
+  it.each([
+    { name: "the text", a: { type: "Text", text: "a" }, b: { type: "Text", text: "b" } },
+    { name: "the type", a: { type: "Text", text: "" }, b: { type: "Checklist", items: [] } },
+    { name: "a tick", a: { type: "Checklist", items: [item("a", "A")] }, b: { type: "Checklist", items: [item("a", "A", [], true)] } },
+    { name: "a nested entry", a: { type: "Checklist", items: [item("a", "A", [item("b", "B")])] }, b: { type: "Checklist", items: [item("a", "A"), item("b", "B")] } }
+  ] as const)("sees a change of $name", ({ a, b }) => {
+    expect(bodyEqual(a as NoteSnapshot, b as NoteSnapshot)).toBe(false)
   })
 })

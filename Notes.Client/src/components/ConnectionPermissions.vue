@@ -213,8 +213,8 @@
     "TickEntries": "Tick checklist entries",
     "OrganizeNotes": "Move, pin and reorder notes",
     "DeleteNotes": "Delete notes",
-    "ViewHistory": "See the history, deleted notes included",
-    "RestoreVersions": "Restore earlier versions and deleted notes",
+    "ViewHistory": "See the history, what was deleted included",
+    "RestoreVersions": "Restore earlier versions and what was deleted",
     "ManageGroups": "Create, rename, hide and reorder groups",
     "DeleteGroups": "Delete groups (their notes are kept)"
   },
@@ -255,8 +255,8 @@
     "TickEntries": "Teendők kipipálása",
     "OrganizeNotes": "Jegyzetek áthelyezése, kitűzése és átrendezése",
     "DeleteNotes": "Jegyzetek törlése",
-    "ViewHistory": "Az előzmények megtekintése, a törölt jegyzetekkel együtt",
-    "RestoreVersions": "Korábbi változatok és törölt jegyzetek visszaállítása",
+    "ViewHistory": "Az előzmények megtekintése, a törölt elemekkel együtt",
+    "RestoreVersions": "Korábbi változatok és törölt elemek visszaállítása",
     "ManageGroups": "Csoportok létrehozása, átnevezése, elrejtése és átrendezése",
     "DeleteGroups": "Csoportok törlése (a jegyzeteik megmaradnak)"
   },

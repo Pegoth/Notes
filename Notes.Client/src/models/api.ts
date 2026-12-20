@@ -165,6 +165,12 @@ export interface GroupData {
     deleted: boolean;
 }
 
+export interface GroupSnapshotData {
+    name: string;
+    hiddenFromHome: boolean;
+    sortKey: string;
+}
+
 export interface GroupSyncResultData {
     id: string;
     status: SyncResultStatus;
@@ -174,12 +180,13 @@ export interface GroupSyncResultData {
 }
 
 export interface HistoryPullResponse {
-    cursor: number;
+    cursor?: number | null;
     full: boolean;
     more: boolean;
     floor: number;
-    mergeWithinMinutes: number;
-    versions: NoteVersionData[];
+    versions: VersionData[];
+    notes: VersionNoteData[];
+    groups: VersionGroupData[];
 }
 
 export interface InfoResponse {
@@ -233,27 +240,7 @@ export interface NoteData {
     deleted: boolean;
 }
 
-export interface NoteSyncResultData {
-    id: string;
-    status: SyncResultStatus;
-    note?: NoteData | null;
-    error?: string | null;
-    message?: string | null;
-}
-
-export type NoteType = "Text" | "Checklist";
-
-export interface NoteVersionData {
-    id: number;
-    noteId: string;
-    revision: number;
-    kind: NoteVersionKind;
-    sessionId?: number | null;
-    sessionKind?: SessionKind | null;
-    deviceName?: string | null;
-    userAgent?: string | null;
-    createdAt: string;
-    updatedAt: string;
+export interface NoteSnapshotData {
     type: NoteType;
     title: string;
     text?: string | null;
@@ -263,7 +250,15 @@ export interface NoteVersionData {
     pinned: boolean;
 }
 
-export type NoteVersionKind = "Created" | "Edited" | "Deleted" | "Restored" | "Imported";
+export interface NoteSyncResultData {
+    id: string;
+    status: SyncResultStatus;
+    note?: NoteData | null;
+    error?: string | null;
+    message?: string | null;
+}
+
+export type NoteType = "Text" | "Checklist";
 
 export interface ReauthenticateRequest {
     password?: string | null;
@@ -331,6 +326,40 @@ export interface TwoFactorResponse {
 export interface TwoFactorSetupResponse {
     key: string;
     uri: string;
+}
+
+export type VersionChangeKind = "Created" | "Edited" | "Deleted" | "Restored" | "Unchanged";
+
+export interface VersionData {
+    id: number;
+    revision: number;
+    sessionKind?: SessionKind | null;
+    deviceName?: string | null;
+    userAgent?: string | null;
+    createdAt: string;
+    updatedAt: string;
+    noteCount: number;
+    groupCount: number;
+}
+
+export interface VersionGroupData {
+    id: number;
+    versionId: number;
+    groupId: string;
+    revision: number;
+    kind: VersionChangeKind;
+    before?: GroupSnapshotData | null;
+    after?: GroupSnapshotData | null;
+}
+
+export interface VersionNoteData {
+    id: number;
+    versionId: number;
+    noteId: string;
+    revision: number;
+    kind: VersionChangeKind;
+    before?: NoteSnapshotData | null;
+    after?: NoteSnapshotData | null;
 }
 
 export interface WidgetGroupData {

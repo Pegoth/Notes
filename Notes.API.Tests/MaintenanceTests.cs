@@ -57,8 +57,8 @@ public class MaintenanceTests
         await client.LoginAsAdmin();
         await using (var db = factory.CreateDbContext())
         {
-            // A note with versions left isn't purged (HistoryTests)
-            await db.NoteVersions.Where(v => v.NoteId == purged).ExecuteDeleteAsync(Ct);
+            // What a version still has isn't purged (HistoryTests)
+            await db.Versions.ExecuteDeleteAsync(Ct);
         }
 
         await client.Push(notes: [Changes.Note(recent, 1, deleted: true)]);

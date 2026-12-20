@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
@@ -232,6 +234,12 @@ builder.Services.AddRateLimiter(options =>
     options.OnRejected = onRateLimited;
 });
 
+// Setup compression, used only for the history (below)
+builder.Services
+       .AddResponseCompression(options => options.EnableForHttps             = true)
+       .Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal)
+       .Configure<GzipCompressionProviderOptions>(options => options.Level   = CompressionLevel.Optimal);
+
 // Setup controllers, enums are serialized as strings (ConfigureHttpJsonOptions is what the OpenAPI generator reads)
 builder.Services
        .AddControllers()
@@ -357,6 +365,10 @@ app.Use(async (context, next) =>
 });
 #endregion
 
+// The history is the only large response. Compressing over https lets a site that can trigger requests guess at their content from the size, but the session cookie is
+// SameSite=Strict, so no other site can
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/History"), history => history.UseResponseCompression());
+
 app.UseMiddleware<ClientHeaderMiddleware>();
 if (mcpEnabled)
     app.UseOAuthRateLimiter(onRateLimited);
@@ -385,8 +397,9 @@ try
     if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
         app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
 
-    if (await HistoryBackfill.RunAsync(db) is > 0 and var imported)
-        app.Logger.LogInformation("Gave {Count} notes their first history version.", imported);
+    var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes);
+    if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
+        app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
 
     if (mcpEnabled)
     {

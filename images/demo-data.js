@@ -134,7 +134,10 @@ await (async () => {
 // Then, for the History page, from a second session with a phone user agent (a Playwright context with isMobile):
 //   Shopping list: tick "Apples" and "Greek yogurt", add "Eggs" after "Bread";
 //   Ideas: "…balcony railing in dark green", "Plant basil and mint on the window sill", add "Book a weekend in the mountains".
-// And back in the first session: delete "Parking".
+// Back in the first session: delete "Parking", and change "Ideas": the title "Ideas for spring", pinned, in Home.
+// And in the second one again: rename "Travel" to "Trips", delete "Archive", move "Guest Wi-Fi" to Home, pin "Trip budget".
+//   history-groups.png is the last dot, history.png and history-undo.png (Ideas) the second one, history-restore.png (Ideas) the first one.
+//   These change the groups and notes of the other images: take those first.
 // For the Admin page: the users anna, ben and chris (an admin).
 // For the Connected apps card, with Mcp__PublicUrl set to https://notes.example.com: Claude (Read and edit), and the access token
 //   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as

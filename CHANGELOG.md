@@ -6,6 +6,15 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.11.0: server and web app (2026-12-20)
+
+- **History in versions** (server and web app): a dot on the History page is now one version with everything a device changed in one go, in notes and in groups. New groups, renamed, hidden and deleted groups, notes moved between groups and pins are recorded too, and a deleted group can be restored together with its notes. The server makes the versions, so the dots stay the same on every device and after logging in again. Deleting something that was just edited makes a version of its own, so it can always be restored.
+- **Restoring and undoing in parts** (web app): the dialogs have a checkbox for the title, the body, the pin and the group of a note, and for the name and the home page setting of a group. When a later edit changed one of them again, the others can still be undone.
+- **How much history is kept** (server): `History:KeepVersions` now counts these versions (dots) instead of the versions of single notes, and `-1` keeps all of them. Nothing else limits the history, neither age nor size.
+- **Long histories** (server and web app): the newest versions are downloaded first and the older ones continue after an interrupted connection. The download is compressed, and the page opens fast with thousands of versions.
+- **AI apps** (server): they can see and restore the history of groups, see moves and pins, and restore only some parts of a note. Apps that may delete groups can bring them back.
+- **Before updating:** the existing history is converted at the first start, which can't be undone. Copy `notes.db` first. Open pages update themselves, and every device downloads the history once again.
+
 ## 1.10.0: server and web app (2026-12-20)
 
 - **Two-factor authentication** (server and web app): users can turn it on for their own account in Settings. Logging in then also needs a code from an authenticator app (Google Authenticator, Ente Auth and similar) or one of ten recovery codes, and the later password prompts ask for a code instead. Off by default. Admins can turn it off for a user who lost their app and codes, and the new setting `RESET_TWO_FACTOR` does it for an admin who can't log in. The keys are stored in the database, which is readable without `DATABASE_KEY`.
