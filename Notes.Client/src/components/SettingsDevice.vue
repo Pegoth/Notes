@@ -14,27 +14,36 @@
       />
 
       <!-- The layouts are shared by the devices; which one this device shows isn't -->
-      <div v-if="appStore.notesView === 'dashboard'" class="d-flex flex-column ga-1">
-        <v-select
-          v-model="dashboardId"
-          :hint="t('dashboardHint')"
-          :items="dashboards"
-          :label="t('dashboard')"
-          :no-data-text="t('noDashboards')"
-          persistent-hint
-          prepend-inner-icon="mdi-view-dashboard-outline"
-          variant="outlined"
-        />
-
-        <div>
-          <v-btn
-            prepend-icon="mdi-cog-outline"
-            :text="t('manageDashboards')"
-            to="/settings/dashboards"
-            variant="text"
-          />
-        </div>
-      </div>
+      <v-select
+        v-if="appStore.notesView === 'dashboard'"
+        v-model="dashboardId"
+        :hint="t('dashboardHint')"
+        :items="dashboards"
+        :label="t('dashboard')"
+        :no-data-text="t('noDashboards')"
+        persistent-hint
+        prepend-inner-icon="mdi-view-dashboard-outline"
+        variant="outlined"
+      >
+        <!-- Inside the field; its clicks don't open the list -->
+        <template #append-inner>
+          <Tooltip location="left" :text="t('manageDashboards')">
+            <template #activator="{ props: tooltipProps }">
+              <v-btn
+                :aria-label="t('manageDashboards')"
+                density="comfortable"
+                icon="mdi-cog-outline"
+                size="small"
+                to="/settings/dashboards"
+                variant="text"
+                v-bind="tooltipProps"
+                @click.stop
+                @mousedown.stop
+              />
+            </template>
+          </Tooltip>
+        </template>
+      </v-select>
 
       <!-- The card view's size; a value out of range is taken back into it when the field loses the focus -->
       <v-row v-if="appStore.notesView === 'card'" density="compact">
