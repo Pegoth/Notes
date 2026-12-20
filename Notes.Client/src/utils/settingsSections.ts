@@ -3,6 +3,7 @@
  */
 export const settingsSections = [
   { id: "groups", icon: "mdi-folder-multiple-outline" },
+  { id: "dashboards", icon: "mdi-view-dashboard-outline" },
   { id: "device", icon: "mdi-monitor-cellphone" },
   { id: "account", icon: "mdi-account-outline" },
   { id: "connections", icon: "mdi-connection" },

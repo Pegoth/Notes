@@ -165,14 +165,14 @@
   "title": "Ez az eszköz",
   "subtitle": "Nem kerül át a többi eszközre",
   "view": "Jegyzetek nézete",
-  "viewHint": "A Kártya egyforma méretű kártyák rácsában mutatja a jegyzeteket; a Folyamatos egy oszlopban, teljes egészükben; az Irányítópult ott, ahová elhelyezted őket, legalább 600 px széles képernyőn",
+  "viewHint": "A Kártya egyforma méretű kártyák rácsában mutatja a jegyzeteket; a Folyamatos egy oszlopban, teljes egészükben; az Irányítópult ott, ahová elhelyezte őket, legalább 600 px széles képernyőn",
   "views": {
     "card": "Kártya",
     "continuous": "Folyamatos",
     "dashboard": "Irányítópult"
   },
   "dashboard": "Irányítópult",
-  "dashboardHint": "Az elrendezések közösek az eszközeiden; minden eszköz az itt választottat mutatja",
+  "dashboardHint": "Az elrendezések közösek az eszközein; minden eszköz az itt választottat mutatja",
   "noDashboards": "Még nincs irányítópult",
   "manageDashboards": "Irányítópultok kezelése",
   "defaultName": "Irányítópult",
