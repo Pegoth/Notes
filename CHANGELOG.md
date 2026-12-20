@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.11.0: server and web app (2026-12-20)
+
 - **History in versions** (server and web app): a dot on the History page is now one version with everything a device changed in one go, in notes and in groups. New groups, renamed, hidden and deleted groups, notes moved between groups and pins are recorded too, and a deleted group can be restored together with its notes. The server makes the versions, so the dots stay the same on every device and after logging in again. Deleting something that was just edited makes a version of its own, so it can always be restored.
 - **Restoring and undoing in parts** (web app): the dialogs have a checkbox for the title, the body, the pin and the group of a note, and for the name and the home page setting of a group. When a later edit changed one of them again, the others can still be undone.
 - **How much history is kept** (server): `History:KeepVersions` now counts these versions (dots) instead of the versions of single notes, and `-1` keeps all of them. Nothing else limits the history, neither age nor size.
