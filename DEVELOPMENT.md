@@ -135,7 +135,7 @@ Run the formatting pass after a change, then build, type-check and test again:
 2. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root).
 3. `bun run lint:fix` in `Notes.Client`.
 
-`Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out, and it isn't in the solution, so `jb` doesn't touch it. `jb cleanupcode` moves some `[Theory]` tests above the `[Fact]`s and drops the final newline of C# files; that is expected.
+`Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out (and out of `.claude/`, where Claude Code keeps the worktrees of other sessions), and it isn't in the solution, so `jb` doesn't touch it. `jb cleanupcode` moves some `[Theory]` tests above the `[Fact]`s and drops the final newline of C# files; that is expected.
 
 ### C#
 
