@@ -73,11 +73,11 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
-    '/settings': RouteRecordInfo<
-      '/settings',
-      '/settings',
-      Record<never, never>,
-      Record<never, never>,
+    '/settings/[[section]]': RouteRecordInfo<
+      '/settings/[[section]]',
+      '/settings/:section?',
+      { section?: ParamValueZeroOrOne<true> },
+      { section?: ParamValueZeroOrOne<false> },
       | never
     >,
   }
@@ -141,13 +141,13 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
-    'src/pages/settings.vue': {
+    'src/pages/settings/[[section]].vue': {
       routes:
-        | '/settings'
+        | '/settings/[[section]]'
       views:
         | never
       pathParamNames:
-        | never
+        | 'section'
     }
   }
 

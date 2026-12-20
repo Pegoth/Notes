@@ -61,7 +61,14 @@
       <v-spacer />
       <v-divider />
       <v-list-item link prepend-icon="mdi-history" :title="t('pages./history')" to="/history" />
-      <v-list-item link prepend-icon="mdi-cog-outline" :title="t('pages./settings')" to="/settings" />
+
+      <v-list-item
+        :active="route.name === '/settings/[[section]]'"
+        link
+        prepend-icon="mdi-cog-outline"
+        :title="t('pages./settings')"
+        to="/settings"
+      />
     </v-list>
   </v-navigation-drawer>
 </template>
@@ -83,6 +90,7 @@
   const { t } = useI18n()
   const appStore = useAppStore()
   const notesStore = useNotesStore()
+  const route = useRoute()
   const locale = useLocale()
   const languages = supportedLanguages.map(l => ({ value: l, text: t("language", 1, { locale: l }) }))
 

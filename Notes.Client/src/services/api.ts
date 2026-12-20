@@ -243,7 +243,7 @@ const accountApi = {
 
 // The connected AI apps. All but list and disconnect need a recent password.
 const connectionsApi = {
-  // Settings shows nothing when it fails
+  // Settings shows a failure itself
   async list() {
     const resp = await client.get<ConnectionsResponse>("Connections", { background: true })
     return resp.data

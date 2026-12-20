@@ -46,7 +46,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
 - **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, turn on two-factor authentication, and see and end their sessions on other devices.
 
-  <p><a href="images/admin-users.png"><img src="images/admin-users.png" alt="The Admin page" height="160"></a> <a href="images/settings-sessions.png"><img src="images/settings-sessions.png" alt="The sessions in Settings" height="90"></a> <a href="images/settings-account.png"><img src="images/settings-account.png" alt="Changing the user name and password" height="100"></a></p>
+  <p><a href="images/admin-users.png"><img src="images/admin-users.png" alt="The Admin page" height="160"></a> <a href="images/settings-sessions.png"><img src="images/settings-sessions.png" alt="The sessions in Settings" height="90"></a> <a href="images/settings-account.png"><img src="images/settings-account.png" alt="The user name, password and two-factor authentication in Settings" height="100"></a></p>
 
 - **Two-factor authentication:** each user can turn it on for their own account. Logging in then also needs a code from an authenticator app, such as Google Authenticator or Ente Auth, or one of ten recovery codes (see [Two-factor authentication](#two-factor-authentication)).
 
@@ -160,9 +160,17 @@ Open the server's address in a browser and log in. The page is a progressive web
 
 History shows what changed: a timeline of dots at the top, one for each burst of edits a device made (across notes), coloured by device, with the newest on the right. Selecting a dot shows the notes it changed, added text in green and removed text in red. On each note, **Undo this change** takes back only what that dot did and keeps later edits (when later edits changed the same lines, it says so and offers the other button), and **Restore this version** puts the note back as it was right after the dot. A deleted note's card has **Restore note**. On phones these buttons are icons; a long press shows their names. Each of them shows the result before anything changes, and the result is a new edit, which syncs and can itself be undone. Notes that existed before history was added (1.7.0) start with one version, "Before history".
 
-Settings holds the groups, this device's preferences (card or continuous view; whether a click on a card opens the note or only its Edit button does), the account, the sessions, the connected AI apps (when the server allows them), the sync status and the app's version. Admins also get the Admin page for users.
+Settings has a section for each topic, listed beside the open one, or on phones as the first page:
+- **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
+- **This device:** the card or continuous view, and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
+- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions.
+- **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
+- **Sync:** the sync status, and the space the notes use on the device.
+- **About:** the versions of the server and the app.
 
-<p><a href="images/settings.png"><img src="images/settings.png" alt="The Settings page" height="160"></a></p>
+Admins also get the Admin page for users.
+
+<p><a href="images/settings.png"><img src="images/settings.png" alt="The Account section of Settings" height="160"></a> <a href="images/settings-phone.png"><img src="images/settings-phone.png" alt="The sections of Settings on a phone" height="160"></a></p>
 
 ### Two-factor authentication
 
@@ -183,7 +191,7 @@ How the key is stored, and why encrypting the database matters for it, is in [En
 
 ### Connecting an AI app
 
-An AI app that supports remote MCP servers ("connectors") can work with your notes. You add your Notes server to the app once; the app then opens a page of your server, where you choose what it may do. This needs a server that [allows it](#letting-users-connect-ai-apps): Settings then has a **Connected apps** card with the address and the client IDs to copy.
+An AI app that supports remote MCP servers ("connectors") can work with your notes. You add your Notes server to the app once; the app then opens a page of your server, where you choose what it may do. This needs a server that [allows it](#letting-users-connect-ai-apps): Settings then has a **Connected apps** section with the address and the client IDs to copy.
 
 | App | How to connect |
 |---|---|
@@ -261,9 +269,9 @@ The app needs Android 15 or later. Each `android-v*` release tag builds a signed
 
 <p><a href="images/android-app.png"><img src="images/android-app.png" alt="The Android app" height="160"></a></p>
 
-- **Server:** on its first start the app asks for the address of your Notes server, and checks that a Notes server answers there. To use another one later, open the app's Settings (Settings → Android app → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`. A build can set a server to open without asking (`NotesServerUrl`, see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)).
+- **Server:** on its first start the app asks for the address of your Notes server, and checks that a Notes server answers there. To use another one later, open the app's Settings (Settings → This device → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`. A build can set a server to open without asking (`NotesServerUrl`, see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)).
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
-- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → Android app changes it or turns it off). The refresh button on a widget refreshes it now.
+- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → This device changes it or turns it off). The refresh button on a widget refreshes it now.
 - **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
 
 ## Versions

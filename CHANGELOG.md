@@ -7,6 +7,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 ## Unreleased
 
 - **Two-factor authentication** (server and web app): users can turn it on for their own account in Settings. Logging in then also needs a code from an authenticator app (Google Authenticator, Ente Auth and similar) or one of ten recovery codes, and the later password prompts ask for a code instead. Off by default. Admins can turn it off for a user who lost their app and codes, and the new setting `RESET_TWO_FACTOR` does it for an admin who can't log in. The keys are stored in the database, which is readable without `DATABASE_KEY`.
+- **Settings in sections** (server and web app): Settings is split into Groups, This device, Account, Connected apps, Sync and About, instead of one long page. The sections are listed beside the open one; on phones the list comes first, and Back returns to it. Each section has its own address, such as `/settings/account`. The user name and the password are changed in dialogs.
 
 ## 1.9.0: server and web app (2026-12-19)
 

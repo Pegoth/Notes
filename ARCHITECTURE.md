@@ -221,7 +221,7 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 
 - `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
 - `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`.
-- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
+- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode, `openWithEditOnly`; and `connectionsEnabled`, the server's last answer), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
 - `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions, history grouping, diffs and restores).
 - The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
 
@@ -237,7 +237,7 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
   - 426 updates the service worker (see [PWA](#pwa));
   - requests marked `{ background: true }` (the startup `Auth/Me`, `Info`, sync) raise no alert for network errors, 5xx or 429.
 - `ApiError` lives in `services/apiError.ts`, so the sync code and its tests don't load axios; the engine calls the server through `useApi().syncApi`.
-- **Two-factor authentication** is one row of the Account card (`SettingsTwoFactor`), hidden offline. `TwoFactorSetupDialog` turns it on, `TwoFactorConfirmDialog` turns it off or replaces the recovery codes, and `TwoFactorCodeField` is the code input everywhere, with its switch to a recovery code. `QrCode` draws the QR code from `uqr`'s matrix in the page, so the key goes nowhere else.
+- **Two-factor authentication** is one row of the Account card in Settings (`SettingsTwoFactor`), hidden offline. `TwoFactorSetupDialog` turns it on, `TwoFactorConfirmDialog` turns it off or replaces the recovery codes, and `TwoFactorCodeField` is the code input everywhere, with its switch to a recovery code. `QrCode` draws the QR code from `uqr`'s matrix in the page, so the key goes nowhere else.
 - `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters). Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and emptied fields show "required" again.
 
 ### Local database
@@ -306,11 +306,17 @@ The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are p
 - **Diffs** (`utils/noteDiff.ts`): text by line with `diffComm`, a line replaced by one sharing a word shown changed in place with its words marked (words, spaces and punctuation compared apart); checklists by entry id in the newer order, removed entries where they were, with text, tick and move marks (a move: another parent, or outside the longest common order); collapsing isn't a change; a type change is the old content removed and the new added. `HistoryDiff` draws raw text (tags as typed, never `v-html`) and folds runs of unchanged rows, which a click opens.
 - **Restore** (`HistoryRestoreDialog`, `utils/historyRestore.ts`): the dialog previews the note now against the result before anything is written. **Undo this change** (Edited cards of live notes only: undoing a creation would be a delete, which the notes view does) is `mergeNote` with base = the note after the dot, local = the note now, server = the note before it; it refuses when later edits changed the same or adjacent lines, the title the dot renamed, an entry the dot added, removed, edited or ticked (the checklist merge would keep those silently), or the type, and then offers **Restore this version**, which takes the note as it was after the dot (on every card but Deleted and the unsynced dot). Both are one `updateNote` of the content, so they sync and become a version of their own; pin, group and order stay. A Deleted card has **Restore note** while the note isn't live, and any card of a note that isn't live brings it back: `restoreNote` (`db/database.ts`) undoes an unconfirmed local delete in place, or adds the record with its own id, its placement (its group if still live) and a tombstone `base` at the delete's revision, so the push is an update of the tombstone, which the server records as Restored. A note the server has purged meanwhile is created again; one another device restored first conflicts and merges as usual.
 
+### Settings page
+
+- `pages/settings/[[section]].vue` is the whole page: the sections are in `utils/settingsSections.ts`, whose ids are also their addresses (`/settings/account`), and `SettingsSection` draws the cards (`Settings*`) of one. From 960 px the list stands beside the open section, and `/settings` shows the first one. Below that `/settings` is the list, and a section has a button back to it, which goes back in the history when the list was the previous page. An unknown section goes to `/settings`.
+- Connected apps is listed only when the server has the feature. The page asks on every visit and keeps the answer (`connectionsEnabled` in the app store), so the list doesn't change while it is being used, nor offline.
+- `SettingsRow` is a setting with its value and its buttons (the Account card). Changing the user name and the password are dialogs (`ChangeUserNameDialog`, `ChangePasswordDialog`). A password change, and turning two-factor authentication on when it logs out the other devices, load the sessions below again.
+
 ### Connected apps
 
 - `pages/connect.vue` is the consent page. It takes the request from its address unchanged and shows the app's name and host, the connection's name and the permissions. Its error views come from a fixed list, never from the address, which anyone can write. A cancelled password prompt leaves Deny and Retry.
 - `ConnectionPermissions` is the permission form of both the consent page and `ConnectionDialog` (which edits a connection or creates a token); its rules are in `utils/connectionPermissions.ts`. The levels are sets of actions: the server knows only the actions. Changing a switch makes the level Custom and turns no other switch on, and picking Custom keeps the switches and adds the two history ones.
-- `SettingsConnections` shows itself only when the server says that the feature is on, so it is hidden offline. The token of `AccessTokenDialog` is dropped when the dialog closes.
+- Settings lists Connected apps only where the server has the feature (see [Settings page](#settings-page)). Opened by its address elsewhere, `SettingsConnections` says that the feature is off, and offline that it couldn't be loaded. The token of `AccessTokenDialog` is dropped when the dialog closes.
 
 ### Checklist editor
 
@@ -363,7 +369,7 @@ Formats are tags in the text of a note or entry (the syntax is in [README.md](RE
 `Bridge/NativeBridge` is a `WebMessageListener` registered as `window.NotesNative` for the server's origin only (`Bridge/BridgeMessages.cs`; the web side is `services/native.ts`). Messages are JSON with a `type`, handled one at a time off the UI thread.
 - **Web → app:** `hello`, `snapshot {data, pending}`, `setDeviceToken {sessionId, token}`, `clearDeviceToken`, `theme {dark}`, `locale {locale}`, `setWidgetRefresh {minutes}`, `loggedIn`, `openNativeSettings`, `noteDialog {open}`.
 - **App → web:** `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes}`, `openNote {id}`, `openGroup {id}`, `deviceTokenInvalid`, `syncNow`, `back`.
-- `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`) only inside the app.
+- `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`, in This device) only inside the app.
 - Inside the app the login page waits up to 1 s for the hello and sends `kind: "App"` and the device name. The web app mints the widget token (`ensureDeviceToken`) after the hello, after every login, on `syncNow` and on `deviceTokenInvalid`, while online and signed in. It sends the snapshot (the widget data built from the local database, plus whether anything is unsynced) 1 s after the data changes, only when it differs.
 - Widget taps carry a `noteId` or `groupId`: on a cold start they become the page's address, otherwise `openNote`/`openGroup` over the bridge. The editor syncs once before saying a note doesn't exist, because a widget may name a note this device hasn't pulled yet.
 

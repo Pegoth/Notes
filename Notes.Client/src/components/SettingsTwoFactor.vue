@@ -1,11 +1,6 @@
 <template>
   <!-- Offline it stays hidden: whether it is on isn't known -->
-  <div v-if="status" class="d-flex flex-wrap align-center ga-2">
-    <div class="two-factor__text">
-      <div class="text-title-small">{{ t("title") }}</div>
-      <div class="text-body-small text-medium-emphasis">{{ details }}</div>
-    </div>
-
+  <SettingsRow v-if="status" icon="mdi-shield-key-outline" :subtitle="details" :title="t('title')">
     <template v-if="status.enabled">
       <v-btn :text="t('replace')" variant="text" @click="startConfirm('replace')" />
       <v-btn color="error" :text="t('turnOff')" variant="text" @click="startConfirm('disable')" />
@@ -22,7 +17,7 @@
 
     <TwoFactorSetupDialog v-model="setupVisible" :setup="setup" @enabled="onEnabled" />
     <TwoFactorConfirmDialog v-model="confirmVisible" :action="action" />
-  </div>
+  </SettingsRow>
 </template>
 
 <script setup lang="ts">
@@ -88,12 +83,6 @@
 
   onMounted(load)
 </script>
-
-<style scoped>
-  .two-factor__text {
-    flex: 1 1 240px;
-  }
-</style>
 
 <i18n lang="json" locale="en">
 {

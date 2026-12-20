@@ -49,8 +49,7 @@
 </template>
 
 <script setup lang="ts">
-  import { currentDatabase, MetaKeys } from "@/db/database.ts"
-  import { useLiveQuery } from "@/db/useLiveQuery.ts"
+  import { useLastSyncAt } from "@/composables/useLastSyncAt.ts"
   import { isNativeApp } from "@/services/native.ts"
   import {
     isStoragePersisted,
@@ -68,10 +67,9 @@
   const { t, d, locale } = useI18n()
   const notesStore = useNotesStore()
   const syncStore = useSyncStore()
-  const db = currentDatabase()
-  const lastSyncAt = useLiveQuery(async() => (await db.meta.get(MetaKeys.lastSyncAt))?.value as string | undefined, undefined)
+  const lastSyncAt = useLastSyncAt()
 
-  const lastSyncText = computed(() => lastSyncAt.value ? d(new Date(lastSyncAt.value), "shortDateTime") : t("never"))
+  const lastSyncText = computed(() => lastSyncAt.value ? d(lastSyncAt.value, "shortDateTime") : t("never"))
   const requesting = ref(false)
 
   const storageText = computed(() => {
