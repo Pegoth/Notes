@@ -10,4 +10,6 @@ public class SyncPushResponse
     public required GroupSyncResultData[] Groups { get; set; }
 
     public required NoteSyncResultData[] Notes { get; set; }
+
+    public required DashboardSyncResultData[] Dashboards { get; set; }
 }

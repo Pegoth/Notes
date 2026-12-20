@@ -76,8 +76,9 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
                                        access.SessionId,
                                        new()
                                        {
-                                           Groups = groups,
-                                           Notes  = notes
+                                           Groups     = groups,
+                                           Notes      = notes,
+                                           Dashboards = []
                                        },
                                        cancellationToken);
 

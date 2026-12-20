@@ -17,4 +17,6 @@ public class SyncPullResponse
     public required GroupData[] Groups { get; set; }
 
     public required NoteData[] Notes { get; set; }
+
+    public required DashboardData[] Dashboards { get; set; }
 }

@@ -85,4 +85,38 @@ public static class Changes
             collapsed,
             children
         };
+
+    public static object Dashboard
+    (
+        Guid     id,
+        string   name         = "Desk",
+        long?    baseRevision = null,
+        bool     deleted      = false,
+        string   sortKey      = "a",
+        int      columns      = 4,
+        int      rows         = 3,
+        object[]? items       = null
+    )
+        => new
+        {
+            id,
+            baseRevision,
+            deleted,
+            name,
+            sortKey,
+            columns,
+            rows,
+            items = items ?? []
+        };
+
+    public static object Tile(Guid noteId, int x = 0, int y = 0, int width = 1, int height = 1, Guid? page = null)
+        => new
+        {
+            page,
+            noteId,
+            x,
+            y,
+            width,
+            height
+        };
 }

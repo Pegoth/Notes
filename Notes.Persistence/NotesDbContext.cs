@@ -52,6 +52,10 @@ public class NotesDbContext : DbContext
 
     public DbSet<NoteEntryDbo> NoteEntries { get; set; } = null!;
 
+    public DbSet<DashboardDbo> Dashboards { get; set; } = null!;
+
+    public DbSet<DashboardItemDbo> DashboardItems { get; set; } = null!;
+
     public DbSet<VersionDbo> Versions { get; set; } = null!;
 
     public DbSet<VersionNoteDbo> VersionNotes { get; set; } = null!;
