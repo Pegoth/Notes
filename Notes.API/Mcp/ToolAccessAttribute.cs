@@ -9,6 +9,11 @@ namespace Notes.API.Mcp;
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class ToolAccessAttribute : Attribute
 {
+    /// <summary>
+    ///     When given, the connection also needs at least one of these.
+    /// </summary>
+    public ConnectionAction[] AndOneOf { get; set; } = [];
+
     private readonly ConnectionAction? _action;
 
     public ToolAccessAttribute()
@@ -21,5 +26,5 @@ public sealed class ToolAccessAttribute : Attribute
     }
 
     public bool IsAllowed(ConnectorAccess access)
-        => _action is not {} action || access.Can(action);
+        => (_action is not {} action || access.Can(action)) && (AndOneOf.Length == 0 || AndOneOf.Any(access.Can));
 }

@@ -51,7 +51,7 @@ public sealed class GroupTools(ConnectorGroupsService groups)
 
     [ToolAccess(ConnectionAction.DeleteGroups)]
     [McpServerTool(Name = "delete_group", Title = "Delete a group", Destructive = true, OpenWorld = false)]
-    [Description("Deletes a group. Its notes are kept, without a group. This can't be undone.")]
+    [Description("Deletes a group. Its notes are kept, without a group. The user can bring it back, with its notes, from the app's History page for some time.")]
     public Task<GroupSummaryData> Delete(Guid groupId, CancellationToken cancellationToken = default)
         => groups.Delete(groupId, cancellationToken);
 }

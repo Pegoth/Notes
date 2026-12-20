@@ -69,6 +69,22 @@ public class McpAccessTests
     private static async Task DeleteGroup(HttpClient client, Guid id)
         => await client.Push([Changes.Group(id, "", (await client.Pull(0)).Groups.Single(g => g.Id == id).Revision, true)]);
 
+    /// <summary>
+    ///     Three groups as in <see cref="Setup" />, with a connection that may do everything, or only the given actions, in all of them.
+    /// </summary>
+    private async Task<(HttpClient Client, McpSession Session)> SetupOpen(NotesApiFactory factory, GroupAccess ungrouped = GroupAccess.Full, params ConnectionAction[] actions)
+    {
+        var (client, session) = await Setup(factory);
+        await session.DisposeAsync();
+        return (client, await McpSession.Connect(factory,
+                                                 client,
+                                                 Permissions(actions.Length == 0
+                                                                 ? null
+                                                                 : actions,
+                                                             GroupAccess.Full,
+                                                             ungrouped)));
+    }
+
     private static async Task<string[]> GetVersionTitles(McpSession session, object? arguments = null)
         => (await session.Call<VersionListResponse>("list_versions", arguments)).Versions.Select(v => v.Title).ToArray();
 
@@ -109,6 +125,40 @@ public class McpAccessTests
 
         var permissions = Assert.Single((await client.GetConnections()).Connections).Permissions;
         Assert.Equal(GroupAccess.Full, permissions.Groups.Single(g => g.GroupId == created.Id).Access);
+    }
+
+    [Fact]
+    public async Task GroupHistory_FollowsTheAccess()
+    {
+        await using var factory = new NotesApiFactory();
+        var (client, session) = await Setup(factory);
+        await using var _ = session;
+
+        factory.Clock.Advance(TimeSpan.FromMinutes(20));
+        var groups = (await client.Pull(0)).Groups.ToDictionary(g => g.Id, g => g.Revision);
+        await client.Push([Changes.Group(_open, "Opened", groups[_open], hiddenFromHome: true, sortKey: "a1"), Changes.Group(_hidden, "Secret", groups[_hidden], sortKey: "a2")]);
+        await DeleteGroup(client, _readOnly);
+
+        var versions = (await session.Call<GroupVersionListResponse>("list_group_versions")).Versions;
+        Assert.Equal([(VersionKind.Deleted, "Read only"), (VersionKind.Edited, "Opened"), (VersionKind.Created, "Read only"), (VersionKind.Created, "Open")], versions.Select(v => (v.Kind, v.Name)));
+        Assert.Equal(("Open", true), (versions[1].PreviousName, versions[1].HiddenFromHome));
+        Assert.Equal(2, (await session.Call<GroupVersionListResponse>("list_group_versions", new { groupId = _readOnly })).Versions.Length);
+        Assert.Equal(NoGroup, await session.CallError("list_group_versions", new { groupId = _hidden }));
+        Assert.Equal(NoGroup, await session.CallError("list_group_versions", new { groupId = Guid.NewGuid() }));
+
+        var secret = (await client.PullHistory()).Groups.First(c => c.GroupId == _hidden).Id;
+        Assert.Contains("no group version", await session.CallError("restore_group_version", new { versionId = secret }));
+        Assert.Contains("may only read", await session.CallError("restore_group_version", new { versionId    = versions[0].VersionId }));
+
+        // Only the name of the first version
+        var restored = await session.Call<GroupRestoredResponse>("restore_group_version",
+                                                                 new
+                                                                 {
+                                                                     versionId = versions[3].VersionId,
+                                                                     parts     = new[] { "Name" }
+                                                                 });
+
+        Assert.Equal(("Open", true, 0), (restored.Group.Name, restored.Group.HiddenFromHome, restored.NotesPutBack));
     }
 
     [Fact]
@@ -500,6 +550,62 @@ public class McpAccessTests
     }
 
     [Fact]
+    public async Task RestoreGroup_BringsItBackWithItsNotes()
+    {
+        await using var factory = new NotesApiFactory();
+        var (client, session) = await SetupOpen(factory);
+        await using var _ = session;
+
+        var stays   = await AddNote(client, _open, "Stays");
+        var moved   = await AddNote(client, _open, "Moved");
+        var deleted = await AddNote(client, _open, "Deleted");
+        var loose   = await AddNote(client, null, "Loose");
+        await DeleteGroup(client, _open);
+        await EditNote(client, moved, "Text", _hidden);
+        await DeleteNote(client, deleted);
+
+        var version = Assert.Single((await session.Call<GroupVersionListResponse>("list_group_versions", new { kind = "Deleted" })).Versions);
+        Assert.Equal((_open, "Open", "Web browser", true), (version.GroupId, version.Name, version.Device, version.GroupDeleted));
+
+        var restored = await session.Call<GroupRestoredResponse>("restore_group_version", new { versionId = version.VersionId });
+
+        Assert.Equal((_open, "Open", 1, 1), (restored.Group.Id, restored.Group.Name, restored.Group.Notes, restored.NotesPutBack));
+        Assert.Null(restored.NotesLeftOut);
+        var pull = await client.Pull(0);
+        Assert.Equal("a1", pull.Groups.Single(g => g.Id == _open).SortKey);
+        Assert.Equal([(stays, (Guid?) _open), (moved, _hidden), (loose, null)], pull.Notes.Select(n => (n.Id, n.GroupId)).OrderBy(n => n.Id));
+
+        // One version holds the group and its notes
+        var history = await client.PullHistory();
+        Assert.Equal((1, 1), (history.Versions[0].GroupCount, history.Versions[0].NoteCount));
+    }
+
+    [Fact]
+    public async Task RestoreGroup_KeepsToTheAccess()
+    {
+        await using var factory = new NotesApiFactory();
+        var (client, session) = await SetupOpen(factory, GroupAccess.Read, ConnectionAction.RestoreVersions, ConnectionAction.DeleteGroups);
+
+        await AddNote(client, _open, "Stays");
+        await DeleteGroup(client, _open);
+        var history = await client.PullHistory();
+        var open    = history.Groups.Single(c => c.Kind is VersionChangeKind.Deleted).Id;
+
+        // The notes outside the groups are read only
+        var restored = await session.Call<GroupRestoredResponse>("restore_group_version", new { versionId = open });
+        Assert.Equal(0, restored.NotesPutBack);
+        Assert.Contains("1 of its notes", restored.NotesLeftOut);
+
+        // A live group needs another permission
+        Assert.Contains("change groups", await session.CallError("restore_group_version", new { versionId = open }));
+        await session.DisposeAsync();
+
+        await DeleteGroup(client, _open);
+        await using var manager = await McpSession.Connect(factory, client, Permissions([ConnectionAction.RestoreVersions, ConnectionAction.ManageGroups]));
+        Assert.Contains("permission to delete", await manager.CallError("restore_group_version", new { versionId = open }));
+    }
+
+    [Fact]
     public async Task Restore_BringsADeletedNoteBack()
     {
         await using var factory = new NotesApiFactory();
@@ -531,7 +637,7 @@ public class McpAccessTests
         var created = (await client.PullHistory()).Notes.Single().Id;
         factory.Clock.Advance(TimeSpan.FromMinutes(20));
 
-        // Turned into a text, moved and pinned meanwhile
+        // Turned into a text, moved and pinned meanwhile. Its place in the order stays
         var revision = (await client.Pull(0)).Notes.Single().Revision;
         await client.Push(notes:
         [
@@ -555,10 +661,117 @@ public class McpAccessTests
         var note = (await client.Pull(0)).Notes.Single();
         Assert.Equal(("Before", NoteType.Checklist, null), (note.Title, note.Type, note.Text));
         Assert.Equal((item, true), (note.Items!.Single().Id, note.Items!.Single().Checked));
-        Assert.Equal((_open, "a7", true), (note.GroupId, note.SortKey, note.Pinned));
+        Assert.Equal((null, "a7", false), (note.GroupId, note.SortKey, note.Pinned));
 
         var history = await client.PullHistory();
         Assert.Equal((VersionChangeKind.Edited, "Script"), (history.Notes[^1].Kind, history.Versions[0].DeviceName));
+    }
+
+    [Fact]
+    public async Task Restore_LeavesOutWhatItMayNotChange()
+    {
+        await using var factory = new NotesApiFactory();
+        var (client, session) = await SetupOpen(factory, actions: ConnectionAction.RestoreVersions);
+        await using var _    = session;
+        await using var full = await McpSession.Connect(factory, client);
+
+        var id = await AddNote(client, _open, "Old");
+        factory.Clock.Advance(TimeSpan.FromMinutes(20));
+        await client.Push(notes: [Changes.Note(id, (await client.Pull(0)).Cursor, "New", groupId: _hidden, pinned: true)]);
+        var version = (await client.PullHistory()).Notes[0].Id;
+
+        // Without the permission to organize
+        var restored = await session.Call<NoteRestoredResponse>("restore_version", new { versionId = version });
+        Assert.Equal(2, restored.LeftOut!.Length);
+        Assert.All(restored.LeftOut, m => Assert.Contains("organize notes", m));
+        var note = (await client.Pull(0)).Notes.Single();
+        Assert.Equal(("Old", _hidden, true), (note.Title, note.GroupId, note.Pinned));
+
+        // Into a group that is gone
+        await DeleteGroup(client, _open);
+        restored = await full.Call<NoteRestoredResponse>("restore_version", new { versionId = version });
+        Assert.Equal("Group: the group it was in is gone.", Assert.Single(restored.LeftOut!));
+        note = (await client.Pull(0)).Notes.Single();
+        Assert.Equal((_hidden, false), (note.GroupId, note.Pinned));
+    }
+
+    [Fact]
+    public async Task Restore_TakesOnlyTheGivenParts()
+    {
+        await using var factory = new NotesApiFactory();
+        var (client, session) = await SetupOpen(factory);
+        await using var _ = session;
+
+        var id = await AddNote(client, _open, "Old", "1");
+        factory.Clock.Advance(TimeSpan.FromMinutes(20));
+        await client.Push(notes:
+        [
+            Changes.Note(id,
+                         (await client.Pull(0)).Cursor,
+                         "New",
+                         "2",
+                         _hidden,
+                         pinned: true)
+        ]);
+
+        var versions = (await session.Call<VersionListResponse>("list_versions", new { noteId = id })).Versions;
+        Assert.Equal([NotePart.Title, NotePart.Body, NotePart.Pin, NotePart.Group], versions[0].Changed);
+        Assert.Null(versions[1].Changed);
+
+        // The note before and after the change
+        var after = await session.Call<VersionResponse>("get_version", new { versionId = versions[0].VersionId });
+        var before = await session.Call<VersionResponse>("get_version",
+                                                         new
+                                                         {
+                                                             versionId = versions[0].VersionId,
+                                                             before    = true
+                                                         });
+
+        Assert.Equal(("2", _hidden, true), (after.Content.Text, after.GroupId, after.Pinned));
+        Assert.Equal(("1", _open, false), (before.Content.Text, before.GroupId, before.Pinned));
+        Assert.Contains("nothing before",
+                        await session.CallError("get_version",
+                                                new
+                                                {
+                                                    versionId = versions[1].VersionId,
+                                                    before    = true
+                                                }));
+
+        await Restore("Title", "Pin");
+        await AssertNote("Old", "2", _hidden, false);
+        await Restore("Group");
+        await AssertNote("Old", "2", _open, false);
+        await Restore("Body");
+        await AssertNote("Old", "1", _open, false);
+        Assert.Contains("at least one", await session.CallError("restore_version", Arguments()));
+
+        // A list of versions tells a move from an edit
+        factory.Clock.Advance(TimeSpan.FromMinutes(20));
+        await session.Change("organize_note",
+                             new
+                             {
+                                 noteId = id,
+                                 group  = _hidden.ToString()
+                             });
+
+        versions = (await session.Call<VersionListResponse>("list_versions", new { noteId = id })).Versions;
+        Assert.Equal([NotePart.Group], versions[0].Changed);
+
+        async Task Restore(params string[] parts)
+            => Assert.Null((await session.Call<NoteRestoredResponse>("restore_version", Arguments(parts))).LeftOut);
+
+        object Arguments(params string[] parts)
+            => new
+            {
+                versionId = versions[1].VersionId,
+                parts
+            };
+
+        async Task AssertNote(string title, string text, Guid? group, bool pinned)
+            => Assert.Equal((title, text, group, pinned),
+                            (await client.Pull(0)).Notes.Single() is var note
+                                ? (note.Title, note.Text, note.GroupId, note.Pinned)
+                                : default);
     }
 
     [Fact]

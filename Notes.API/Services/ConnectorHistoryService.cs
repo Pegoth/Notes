@@ -19,6 +19,8 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
 {
     public const int MaxVersionsPerPage = 100;
 
+    private const string NotAllowedToOrganize = "the user hasn't allowed this connection to organize notes.";
+
     public async Task<VersionListResponse> List
     (
         Guid?             noteId,
@@ -56,6 +58,11 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                                                            c.Before!.GroupId,
                                                            c.After!.GroupId,
                                                            c.After.Title ?? c.Before.Title,
+                                                           c.Before.Title,
+                                                           c.After.Pinned != c.Before.Pinned,
+
+                                                           // The body is there once when it didn't change
+                                                           c.After.Text != null || c.After.Items != null,
                                                            c.Version!.SessionId,
                                                            c.Version.SessionKind,
                                                            c.Version.DeviceName,
@@ -77,27 +84,44 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
         };
     }
 
-    public async Task<VersionResponse> Get(long id, int offset, CancellationToken cancellationToken)
+    /// <param name="id">The version's id.</param>
+    /// <param name="before">Whether to read the note as it was before the change.</param>
+    /// <param name="offset">Where the page of the content starts.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    public async Task<VersionResponse> Get(long id, bool before, int offset, CancellationToken cancellationToken)
     {
         var access = await store.GetAccess(cancellationToken);
-        var (version, snapshot, note) = await GetVersion(access, id, cancellationToken);
+        var (version, noteBefore, noteAfter, note) = await GetVersion(access, id, cancellationToken);
+        var snapshot = (before
+                            ? noteBefore
+                            : noteAfter ?? noteBefore)
+                    ?? throw new ConnectorException("There is nothing before this version: it created the note or brought it back.");
+
         return new()
         {
             Version = ToSummary(version, note, access),
             Type    = snapshot.Type,
+            GroupId = snapshot.GroupId,
+            Pinned  = snapshot.Pinned,
             Content = ConnectorNotesService.GetContent(snapshot.Text, snapshot.Items, offset)
         };
     }
 
     /// <summary>
-    ///     Gives a note the content of one of its versions, as a new edit. The pin, the group and the order stay. A deleted note comes back where it was.
+    ///     Makes a note, or parts of it, as it was in one of its versions, as a new edit. The order stays. A deleted note comes back with its title and body in any case.
     /// </summary>
-    public async Task<NoteChangedResponse> Restore(long id, CancellationToken cancellationToken)
+    public async Task<NoteRestoredResponse> Restore(long id, NotePart[]? parts, CancellationToken cancellationToken)
     {
-        var access = await store.GetAccess(cancellationToken);
+        parts ??= Enum.GetValues<NotePart>();
+        if (parts.Length == 0)
+            throw new ConnectorException("Give at least one part to restore.");
+
+        var access  = await store.GetAccess(cancellationToken);
+        var leftOut = new List<string>();
         var note = await ConnectorStore.Retry(async () =>
         {
-            var (version, snapshot, state) = await GetVersion(access, id, cancellationToken);
+            leftOut.Clear();
+            var (version, before, after, state) = await GetVersion(access, id, cancellationToken);
             if (!access.CanWrite(state.GroupId))
                 throw new ConnectorException(state.GroupId is null
                                                  ? "This connection may only read the notes without a group."
@@ -112,18 +136,42 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
             if (stored is null || stored.DeletedAt is not null != state.Deleted || !state.Deleted && stored.GroupId != state.GroupId)
                 return null;
 
-            var change = ConnectorStore.ToChange(stored);
-            if (state.Deleted)
+            var change   = ConnectorStore.ToChange(stored);
+            var snapshot = (after ?? before)!;
+            if (state.Deleted || parts.Contains(NotePart.Title))
+                change.Title = snapshot.Title;
+
+            if (state.Deleted || parts.Contains(NotePart.Body))
             {
-                change.GroupId = await GetRestoreGroup(access, state.GroupId, cancellationToken);
-                change.SortKey = state.SortKey;
-                change.Pinned  = state.Pinned;
+                change.Type  = snapshot.Type;
+                change.Text  = snapshot.Text;
+                change.Items = snapshot.Items;
             }
 
-            change.Type  = snapshot.Type;
-            change.Title = snapshot.Title;
-            change.Text  = snapshot.Text;
-            change.Items = snapshot.Items;
+            if (state.Deleted)
+            {
+                // Back where it was deleted, if that is wanted. Being put there isn't organizing
+                change.SortKey = state.SortKey;
+                change.Pinned  = parts.Contains(NotePart.Pin) && state.Pinned;
+                change.GroupId = await GetRestoreGroup(access,
+                                                       parts.Contains(NotePart.Group)
+                                                           ? state.GroupId
+                                                           : null,
+                                                       cancellationToken);
+            }
+
+            if (parts.Contains(NotePart.Pin) && change.Pinned != snapshot.Pinned)
+                if (access.Can(ConnectionAction.OrganizeNotes))
+                    change.Pinned = snapshot.Pinned;
+                else
+                    leftOut.Add($"Pin: {NotAllowedToOrganize}");
+
+            if (parts.Contains(NotePart.Group) && change.GroupId != snapshot.GroupId)
+                if (await GetMoveProblem(access, snapshot.GroupId, cancellationToken) is {} problem)
+                    leftOut.Add($"Group: {problem}");
+                else
+                    change.GroupId = snapshot.GroupId;
+
             return await store.TryPushNote(change, cancellationToken);
         });
 
@@ -131,40 +179,76 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
         {
             NoteId   = note.Id,
             Title    = note.Title,
-            Revision = note.Revision
+            Revision = note.Revision,
+            LeftOut = leftOut.Count == 0
+                          ? null
+                          : leftOut.ToArray()
         };
     }
+
+    /// <summary>
+    ///     Why a note can't go back to the group it was in, or null when it can.
+    /// </summary>
+    private async Task<string?> GetMoveProblem(ConnectorAccess access, Guid? groupId, CancellationToken cancellationToken)
+    {
+        if (!access.Can(ConnectionAction.OrganizeNotes))
+            return NotAllowedToOrganize;
+
+        if (!access.CanWrite(groupId))
+            return groupId is null
+                       ? "this connection may not put notes outside the groups."
+                       : "this connection may only read the group it was in.";
+
+        return groupId is null || await IsLive(access, groupId.Value, cancellationToken)
+                   ? null
+                   : "the group it was in is gone.";
+    }
+
+    private Task<bool> IsLive(ConnectorAccess access, Guid groupId, CancellationToken cancellationToken)
+        => db.Groups.AnyAsync(g => g.Id == groupId && g.UserId == access.UserId && g.DeletedAt == null, cancellationToken);
 
     /// <summary>
     ///     The group a deleted note goes back to: the one it was deleted from, or none when that is gone.
     /// </summary>
     private async Task<Guid?> GetRestoreGroup(ConnectorAccess access, Guid? groupId, CancellationToken cancellationToken)
     {
-        if (groupId is null || await db.Groups.AnyAsync(g => g.Id == groupId && g.UserId == access.UserId && g.DeletedAt == null, cancellationToken))
+        if (groupId is not null && await IsLive(access, groupId.Value, cancellationToken))
             return groupId;
 
-        return access.CanWrite(null)
-                   ? null
-                   : throw new ConnectorException("The note's group is gone, and this connection may not put notes outside the groups.");
+        if (access.CanWrite(null))
+            return null;
+
+        throw new ConnectorException(groupId is null
+                                         ? "This connection may not put notes outside the groups."
+                                         : "The note's group is gone, and this connection may not put notes outside the groups.");
     }
 
     /// <summary>
-    ///     A version with the note as it was after the change, or before it for a delete.
+    ///     A version with the note before and after the change. One of them is null when the version created, restored or deleted it.
     /// </summary>
-    private async Task<(VersionRow Version, NoteSnapshotData Snapshot, NoteState Note)> GetVersion(ConnectorAccess access, long id, CancellationToken cancellationToken)
+    private async Task<(VersionRow Version, NoteSnapshotData? Before, NoteSnapshotData? After, NoteState Note)> GetVersion
+    (
+        ConnectorAccess   access,
+        long              id,
+        CancellationToken cancellationToken
+    )
     {
         var change = await db.VersionNotes
                              .Include(c => c.Version)
                              .FirstOrDefaultAsync(c => c.Id == id && c.Version!.UserId == access.UserId && c.Kind != VersionChangeKind.Unchanged, cancellationToken);
 
-        if (change is { Version: {} version } && HistoryMaps.ToData(HistoryMaps.GetAfter(change) ?? change.Before) is {} snapshot)
+        if (change is { Version: {} version })
         {
+            var after = HistoryMaps.GetAfter(change);
             var row = new VersionRow(change.Id,
                                      change.NoteId,
                                      change.Kind,
                                      change.Before?.GroupId,
                                      change.After?.GroupId,
-                                     snapshot.Title,
+                                     (after ?? change.Before)!.Title,
+                                     change.Before?.Title,
+                                     change.After?.Pinned != change.Before?.Pinned,
+                                     change.After is { Text: not null } or { Items: not null },
                                      version.SessionId,
                                      version.SessionKind,
                                      version.DeviceName,
@@ -173,7 +257,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
 
             var notes = await GetNotes(access, change.NoteId, cancellationToken);
             if (CanRead(access, row) && notes.TryGetValue(change.NoteId, out var note))
-                return (row, snapshot, note);
+                return (row, HistoryMaps.ToData(change.Before), HistoryMaps.ToData(after), note);
         }
 
         throw new ConnectorException("There is no version with this id.");
@@ -217,21 +301,47 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
             NoteId           = version.NoteId,
             Title            = version.Title,
             Kind             = (VersionKind) version.Kind,
-            Device           = version.DeviceName ?? GetDevice(version.SessionKind),
+            Changed          = GetChanged(version),
+            Device           = GetDevice(version.DeviceName, version.SessionKind),
             ByThisConnection = version.SessionId == access.SessionId,
             StartedAt        = version.CreatedAt,
             EndedAt          = version.UpdatedAt,
             NoteDeleted      = note.Deleted
         };
 
-    private static string? GetDevice(SessionKind? kind)
-        => kind switch
-        {
-            SessionKind.Web       => "Web browser",
-            SessionKind.App       => "Android app",
-            SessionKind.Connector => "Connected app",
-            _                     => null
-        };
+    private static NotePart[]? GetChanged(VersionRow version)
+    {
+        if (version.Kind is not VersionChangeKind.Edited)
+            return null;
+
+        var parts = new List<NotePart>();
+        if (version.Title != version.TitleBefore)
+            parts.Add(NotePart.Title);
+
+        if (version.BodyChanged)
+            parts.Add(NotePart.Body);
+
+        if (version.PinChanged)
+            parts.Add(NotePart.Pin);
+
+        if (version.GroupBefore != version.GroupAfter)
+            parts.Add(NotePart.Group);
+
+        return parts.ToArray();
+    }
+
+    /// <summary>
+    ///     What made a version, as the app's History calls it.
+    /// </summary>
+    public static string? GetDevice(string? name, SessionKind? kind)
+        => name
+        ?? kind switch
+           {
+               SessionKind.Web       => "Web browser",
+               SessionKind.App       => "Android app",
+               SessionKind.Connector => "Connected app",
+               _                     => null
+           };
 
     /// <summary>
     ///     Where a note is now, or was when it was deleted.
@@ -249,6 +359,9 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
         Guid?             GroupBefore,
         Guid?             GroupAfter,
         string            Title,
+        string?           TitleBefore,
+        bool              PinChanged,
+        bool              BodyChanged,
         uint?             SessionId,
         SessionKind?      SessionKind,
         string?           DeviceName,

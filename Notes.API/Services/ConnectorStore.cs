@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Notes.API.Interfaces;
 using Notes.API.Models.Connections;
 using Notes.API.Models.Requests.Sync.Sub;
+using Notes.API.Models.Responses.Mcp.Sub;
 using Notes.API.Models.Responses.Sync;
 using Notes.API.Models.Responses.Sync.Enums;
 using Notes.API.Models.Responses.Sync.Sub;
@@ -62,7 +63,10 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
         throw new ConnectorException("Another device keeps changing this at the same time. Try again in a moment.");
     }
 
-    private async Task<SyncPushResponse> Push(GroupChangeData[] groups, NoteChangeData[] notes, CancellationToken cancellationToken)
+    /// <summary>
+    ///     Saves changes of groups and notes together. The caller checks the access and the results.
+    /// </summary>
+    public async Task<SyncPushResponse> Push(GroupChangeData[] groups, NoteChangeData[] notes, CancellationToken cancellationToken)
     {
         var access = await GetAccess(cancellationToken);
 
@@ -292,5 +296,21 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
             await edit(change);
             return await TryPushGroup(change, cancellationToken);
         });
+
+    /// <summary>
+    ///     A group that the connection may change, as just saved.
+    /// </summary>
+    public async Task<GroupSummaryData> ToSummary(GroupData group, CancellationToken cancellationToken)
+        => new()
+        {
+            Id             = group.Id,
+            Name           = group.Name,
+            Notes          = await CountNotes(group.Id, cancellationToken),
+            HiddenFromHome = group.HiddenFromHome,
+            CanChange      = true
+        };
+
+    public Task<int> CountNotes(Guid groupId, CancellationToken cancellationToken)
+        => db.Notes.CountAsync(n => n.GroupId == groupId && n.DeletedAt == null, cancellationToken);
     #endregion
 }

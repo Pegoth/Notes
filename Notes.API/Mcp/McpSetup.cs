@@ -84,7 +84,8 @@ public static class McpSetup
                 .AddScoped<ConnectorStore>()
                 .AddScoped<ConnectorNotesService>()
                 .AddScoped<ConnectorGroupsService>()
-                .AddScoped<ConnectorHistoryService>();
+                .AddScoped<ConnectorHistoryService>()
+                .AddScoped<ConnectorGroupHistoryService>();
 
         // Stateless (the default): every request stands alone, so a restart or a changed permission needs no reconnecting
         services.AddMcpServer(options =>

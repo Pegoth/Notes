@@ -7,8 +7,8 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 | Step | State | Commits |
 |---|---|---|
 | P21.1 Server | done | "Reworked the history into versions of changes" |
-| P21.2 AI apps | next | |
-| P21.3 Client data | | |
+| P21.2 AI apps | done | "Added group history for AI apps" |
+| P21.3 Client data | next | |
 | P21.4 History page | | |
 | P21.5 Docs | | |
 
@@ -16,7 +16,9 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 - A push writes at most one version, so a page never splits a revision. Besides deletes and restores of something the version already holds, deleting a group with notes the version changed starts a new one too: those notes' changes must say that they were in the group.
 - The conversion doesn't show moves and pins made between two old versions, because nobody knows when they happened.
 
-**Open items:** none yet.
+- AI apps: restoring a deleted note puts it back where it was deleted without the permission to organize, as before. With that permission, or with `parts`, the version's pin and group apply.
+
+**Open items:** MCP Inspector `--strict` with the new tools (in the browser checks).
 
 ## Context
 

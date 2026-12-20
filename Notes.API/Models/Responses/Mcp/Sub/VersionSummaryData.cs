@@ -13,6 +13,11 @@ public class VersionSummaryData
     public required VersionKind Kind { get; set; }
 
     /// <summary>
+    ///     What an edit changed.
+    /// </summary>
+    public NotePart[]? Changed { get; set; }
+
+    /// <summary>
     ///     The device or AI app that made the change.
     /// </summary>
     public string? Device { get; set; }

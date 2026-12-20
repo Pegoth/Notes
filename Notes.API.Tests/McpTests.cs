@@ -33,8 +33,8 @@ public class McpTests
     [InlineData(ConnectionAction.TickEntries, "check_entries")]
     [InlineData(ConnectionAction.OrganizeNotes, "organize_note")]
     [InlineData(ConnectionAction.DeleteNotes, "delete_note")]
-    [InlineData(ConnectionAction.ViewHistory, "get_version", "list_versions")]
-    [InlineData(ConnectionAction.RestoreVersions, "get_version", "list_versions", "restore_version")]
+    [InlineData(ConnectionAction.ViewHistory, "get_version", "list_group_versions", "list_versions")]
+    [InlineData(ConnectionAction.RestoreVersions, "get_version", "list_group_versions", "list_versions", "restore_version")]
     [InlineData(ConnectionAction.ManageGroups, "create_group", "update_group")]
     [InlineData(ConnectionAction.DeleteGroups, "delete_group")]
     public async Task Tools_FollowTheActions(ConnectionAction? action, params string[] expected)
@@ -50,6 +50,20 @@ public class McpTests
                                                                            : [action.Value]));
 
         Assert.Equal(ReadTools.Concat(expected).Order(StringComparer.Ordinal), (await session.GetTools()).Select(t => t.Name).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ConnectionAction.ManageGroups)]
+    [InlineData(ConnectionAction.DeleteGroups)]
+    public async Task RestoringGroups_NeedsTwoActions(ConnectionAction action)
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        await using var session = await McpSession.Connect(factory, client, Permissions([ConnectionAction.RestoreVersions, action]));
+
+        Assert.Contains("restore_group_version", (await session.GetTools()).Select(t => t.Name));
     }
 
     [Fact]
@@ -107,7 +121,7 @@ public class McpTests
         await using var session = await McpSession.Connect(factory, client);
 
         var tools = await session.GetTools();
-        Assert.Equal(19, tools.Count);
+        Assert.Equal(21, tools.Count);
         Assert.All(tools, t => Assert.DoesNotContain("null", t.JsonSchema.GetRawText()));
 
         // An optional parameter isn't required, and takes a null all the same
@@ -132,7 +146,7 @@ public class McpTests
                                      .Where(m => m.Tool is not null)
                                      .ToList();
 
-        Assert.Equal(19, tools.Count);
+        Assert.Equal(21, tools.Count);
         Assert.All(tools,
                    m =>
                    {
@@ -210,7 +224,7 @@ public class McpTests
         await using var session = await McpSession.Connect(factory, client);
 
         var tools = (await session.GetTools()).ToDictionary(t => t.Name, t => t.ProtocolTool);
-        Assert.Equal(19, tools.Count);
+        Assert.Equal(21, tools.Count);
         Assert.All(tools.Values,
                    t =>
                    {
@@ -221,10 +235,10 @@ public class McpTests
                        Assert.DoesNotContain("$ref", t.InputSchema.GetRawText());
                    });
 
-        Assert.Equal(["get_note", "get_version", "list_groups", "list_versions", "search_notes"],
+        Assert.Equal(["get_note", "get_version", "list_group_versions", "list_groups", "list_versions", "search_notes"],
                      tools.Values.Where(t => t.Annotations!.ReadOnlyHint is true).Select(t => t.Name).Order(StringComparer.Ordinal));
 
-        Assert.Equal(["delete_group", "delete_note", "remove_entries", "restore_version", "update_note"],
+        Assert.Equal(["delete_group", "delete_note", "remove_entries", "restore_group_version", "restore_version", "update_note"],
                      tools.Values.Where(t => t.Annotations!.ReadOnlyHint is not true && t.Annotations.DestructiveHint is not false).Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 
