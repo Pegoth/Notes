@@ -121,8 +121,9 @@
 </script>
 
 <style scoped>
+  /* The note cards' height is the most here: many changes (a group's) are short, and a fixed height would leave them empty */
   .history-card {
-    max-height: 360px;
+    max-height: var(--card-height);
   }
 
   .history-card--full {

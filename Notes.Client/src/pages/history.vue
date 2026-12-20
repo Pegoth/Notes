@@ -18,7 +18,7 @@
       <v-divider />
 
       <div ref="scroll" class="history-page__scroll flex-grow-1">
-        <div class="history-grid pa-2" :class="{ 'history-grid--continuous': appStore.notesView === 'continuous' }">
+        <div class="history-grid pa-2" :class="{ 'history-grid--continuous': appStore.notesView === 'continuous' }" :style="cardSize">
           <HistoryGroupCard
             v-for="change in changes.groups"
             :key="change.groupId"
@@ -55,6 +55,7 @@
   import { useLiveQuery, useLiveQueryFor } from "@/db/useLiveQuery.ts"
   import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
+  import { cardSizeStyle } from "@/utils/cardSize.ts"
   import { type Changes, type GroupChange, isRemovedWithGroup, type NoteChange, unsyncedChanges, versionChanges } from "@/utils/historyState.ts"
   import { describeUserAgent } from "@/utils/userAgent.ts"
 
@@ -67,6 +68,8 @@
   const appStore = useAppStore()
   const notesStore = useNotesStore()
   const db = currentDatabase()
+  // The note cards' width, and their height as the most
+  const cardSize = computed(() => cardSizeStyle(appStore.cardWidth, appStore.cardHeight))
 
   // Only the versions: what one of them changed is read when it is selected
   const versions = useLiveQuery<VersionRecord[] | undefined>(() => db.versions.orderBy("id").filter(version => version.noteCount + version.groupCount > 0).toArray(), undefined)
@@ -250,12 +253,12 @@
     border: 2px solid rgb(var(--v-theme-on-surface));
   }
 
-  /* The notes' own grid (NotesGrid), so the view mode setting applies */
+  /* The notes' own grid (NotesGrid), so the view mode and card size settings apply */
   .history-grid {
     align-items: start;
     display: grid;
     gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
   }
 
   .history-grid--continuous {
