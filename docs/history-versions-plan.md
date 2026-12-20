@@ -9,8 +9,10 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 | P21.1 Server | done | "Reworked the history into versions of changes" |
 | P21.2 AI apps | done | "Added group history for AI apps" |
 | P21.3 Client data | done | "Reworked the History page for the new versions" |
-| P21.4 History page | done, checks running | "Reworked the History page for the new versions" |
-| P21.5 Docs | | |
+| P21.4 History page | done, checked in the browser | "Reworked the History page for the new versions" |
+| P21.5 Docs | done | "Documented the new history" |
+
+Everything is done; the release waits for the user's word, and deletes this file.
 
 **Decided while building:**
 - A push writes at most one version, so a page never splits a revision. Besides deletes and restores of something the version already holds, deleting a group with notes the version changed starts a new one too: those notes' changes must say that they were in the group.
@@ -21,7 +23,15 @@ The approved plan (2026-12-20). It is deleted at the release, when its decisions
 - Web client: a deleted group remembers which notes it had (`removedNoteIds`) until the delete syncs, so it can be brought back with them while offline. What was deleted can be restored from the "Not synced yet" dot too.
 - A restored note's card shows it plainly, without marks, because a restore has no "before".
 
-**Open items:** MCP Inspector `--strict` with the new tools (in the browser checks).
+- The compressed download uses Zstandard where the browser supports it (ASP.NET Core's own preference), otherwise Brotli or gzip. All three came to about a fifth of the size on the demo data.
+
+**Checked:**
+- 10,000 generated versions (25 MB of text): downloaded in 8 s (12.5 MB, random text), the page open in 0.9 s, a dot selected in about 50 ms.
+- A download cut after 3 pages continued without gaps, with a change made in between.
+- A 1.10.0 page with an unsynced note updated itself within seconds of the new server's start; the note synced, and the 11 old dots became 13 (a delete and a restore right after another change have their own now).
+- MCP Inspector `--strict`: no warnings; a full, a read-only and a one-group connection saw what they should.
+
+**Open items:** none here. The phone, the Android app and the production server can't be checked from here.
 
 ## Context
 
