@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.11.1: server and web app (2026-12-20)
+
 - **Cut-off texts on phones** (web app): the texts in Settings wrap to more lines instead of ending in "…", for example under a hidden group and in About. The names in Groups get more room there. Long titles and subtitles of dialogs wrap too.
 
 ## 1.11.0: server and web app (2026-12-20)
