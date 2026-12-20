@@ -42,7 +42,9 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/connect.png"><img src="images/connect.png" alt="Choosing what Claude may do" height="160"></a> <a href="images/settings-connections.png"><img src="images/settings-connections.png" alt="The connected apps in Settings" height="160"></a></p>
 
-- **Card or continuous view**, light and dark themes, English and Hungarian.
+- **Card or continuous view**, light and dark themes, English and Hungarian. In the card view every card is the same size, which each device sets in Settings; longer notes scroll inside their card.
+
+  <p><a href="images/settings-device.png"><img src="images/settings-device.png" alt="The view and the card size in Settings" height="100"></a></p>
 
   <p><a href="images/notes-continuous.png"><img src="images/notes-continuous.png" alt="The continuous view" height="160"></a> <a href="images/notes-dark.png"><img src="images/notes-dark.png" alt="The dark theme" height="160"></a> <a href="images/settings-hungarian.png"><img src="images/settings-hungarian.png" alt="Settings in Hungarian" height="160"></a></p>
 
@@ -171,7 +173,7 @@ Each of them first asks what to take: the title, the body, the pin and the group
 
 Settings has a section for each topic, listed beside the open one, or on phones as the first page:
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
-- **This device:** the card or continuous view, and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
+- **This device:** the card or continuous view, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
 - **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
 - **Sync:** the sync status, and the space the notes use on the device.

@@ -8,6 +8,7 @@
     :delay-on-touch-only="true"
     ghost-class="notes-grid__ghost"
     handle=".note-card__handle"
+    :style="cardSize"
     @end="onEnd"
     @start="onStart"
     @update="onUpdate"
@@ -27,8 +28,10 @@
   import type { NotesViewMode } from "@/stores/app.ts"
   import { type DraggableEvent, VueDraggable } from "vue-draggable-plus"
   import { provideHighlight } from "@/composables/useHighlight.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { keyForDrop } from "@/sync/keys.ts"
+  import { cardSizeStyle } from "@/utils/cardSize.ts"
 
   const props = defineProps<{
     // Live notes in display order, all pinned or all not
@@ -46,6 +49,9 @@
   }>()
 
   const notesStore = useNotesStore()
+  const appStore = useAppStore()
+  // This device's card size, as custom properties that the cards read too
+  const cardSize = computed(() => cardSizeStyle(appStore.cardWidth, appStore.cardHeight))
   provideHighlight(computed(() => props.highlight ?? []))
   // The displayed order. The drag library reorders it on drop, before the new key reaches the database.
   const list = ref<NoteRecord[]>([])
@@ -111,7 +117,8 @@
     align-items: start;
     display: grid;
     gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    /* As many columns as fit at the set width, widened to fill the row, and never wider than the page */
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--card-width), 100%), 1fr));
   }
 
   .notes-grid--continuous {

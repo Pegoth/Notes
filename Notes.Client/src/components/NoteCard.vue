@@ -119,12 +119,13 @@
 </script>
 
 <style scoped>
+  /* Every card of the card view has the height the grid sets, and its content scrolls */
   .note-card {
-    max-height: 360px;
+    height: var(--card-height);
   }
 
   .note-card--full {
-    max-height: none;
+    height: auto;
   }
 
   .note-card__title {
