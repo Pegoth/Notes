@@ -1,4 +1,6 @@
 import type {
+  DashboardChangeData,
+  DashboardData,
   GroupChangeData,
   GroupData,
   HistoryPullResponse,
@@ -15,7 +17,18 @@ import { MetaKeys, type NoteRecord, type NotesDatabase, type SentChange, type Sy
 import { ApiError } from "@/services/apiError.ts"
 import { type HistoryQuery, pullHistory } from "@/sync/history.ts"
 import { compareByKey, keyBetween, repairTies } from "@/sync/keys.ts"
-import { conflictCopy, type GroupFields, groupsEqual, mergeGroup, mergeNote, type NoteFields, notesEqual } from "@/sync/merge.ts"
+import {
+  conflictCopy,
+  type DashboardFields,
+  dashboardsEqual,
+  type GroupFields,
+  groupsEqual,
+  mergeDashboard,
+  mergeGroup,
+  mergeNote,
+  type NoteFields,
+  notesEqual
+} from "@/sync/merge.ts"
 
 export interface SyncApi {
   pull: (since: number) => Promise<SyncPullResponse>
@@ -73,7 +86,7 @@ interface EntityData {
 type SyncRecord<F, D, C> = F & SyncState<F, D, C>
 
 /**
- * What the engine needs to know about groups and notes.
+ * What the engine needs to know about groups, notes and dashboards.
  */
 interface Kind<F extends { deleted: boolean }, D extends EntityData, C> {
   table: Table<SyncRecord<F, D, C>, string>
@@ -89,6 +102,7 @@ interface Batch {
   request: SyncPushRequest
   groups: Map<string, SentChange<GroupChangeData>>
   notes: Map<string, SentChange<NoteChangeData>>
+  dashboards: Map<string, SentChange<DashboardChangeData>>
 }
 
 /**
@@ -98,6 +112,7 @@ export class SyncEngine {
   private readonly options: SyncEngineOptions
   private readonly groups: Kind<GroupFields, GroupData, GroupChangeData>
   private readonly notes: Kind<NoteFields, NoteData, NoteChangeData>
+  private readonly dashboards: Kind<DashboardFields, DashboardData, DashboardChangeData>
   // Notes open in the editor of this tab
   private readonly held = new Set<string>()
   private running: Promise<boolean> | undefined
@@ -156,6 +171,23 @@ export class SyncEngine {
           },
       equal: notesEqual,
       merge: mergeNote,
+      fullPullOnRevive: false
+    }
+    this.dashboards = {
+      table: options.db.dashboards,
+      fields: ({ deleted, name, sortKey, columns, rows, items }) => ({ deleted, name, sortKey, columns, rows, items }),
+      change: record => ({
+        id: record.id,
+        baseRevision: record.serverRevision,
+        deleted: record.deleted,
+        name: record.name,
+        sortKey: record.sortKey,
+        columns: record.columns,
+        rows: record.rows,
+        items: record.items
+      }),
+      equal: dashboardsEqual,
+      merge: (base, local, server) => ({ fields: mergeDashboard(base, local, server), conflict: false }),
       fullPullOnRevive: false
     }
   }
@@ -381,8 +413,8 @@ export class SyncEngine {
    */
   private async prepareBatch(sends: Map<string, number>): Promise<Batch | undefined> {
     const { db } = this.options
-    return db.transaction("rw", db.groups, db.notes, async() => {
-      const batch: Batch = { request: { groups: [], notes: [] }, groups: new Map(), notes: new Map() }
+    return db.transaction("rw", db.groups, db.notes, db.dashboards, async() => {
+      const batch: Batch = { request: { groups: [], notes: [], dashboards: [] }, groups: new Map(), notes: new Map(), dashboards: new Map() }
       let count = 0
       let chars = 0
 
@@ -423,8 +455,9 @@ export class SyncEngine {
         return true
       }
 
-      if (await take(this.groups, batch.request.groups, batch.groups)) {
-        await take(this.notes, batch.request.notes, batch.notes)
+      // Dashboards last, like the server: their items may name the notes of the same push
+      if (await take(this.groups, batch.request.groups, batch.groups) && await take(this.notes, batch.request.notes, batch.notes)) {
+        await take(this.dashboards, batch.request.dashboards, batch.dashboards)
       }
 
       return count > 0 ? batch : undefined
@@ -446,13 +479,17 @@ export class SyncEngine {
 
   private async applyResults(batch: Batch, response: SyncPushResponse) {
     const { db } = this.options
-    await db.transaction("rw", db.groups, db.notes, async() => {
+    await db.transaction("rw", db.groups, db.notes, db.dashboards, async() => {
       for (const result of response.groups) {
         await this.applyResult(this.groups, result.id, result.status, result.group ?? undefined, result.error, batch.groups.get(result.id))
       }
 
       for (const result of response.notes) {
         await this.applyResult(this.notes, result.id, result.status, result.note ?? undefined, result.error, batch.notes.get(result.id))
+      }
+
+      for (const result of response.dashboards) {
+        await this.applyResult(this.dashboards, result.id, result.status, result.dashboard ?? undefined, result.error, batch.dashboards.get(result.id))
       }
     })
   }
@@ -510,13 +547,17 @@ export class SyncEngine {
     const since = this.fullPull ? 0 : Number((await db.meta.get(MetaKeys.cursor))?.value ?? 0)
     const response = await api.pull(since)
 
-    return db.transaction("rw", db.groups, db.notes, db.meta, async() => {
+    return db.transaction("rw", db.groups, db.notes, db.dashboards, db.meta, async() => {
       for (const group of response.groups) {
         await this.applyPulled(this.groups, group, response.full)
       }
 
       for (const note of response.notes) {
         await this.applyPulled(this.notes, note, response.full)
+      }
+
+      for (const dashboard of response.dashboards) {
+        await this.applyPulled(this.dashboards, dashboard, response.full)
       }
 
       if (response.full) {
@@ -573,6 +614,9 @@ export class SyncEngine {
     const groupIds = new Set(response.groups.map(group => group.id))
     await db.groups.filter(group => !group.dirty && !groupIds.has(group.id)).delete()
 
+    const dashboardIds = new Set(response.dashboards.map(dashboard => dashboard.id))
+    await db.dashboards.filter(dashboard => !dashboard.dirty && !dashboardIds.has(dashboard.id)).delete()
+
     const noteIds = new Set(response.notes.map(note => note.id))
     for (const note of await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).toArray()) {
       if (this.held.has(note.id)) {
@@ -598,13 +642,14 @@ export class SyncEngine {
   }
 
   /**
-   * Gives every live note and group a distinct, valid sort key (keys.ts). Pinned and other notes are ordered apart, so a key may repeat across the two. The re-keyed records are pushed like local edits.
+   * Gives every live note, group and dashboard a distinct, valid sort key (keys.ts). Pinned and other notes are ordered apart, so a key may repeat across the two. The re-keyed records are pushed like local edits.
    */
   private async repairTies(): Promise<boolean> {
     const { db } = this.options
     const notes = await this.repairTable(db.notes, note => note.pinned)
     const groups = await this.repairTable(db.groups)
-    return notes || groups
+    const dashboards = await this.repairTable(db.dashboards)
+    return notes || groups || dashboards
   }
 
   // sectionOf: the records ordered together

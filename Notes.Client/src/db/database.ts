@@ -1,8 +1,8 @@
-import type { GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, VersionData, VersionGroupData, VersionNoteData } from "@/models/api.ts"
-import type { GroupFields, NoteFields } from "@/sync/merge.ts"
+import type { DashboardChangeData, DashboardData, GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, VersionData, VersionGroupData, VersionNoteData } from "@/models/api.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { compareByKey, compareOrdinal, keyBetween } from "@/sync/keys.ts"
+import { type DashboardFields, dashboardsEqual, type GroupFields, type NoteFields } from "@/sync/merge.ts"
 
 // #region Records
 /**
@@ -44,6 +44,7 @@ export type GroupRecord = GroupFields & SyncState<GroupFields, GroupData, GroupC
   removedNoteIds?: string[]
 }
 export type NoteRecord = NoteFields & SyncState<NoteFields, NoteData, NoteChangeData>
+export type DashboardRecord = DashboardFields & SyncState<DashboardFields, DashboardData, DashboardChangeData>
 
 export interface MetaRecord {
   key: string
@@ -83,6 +84,7 @@ export type VersionGroupRecord = VersionGroupData
 export class NotesDatabase extends Dexie {
   notes!: Table<NoteRecord, string>
   groups!: Table<GroupRecord, string>
+  dashboards!: Table<DashboardRecord, string>
   meta!: Table<MetaRecord, string>
   sliders!: Table<SliderRecord, [string, string]>
   versions!: Table<VersionRecord, number>
@@ -140,6 +142,18 @@ export class NotesDatabase extends Dexie {
       versionGroups: "id, versionId, groupId"
     }).upgrade(async transaction => {
       await transaction.table<MetaRecord, string>("meta").bulkDelete([MetaKeys.historyCursor, "historyMergeWithinMinutes"])
+    })
+
+    // Dashboards (1.13). An older page could still pull, so its cursor may be past dashboards it didn't know: a full pull brings them
+    this.version(6).stores({
+      ...stores,
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId",
+      dashboards: "id, dirty"
+    }).upgrade(async transaction => {
+      await transaction.table<MetaRecord, string>("meta").delete(MetaKeys.cursor)
     })
   }
 }
@@ -203,7 +217,7 @@ export async function deleteDatabase(userId: number) {
  * The number of local changes the server doesn't have yet.
  */
 export async function countUnsynced(db: NotesDatabase): Promise<number> {
-  return await db.notes.where("dirty").equals(1).count() + await db.groups.where("dirty").equals(1).count()
+  return await db.notes.where("dirty").equals(1).count() + await db.groups.where("dirty").equals(1).count() + await db.dashboards.where("dirty").equals(1).count()
 }
 // #endregion
 
@@ -434,6 +448,69 @@ export async function restoreGroup(db: NotesDatabase, id: string, revision: numb
     }
 
     return true
+  })
+}
+// #endregion
+
+// #region Dashboards
+/**
+ * Adds a dashboard at the end of the list, without items: its pages place their notes by themselves until they are arranged.
+ * @returns The new dashboard's id.
+ */
+export async function addDashboard(db: NotesDatabase, fields: Pick<DashboardFields, "name" | "columns" | "rows">): Promise<string> {
+  return db.transaction("rw", db.dashboards, async() => {
+    const keys = (await db.dashboards.filter(dashboard => !dashboard.deleted).toArray()).toSorted(compareByKey).map(dashboard => dashboard.sortKey)
+    const record: DashboardRecord = { ...newSyncState(), deleted: false, ...fields, sortKey: keyBetween(keys.at(-1), null), items: [] }
+    await db.dashboards.add(record)
+    return record.id
+  })
+}
+
+/**
+ * Changes some fields of a live dashboard. A function gets the stored record, so a layout change is made from the current items.
+ * @returns False when the dashboard doesn't exist or is deleted.
+ */
+export async function editDashboard(
+  db: NotesDatabase,
+  id: string,
+  changes: Partial<Omit<DashboardFields, "deleted">> | ((dashboard: DashboardRecord) => Partial<Omit<DashboardFields, "deleted">>)
+): Promise<boolean> {
+  return db.transaction("rw", db.dashboards, async() => {
+    const record = await db.dashboards.get(id)
+    if (!record || record.deleted) {
+      return false
+    }
+
+    const values = typeof changes === "function" ? changes(record) : changes
+    // Nothing changed: no push
+    if (dashboardsEqual(record, { ...record, ...values })) {
+      return true
+    }
+
+    Object.assign(record, values)
+    touch(record)
+    await db.dashboards.put(record)
+    return true
+  })
+}
+
+/**
+ * Deletes a dashboard. The notes stay as they are.
+ */
+export async function removeDashboard(db: NotesDatabase, id: string) {
+  await db.transaction("rw", db.dashboards, async() => {
+    const record = await db.dashboards.get(id)
+    if (!record || record.deleted) {
+      return
+    }
+
+    if (isLocalOnly(record)) {
+      await db.dashboards.delete(id)
+    } else {
+      Object.assign(record, { deleted: true, name: "", items: [] })
+      touch(record)
+      await db.dashboards.put(record)
+    }
   })
 }
 // #endregion

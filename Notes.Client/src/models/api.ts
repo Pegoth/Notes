@@ -128,6 +128,47 @@ export interface ConnectionUpdateRequest {
     permissions: ConnectionPermissionsData;
 }
 
+export interface DashboardChangeData {
+    id: string;
+    baseRevision?: number | null;
+    deleted: boolean;
+    name: string;
+    sortKey: string;
+    columns: number;
+    rows: number;
+    items: DashboardItemData[];
+}
+
+export interface DashboardData {
+    id: string;
+    name: string;
+    sortKey: string;
+    columns: number;
+    rows: number;
+    items: DashboardItemData[];
+    revision: number;
+    createdAt: string;
+    updatedAt: string;
+    deleted: boolean;
+}
+
+export interface DashboardItemData {
+    page: string | null;
+    noteId: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+export interface DashboardSyncResultData {
+    id: string;
+    status: SyncResultStatus;
+    dashboard?: DashboardData | null;
+    error?: string | null;
+    message?: string | null;
+}
+
 export interface DeviceSessionCreateRequest {
     deviceName: string;
 }
@@ -293,16 +334,19 @@ export interface SyncPullResponse {
     full: boolean;
     groups: GroupData[];
     notes: NoteData[];
+    dashboards: DashboardData[];
 }
 
 export interface SyncPushRequest {
     groups: GroupChangeData[];
     notes: NoteChangeData[];
+    dashboards: DashboardChangeData[];
 }
 
 export interface SyncPushResponse {
     groups: GroupSyncResultData[];
     notes: NoteSyncResultData[];
+    dashboards: DashboardSyncResultData[];
 }
 
 export type SyncResultStatus = "Applied" | "Conflict" | "Rejected";

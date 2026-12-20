@@ -2,7 +2,7 @@ import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
 import { compareByKey } from "@/sync/keys.ts"
-import { addGroup, addNote, editGroup, MetaKeys, NotesDatabase } from "./database.ts"
+import { addDashboard, addGroup, addNote, editDashboard, editGroup, MetaKeys, NotesDatabase, removeDashboard } from "./database.ts"
 
 // fake-indexeddb is loaded by the vitest setup (vite.config.mts)
 
@@ -57,9 +57,31 @@ describe("NotesDatabase", () => {
     old.close()
 
     const db = new NotesDatabase(name)
-    expect(await db.meta.toArray()).toEqual([{ key: MetaKeys.cursor, value: 5 }])
-    expect(db.tables.map(table => table.name).toSorted()).toEqual(["groups", "meta", "notes", "sliders", "versionGroups", "versionNotes", "versions"])
+    // The cursor goes too, with the upgrade for dashboards
+    expect(await db.meta.toArray()).toEqual([])
+    expect(db.tables.map(table => table.name).toSorted()).toEqual(["dashboards", "groups", "meta", "notes", "sliders", "versionGroups", "versionNotes", "versions"])
     expect(await db.versions.count()).toBe(0)
+    db.close()
+  })
+
+  it("adds the dashboards of 1.13 and pulls everything again, to get those an older page skipped", async() => {
+    const name = databaseName()
+    const old = new Dexie(name)
+    old.version(5).stores({
+      notes: "id, dirty, groupId",
+      groups: "id, dirty",
+      meta: "key",
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId"
+    })
+    await old.table("meta").bulkAdd([{ key: MetaKeys.cursor, value: 5 }, { key: MetaKeys.historyCursor, value: 7 }])
+    old.close()
+
+    const db = new NotesDatabase(name)
+    expect(await db.meta.toArray()).toEqual([{ key: MetaKeys.historyCursor, value: 7 }])
+    expect(await db.dashboards.count()).toBe(0)
     db.close()
   })
 
@@ -78,6 +100,28 @@ describe("NotesDatabase", () => {
 
     expect(await editGroup(db, first, { hiddenFromHome: true })).toBe(true)
     expect(await db.groups.get(first)).toMatchObject({ hiddenFromHome: true, dirty: 1, localVersion: 2 })
+    db.close()
+  })
+
+  it("adds dashboards at the end, edits only on a change, and keeps a tombstone of a synced one", async() => {
+    const db = new NotesDatabase(databaseName())
+    const first = await addDashboard(db, { name: "Desk", columns: 4, rows: 3 })
+    const second = await addDashboard(db, { name: "Laptop", columns: 3, rows: 2 })
+    expect((await db.dashboards.toArray()).toSorted(compareByKey).map(dashboard => dashboard.id)).toEqual([first, second])
+    expect(await db.dashboards.get(first)).toMatchObject({ items: [], dirty: 1, localVersion: 1 })
+
+    const items = [{ page: null, noteId: "n", x: 1, y: 0, width: 2, height: 1 }]
+    expect(await editDashboard(db, first, dashboard => ({ items: [...dashboard.items, ...items] }))).toBe(true)
+    expect(await editDashboard(db, first, { items: structuredClone(items) })).toBe(true)
+    expect(await db.dashboards.get(first)).toMatchObject({ items, localVersion: 2 })
+
+    // Never synced: forgotten. Synced: a tombstone to push
+    await removeDashboard(db, second)
+    expect(await db.dashboards.get(second)).toBeUndefined()
+    await db.dashboards.update(first, { serverRevision: 3 })
+    await removeDashboard(db, first)
+    expect(await db.dashboards.get(first)).toMatchObject({ deleted: true, name: "", items: [], dirty: 1 })
+    expect(await editDashboard(db, first, { name: "Back" })).toBe(false)
     db.close()
   })
 })

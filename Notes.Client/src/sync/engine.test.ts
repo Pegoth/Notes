@@ -1,7 +1,7 @@
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it } from "vitest"
-import { addGroup, addNote, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeGroup, removeNote } from "@/db/database.ts"
+import { addDashboard, addGroup, addNote, editDashboard, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeDashboard, removeGroup, removeNote } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
 import { SyncEngine, type SyncEngineState } from "./engine.ts"
@@ -399,5 +399,80 @@ describe("SyncEngine", () => {
     const copy = shown[1]!
     expect(shown.map(note => note.id)).toEqual([first, copy.id, last, other])
     expect(copy).toMatchObject({ title: "T (conflict copy)", pinned: true })
+  })
+
+  describe("dashboards", () => {
+    const tile = (noteId: string, x: number, y = 0) => ({ page: null, noteId, x, y, width: 1, height: 1 })
+
+    // A dashboard with two notes that both devices have synced
+    async function sharedDashboard(a: Device, b: Device) {
+      const first = await addNote(a.db, { type: "Text", title: "1" })
+      const second = await addNote(a.db, { type: "Text", title: "2" })
+      const id = await addDashboard(a.db, { name: "Desk", columns: 4, rows: 3 })
+      await editDashboard(a.db, id, { items: [tile(first, 0), tile(second, 1)] })
+      expect(await a.engine.run()).toBe(true)
+      expect(await b.engine.run()).toBe(true)
+      return { id, first, second }
+    }
+
+    it("syncs a dashboard and its layout to another device, after the notes it names", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+
+      const { id, first, second } = await sharedDashboard(a, b)
+
+      expect(server.pushes[0]!.dashboards).toHaveLength(1)
+      expect(await b.db.dashboards.get(id)).toMatchObject({ name: "Desk", columns: 4, rows: 3, dirty: 0, serverRevision: 1 })
+      expect((await b.db.dashboards.get(id))!.items).toEqual([tile(first, 0), tile(second, 1)])
+    })
+
+    it("merges layouts arranged offline on two devices", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+      const { id, first, second } = await sharedDashboard(a, b)
+
+      await editDashboard(a.db, id, dashboard => ({ items: dashboard.items.map(item => item.noteId === first ? tile(first, 3) : item) }))
+      await editDashboard(b.db, id, dashboard => ({ name: "Work", items: dashboard.items.map(item => item.noteId === second ? tile(second, 1, 2) : item) }))
+      expect(await a.engine.run()).toBe(true)
+      expect(await b.engine.run()).toBe(true)
+      expect(await a.engine.run()).toBe(true)
+
+      for (const db of [a.db, b.db]) {
+        const dashboard = (await db.dashboards.get(id))!
+        expect(dashboard).toMatchObject({ name: "Work", dirty: 0 })
+        expect(dashboard.items.toSorted((x, y) => x.x - y.x)).toEqual([tile(second, 1, 2), tile(first, 3)])
+      }
+    })
+
+    it("finishes a dashboard deleted on both sides without pushing it again", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+      const { id } = await sharedDashboard(a, b)
+
+      await removeDashboard(a.db, id)
+      await removeDashboard(b.db, id)
+      expect(await a.engine.run()).toBe(true)
+      expect(await b.engine.run()).toBe(true)
+
+      // Confirmed tombstones are dropped
+      expect(await a.db.dashboards.get(id)).toBeUndefined()
+      expect(await b.db.dashboards.get(id)).toBeUndefined()
+      expect(server.pushes.filter(push => push.dashboards.length > 0)).toHaveLength(3)
+    })
+
+    it("drops a dashboard the server no longer has on a full pull", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+      const { id } = await sharedDashboard(a, b)
+
+      server.dashboards.delete(id)
+      await b.db.meta.delete(MetaKeys.cursor)
+      expect(await b.engine.run()).toBe(true)
+      expect(await b.db.dashboards.get(id)).toBeUndefined()
+    })
   })
 })
