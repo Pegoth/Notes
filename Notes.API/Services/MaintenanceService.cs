@@ -179,11 +179,9 @@ public class MaintenanceService
             var notes      = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff && !db.VersionNotes.Any(c => c.NoteId == n.Id));
             var dashboards = db.Dashboards.Where(d => d.UserId == userId && d.DeletedAt < cutoff);
             var highest = new[]
-                {
-                    await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0,
-                    await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0,
-                    await dashboards.MaxAsync(d => (long?) d.Revision, cancellationToken) ?? 0
-                }.Max();
+            {
+                await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0, await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0, await dashboards.MaxAsync(d => (long?) d.Revision, cancellationToken) ?? 0
+            }.Max();
 
             await db.Users
                     .Where(u => u.Id == userId && u.PurgedRevision < highest)

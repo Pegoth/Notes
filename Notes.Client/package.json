@@ -23,7 +23,7 @@
     "axios": "^1.22.0",
     "dexie": "^4.4.7",
     "fractional-indexing": "^4.0.0",
-    "grid-layout-plus": "1.1.1",
+    "grid-layout-plus": "^1.1.1",
     "node-diff3": "^4.0.0",
     "pinia": "^4.1.0",
     "pinia-plugin-persistedstate": "^4.7.1",

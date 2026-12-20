@@ -92,7 +92,13 @@ As with P19–P21, this plan goes into the repo as `docs/dashboards-plan.md` wit
 
 ## Progress
 
-- **Done:** the plan (2026-12-20).
-- **Next:** P22.1 Server.
-- **Commits:** none yet.
+- **Done:** the plan, P22.1 to P22.5 (2026-12-20). Everything is on `dev`, not released.
+- **Next:** the release (1.13.0), when the user asks for it: fold these decisions into the docs (ARCHITECTURE.md already describes dashboards) and delete this file.
+- **Commits:** e5533f5 (plan), fe12d3b (P22.1), 55ee2c2 (P22.2), 151b48e (P22.3), 7c453fc (P22.4).
+- **Decisions made on the way:**
+  - The Dexie upgrade to version 6 deletes the cursor, so the first sync is a full pull: a page of 1.12 pulls without the protocol header, so its cursor can be past dashboards it never stored.
+  - The grid is grid-layout-plus 1.1.1. It compacts upwards, so a layout has no gaps, and it ships its styles only as SCSS, so `DashboardGrid` has the few rules it needs. A touch move waits for a 200 ms hold (interact.js `hold`).
+  - Dashboards are pushed after notes, and items of notes or group pages the user doesn't have are dropped, not rejected.
+- **Checked** in the built-in browser at 1280×860 (Settings, creating a dashboard, the picker, moving and resizing, saving to the server, a group page, a new note in a free cell, two dashboards and a size change, the filter and 375 px falling back to cards) and in a Playwright touch context at 1024×768 (a swipe doesn't move a card, a hold does; the move reached the other session).
+- **Not checked:** offline edits merged in the browser (only the engine tests), a 1.12 page updating itself, the Hungarian texts in the page, the phone and the Android app.
 - **Open items:** none.

@@ -88,14 +88,14 @@ public static class Changes
 
     public static object Dashboard
     (
-        Guid     id,
-        string   name         = "Desk",
-        long?    baseRevision = null,
-        bool     deleted      = false,
-        string   sortKey      = "a",
-        int      columns      = 4,
-        int      rows         = 3,
-        object[]? items       = null
+        Guid      id,
+        string    name         = "Desk",
+        long?     baseRevision = null,
+        bool      deleted      = false,
+        string    sortKey      = "a",
+        int       columns      = 4,
+        int       rows         = 3,
+        object[]? items        = null
     )
         => new
         {
@@ -109,7 +109,15 @@ public static class Changes
             items = items ?? []
         };
 
-    public static object Tile(Guid noteId, int x = 0, int y = 0, int width = 1, int height = 1, Guid? page = null)
+    public static object Tile
+    (
+        Guid  noteId,
+        int   x      = 0,
+        int   y      = 0,
+        int   width  = 1,
+        int   height = 1,
+        Guid? page   = null
+    )
         => new
         {
             page,

@@ -129,6 +129,7 @@ public class SyncService
         var conflicts = groups.Count(r => r.Status is SyncResultStatus.Conflict)
                       + notes.Count(r => r.Status is SyncResultStatus.Conflict)
                       + dashboards.Count(r => r.Status is SyncResultStatus.Conflict);
+
         var rejected = groups.Count(r => r.Status is SyncResultStatus.Rejected)
                      + notes.Count(r => r.Status is SyncResultStatus.Rejected)
                      + dashboards.Count(r => r.Status is SyncResultStatus.Rejected);
@@ -714,7 +715,7 @@ public class SyncService
                                .ToDictionaryAsync(d => d.Id, cancellationToken);
 
         // Items may name the user's notes and groups, tombstones included, so a layout outlives a delete
-        var items = changes.Where(c => c is { Deleted: false, Items: not null }).SelectMany(c => c.Items).OfType<DashboardItemData>().ToList();
+        var items   = changes.Where(c => c is { Deleted: false, Items: not null }).SelectMany(c => c.Items).OfType<DashboardItemData>().ToList();
         var noteIds = items.Select(i => i.NoteId).Distinct().ToList();
         var pages   = items.Select(i => i.Page).OfType<Guid>().Distinct().ToList();
         var known = (await db.Notes.Where(n => n.UserId == push.UserId && noteIds.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken))
