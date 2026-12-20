@@ -28,7 +28,7 @@ public class NoteVersionConfiguration : IEntityTypeConfiguration<NoteVersionDbo>
                .HasForeignKey(v => v.UserId)
                .OnDelete(DeleteBehavior.Cascade);
 
-        // A purged tombstone takes its history with it
+        // Maintenance purges a tombstone only once its note has no versions left, so this deletes none of them
         builder.HasOne(v => v.Note)
                .WithMany()
                .HasForeignKey(v => v.NoteId)

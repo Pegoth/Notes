@@ -6,6 +6,7 @@ namespace Notes.API.Services;
 
 /// <summary>
 ///     Counts failed password checks per normalized user name, known or not, and locks the name out after too many.
+///     Wrong two-factor codes are counted the same way, per user (<see cref="TwoFactorService" />).
 /// </summary>
 public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig> config, TimeProvider time)
 {
@@ -19,17 +20,17 @@ public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig
     private TimeSpan Window => TimeSpan.FromMinutes(config.CurrentValue.LockoutMinutes ?? DefaultLockoutMinutes);
 
     /// <summary>
-    ///     True when the user name had <c>Auth:MaxFailedLogins</c> failures within the last <c>Auth:LockoutMinutes</c>.
+    ///     True when the key had <c>Auth:MaxFailedLogins</c> failures within the last <c>Auth:LockoutMinutes</c>.
     /// </summary>
-    /// <param name="normalizedUserName">The user name, normalized with <see cref="Persistence.Models.UserDbo.Normalize" />.</param>
+    /// <param name="key">The user name, normalized with <see cref="Persistence.Models.UserDbo.Normalize" />, or the key of a user's two-factor codes.</param>
     /// <param name="retryAfter">How long until the oldest counted failure leaves the window.</param>
-    public bool IsLockedOut(string normalizedUserName, out TimeSpan retryAfter)
+    public bool IsLockedOut(string key, out TimeSpan retryAfter)
     {
         retryAfter = TimeSpan.Zero;
 
         lock (_lock)
         {
-            var failures = GetFailures(normalizedUserName);
+            var failures = GetFailures(key);
             if (failures is null || failures.Count < MaxFailures)
                 return false;
 
@@ -38,35 +39,35 @@ public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig
         }
     }
 
-    public void RecordFailure(string normalizedUserName)
+    public void RecordFailure(string key)
     {
         lock (_lock)
         {
-            var failures = GetFailures(normalizedUserName) ?? [];
+            var failures = GetFailures(key) ?? [];
             failures.Add(time.GetUtcNow());
 
             // Only the newest failures matter for the lockout
             if (failures.Count > MaxFailures)
                 failures.RemoveRange(0, failures.Count - MaxFailures);
 
-            cache.Set(GetCacheKey(normalizedUserName), failures, Window);
+            cache.Set(GetCacheKey(key), failures, Window);
         }
     }
 
-    public void Reset(string normalizedUserName)
+    public void Reset(string key)
     {
         lock (_lock)
         {
-            cache.Remove(GetCacheKey(normalizedUserName));
+            cache.Remove(GetCacheKey(key));
         }
     }
 
     /// <summary>
     ///     The failures still inside the window, oldest first. Must be called inside the lock.
     /// </summary>
-    private List<DateTimeOffset>? GetFailures(string normalizedUserName)
+    private List<DateTimeOffset>? GetFailures(string key)
     {
-        if (!cache.TryGetValue(GetCacheKey(normalizedUserName), out List<DateTimeOffset>? failures) || failures is null)
+        if (!cache.TryGetValue(GetCacheKey(key), out List<DateTimeOffset>? failures) || failures is null)
             return null;
 
         var start = time.GetUtcNow() - Window;
@@ -75,6 +76,6 @@ public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig
         return failures;
     }
 
-    private static string GetCacheKey(string normalizedUserName)
-        => $"login-failures:{normalizedUserName}";
+    private static string GetCacheKey(string key)
+        => $"login-failures:{key}";
 }

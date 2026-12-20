@@ -52,19 +52,19 @@
             </tbody>
           </v-table>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("colors") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("colors") }}</h3>
 
           <div class="d-flex flex-wrap ga-3">
             <code v-for="name in colorNames" :key="name" class="format-help__code"><FormattedText :text="`\${c:${name}}${name}\${/c}`" /></code>
           </div>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("sizes") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("sizes") }}</h3>
 
           <div class="d-flex flex-wrap align-baseline ga-4">
             <FormattedText v-for="(_, level) in FORMAT_SIZES" :key="level" :text="`\${s:${level}}${level}\${/s}`" />
           </div>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("separator") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("separator") }}</h3>
 
           <p class="mb-2">{{ t("separatorText") }}</p>
 
@@ -74,7 +74,7 @@
             <div class="format-help__lines flex-grow-1"><FormattedText :text="separatorExample" /></div>
           </div>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("code") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("code") }}</h3>
 
           <p class="mb-2">{{ t("codeText") }}</p>
 
@@ -82,7 +82,7 @@
           <code class="format-help__code format-help__lines d-block mb-2">{{ codeExample }}</code>
           <div class="format-help__lines"><FormattedText :text="codeExample" /></div>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("slider") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("slider") }}</h3>
 
           <p class="mb-2">{{ t("sliderText") }}</p>
 
@@ -99,7 +99,7 @@
 
           <p>{{ t("sliderDevice") }}</p>
 
-          <h3 class="text-subtitle-1 mt-4">{{ t("rules") }}</h3>
+          <h3 class="text-title-medium mt-4">{{ t("rules") }}</h3>
 
           <ul class="format-help__rules">
             <li>

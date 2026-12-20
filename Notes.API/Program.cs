@@ -127,6 +127,7 @@ builder.Services
        .AddSingleton<ISessionService, SessionService>()
        .AddSingleton<LoginThrottleService>()
        .AddSingleton<PasswordService>()
+       .AddScoped<TwoFactorService>()
        .AddScoped<ISyncService, SyncService>()
        .AddScoped<IHistoryService, HistoryService>()
        .AddScoped<ConnectionService>()
@@ -425,6 +426,17 @@ if (!string.IsNullOrEmpty(defaultUser) && !string.IsNullOrEmpty(defaultPass))
 
         app.Logger.LogInformation("Created the admin {UserName} from DEFAULT_USER.", defaultUser);
     }
+}
+
+// The way back in for an only admin who lost both the authenticator app and the recovery codes
+var resetTwoFactor = app.Configuration.GetValue<string?>("RESET_TWO_FACTOR")?.Trim();
+if (!string.IsNullOrEmpty(resetTwoFactor))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    if (await scope.ServiceProvider.GetRequiredService<TwoFactorService>().Disable(resetTwoFactor))
+        app.Logger.LogWarning("Turned off the two-factor authentication of {UserName}. Remove RESET_TWO_FACTOR, or every start turns it off again.", resetTwoFactor);
+    else
+        app.Logger.LogWarning("RESET_TWO_FACTOR did nothing: {UserName} doesn't exist or has no two-factor authentication.", resetTwoFactor);
 }
 
 app.Run();

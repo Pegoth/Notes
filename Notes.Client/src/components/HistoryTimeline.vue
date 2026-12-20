@@ -9,7 +9,7 @@
     <div class="history-timeline__track d-flex">
       <!-- One segment a day, wide enough for its label -->
       <div v-for="day in days" :key="day.items[0]!.key" class="history-timeline__day d-flex flex-column">
-        <div class="history-timeline__label text-caption text-medium-emphasis text-truncate">{{ day.label }}</div>
+        <div class="history-timeline__label text-body-small text-medium-emphasis text-truncate">{{ day.label }}</div>
 
         <div class="d-flex justify-center">
           <button

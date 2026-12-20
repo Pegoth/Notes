@@ -112,10 +112,10 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 
 **Server** (`Notes.API.Tests`, xUnit v3)
 - Each test creates its own `NotesApiFactory`: the API on a temporary SQLite file, with the Development settings (so `admin` / `admin` exists) and a `TestClock` in place of `TimeProvider`, so expiry, freshness and lockout windows are tested without waiting.
-- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), and `McpSession` calls the tools through the SDK's own client.
+- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), `TwoFactorExtensions` turns two-factor authentication on and plays the authenticator app, and `McpSession` calls the tools through the SDK's own client.
 - `Droid/` compiles three files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
 - The tests use `xunit.v3.mtp-off`: plain `xunit.v3` 4.x brings Microsoft Testing Platform v2, and `dotnet test` then fails with "Testing with VSTest target is no longer supported".
-- Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins.
+- Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins; turning two-factor authentication on or off and reauthenticating count too.
 - `Guid.CreateVersion7()` ids made in the same millisecond aren't ordered: sort both sides before comparing lists of ids.
 
 **Client** (vitest, in the `node` environment)

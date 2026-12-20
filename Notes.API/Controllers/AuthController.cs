@@ -25,11 +25,13 @@ public class AuthController
     NotesDbContext          db,
     ISessionService         sessions,
     PasswordService         passwords,
+    TwoFactorService        twoFactor,
     ILogger<AuthController> logger
 ) : ControllerWithUserBase
 {
     /// <summary>
     ///     Checks the credentials, creates a web or app session and sets the session cookie.
+    ///     A user with two-factor authentication also needs a code: the right password without one is answered with 403 <c>TwoFactorRequired</c>.
     /// </summary>
     [AllowAnonymous]
     [HttpPost("Login")]
@@ -37,6 +39,7 @@ public class AuthController
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<MeResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken cancellationToken = default)
     {
         using var activity = Telemetry.StartActivity("auth.login");
@@ -59,6 +62,10 @@ public class AuthController
             logger.LogInformation("Failed login for user name {UserName}.", request.UserName);
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.InvalidCredentials, "The user name or password is wrong.");
         }
+
+        // Only after the right password, so nobody else learns that the user has it on
+        if (await twoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, cancellationToken) is {} codeError)
+            return codeError;
 
         var session = await sessions.Create(user.Id,
                                             request.Kind,
@@ -116,13 +123,14 @@ public class AuthController
         }));
 
     /// <summary>
-    ///     Confirms the password, so admin actions are allowed for <c>Auth:ReauthenticationMinutes</c>.
+    ///     Confirms the password, or a code when two-factor authentication is on, so admin actions are allowed for <c>Auth:ReauthenticationMinutes</c>.
     /// </summary>
     [HttpPost("Reauthenticate")]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<ReauthenticateResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Reauthenticate([FromBody] ReauthenticateRequest request, CancellationToken cancellationToken = default)
     {
         var userId = UserId;
@@ -130,13 +138,29 @@ public class AuthController
         if (user is null)
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
-        var check = await passwords.Check(db, user, user.UserName, request.Password, cancellationToken);
-        if (check.Status is PasswordCheckStatus.LockedOut)
-            return LockedOut(check.RetryAfter);
+        if (await twoFactor.IsEnabled(userId, cancellationToken))
+        {
+            if (await CheckCode(userId, request.Code, cancellationToken) is {} codeError)
+                return codeError;
+        }
+        else
+        {
+            var check = await passwords.Check(db, user, user.UserName, request.Password ?? "", cancellationToken);
+            if (check.Status is PasswordCheckStatus.LockedOut)
+                return LockedOut(check.RetryAfter);
 
-        if (check.Status is not PasswordCheckStatus.Valid)
-            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidPassword, "The password is wrong.");
+            if (check.Status is not PasswordCheckStatus.Valid)
+                return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidPassword, "The password is wrong.");
+        }
 
         return Ok(new ReauthenticateResponse { ValidUntil = await sessions.Reauthenticate(SessionId, cancellationToken) });
     }
+
+    /// <summary>
+    ///     The error for a missing or wrong two-factor code, or null when it was right.
+    /// </summary>
+    private async Task<IActionResult?> CheckCode(uint userId, string? code, CancellationToken cancellationToken)
+        => string.IsNullOrWhiteSpace(code)
+               ? Error(StatusCodes.Status403Forbidden, ErrorCodes.TwoFactorRequired, "A two-factor code is required.")
+               : CodeError(await twoFactor.Check(userId, code, cancellationToken));
 }

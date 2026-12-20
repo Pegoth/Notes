@@ -6,6 +6,13 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.10.0: server and web app (2026-12-20)
+
+- **Two-factor authentication** (server and web app): users can turn it on for their own account in Settings. Logging in then also needs a code from an authenticator app (Google Authenticator, Ente Auth and similar) or one of ten recovery codes, and the later password prompts ask for a code instead. Off by default. Admins can turn it off for a user who lost their app and codes, and the new setting `RESET_TWO_FACTOR` does it for an admin who can't log in. The keys are stored in the database, which is readable without `DATABASE_KEY`.
+- **Settings in sections** (server and web app): Settings is split into Groups, This device, Account, Connected apps, Sync and About, instead of one long page. The sections are listed beside the open one; on phones the list comes first, and Back returns to it. Each section has its own address, such as `/settings/account`. The user name and the password are changed in dialogs.
+- **History of deleted notes** (server and web app): a deleted note's history is no longer removed with the note after `Maintenance:KeepDeletedForDays` (90 days). Only the number of versions counts now (`History:KeepVersions`), so a deleted note can be restored until newer changes push its delete out. One older version of each note always stays, so the first edit of a note after a long time shows as an edit that can be undone, not as a new note. When the older versions are already gone, the card says so.
+- **Text sizes** (web app): some small texts and headings had lost their styles. On the History page the days and the line about the selected dot are smaller, so the line fits a phone, and the Created, Deleted and Restored labels no longer shrink next to a long title. The headings of the formatting help and the slider creator look like the others.
+
 ## 1.9.0: server and web app (2026-12-19)
 
 - **Your own AI** (server and web app): users can connect an AI app (Claude, Claude Code, ChatGPT or a self-hosted one) to their notes over MCP. Connecting opens a page that asks what the app may do: an access level (read only, read and edit, full) or single actions, and the access to each group. The new Connected apps card in Settings has the address and client IDs, the connected apps with Edit and Disconnect, and access tokens for apps without OAuth. The app can search, read and edit notes and, if allowed, delete them, use the history and manage groups; its changes show in History under its name. Off by default. New settings: `Mcp:Enabled`, `Mcp:PublicUrl`, `Mcp:Clients` and `Auth:ConnectorSessionDays` (180).

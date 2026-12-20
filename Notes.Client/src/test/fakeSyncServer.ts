@@ -63,19 +63,17 @@ export class FakeSyncServer {
   }
 
   /**
-   * Deletes every tombstone, like the maintenance job, so older cursors get a full pull. A purged note takes its history.
+   * Deletes the tombstones whatever their age, like the maintenance job, so older cursors get a full pull. A note that still has versions keeps its.
    */
   purge() {
     for (const rows of [this.groups, this.notes] as Map<string, { revision: number, deleted: boolean }>[]) {
       for (const [id, row] of rows) {
-        if (row.deleted) {
+        if (row.deleted && !this.versions.some(version => version.noteId === id)) {
           this.purgedRevision = Math.max(this.purgedRevision, row.revision)
           rows.delete(id)
         }
       }
     }
-
-    this.removeVersions(version => !this.notes.has(version.noteId))
   }
 
   /**
@@ -97,29 +95,23 @@ export class FakeSyncServer {
       full,
       more,
       floor: this.historyFloor,
-      purgedRevision: this.purgedRevision,
       mergeWithinMinutes: this.mergeWithinMinutes,
       versions: page
     })
   }
 
   /**
-   * Keeps the newest `keep` versions and each note's latest, like the maintenance job.
+   * Keeps the newest `keep` versions and the latest of each note that isn't deleted, like the maintenance job.
    */
   trimHistory(keep: number) {
     const ids = this.versions.map(version => version.id).toSorted((a, b) => b - a)
-    if (ids.length <= keep) {
-      return
-    }
-
-    const floor = ids[keep - 1]!
-    const latest = new Map<string, number>()
-    for (const version of this.versions) {
-      latest.set(version.noteId, Math.max(latest.get(version.noteId) ?? 0, version.id))
-    }
-
-    this.removeVersions(version => version.id < floor && latest.get(version.noteId) !== version.id)
-    this.historyFloor = Math.max(this.historyFloor, floor)
+    const floor = Math.max(this.historyFloor, ids[keep - 1] ?? 0)
+    const all = [...this.versions]
+    this.removeVersions(version => {
+      const newer = all.filter(other => other.noteId === version.noteId && other.id > version.id)
+      return version.id < floor && (newer.some(other => other.id < floor) || (version.kind === "Deleted" && newer.length === 0))
+    })
+    this.historyFloor = floor
   }
 
   private removeVersions(predicate: (version: NoteVersionData) => boolean) {

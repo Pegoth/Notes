@@ -14,7 +14,7 @@
       <!-- An edit shows itself in the diff, and the dot says that its notes are from before history -->
       <v-chip
         v-if="kindColor !== undefined"
-        class="ma-2 flex-none"
+        class="ma-2 flex-shrink-0"
         :color="kindColor"
         label
         size="small"
@@ -24,8 +24,9 @@
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
     <div class="history-card__content px-4">
-      <HistoryDiff :fold="change.kind === 'Edited' || change.kind === 'Restored'" :parts="diff.parts" />
-      <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
+      <div v-if="incomparable" class="text-medium-emphasis font-italic mb-2">{{ t("incomparable") }}</div>
+      <HistoryDiff :fold="change.before !== null && (change.kind === 'Edited' || change.kind === 'Restored')" :parts="diff.parts" />
+      <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
     </div>
 
     <div class="d-flex align-center flex-wrap px-2 pb-2 pt-2 ga-1 mt-auto">
@@ -101,8 +102,11 @@
     ? { mode, icon: "mdi-undo", text: t("undo") }
     : { mode, icon: "mdi-restore", text: props.change.kind === "Deleted" ? t("restoreNote") : t("restore") }))
 
-  // An imported note is shown as it was, without marks
-  const diff = computed(() => props.change.kind === "Imported" ? diffNote(props.change.after, props.change.after) : diffNote(props.change.before, props.change.after))
+  // The version before this one is no longer kept
+  const incomparable = computed(() => props.change.before === null && (props.change.kind === "Edited" || props.change.kind === "Restored"))
+
+  // An imported note is shown as it was, without marks, and so is a change with nothing to compare it with
+  const diff = computed(() => props.change.kind === "Imported" || incomparable.value ? diffNote(props.change.after, props.change.after) : diffNote(props.change.before, props.change.after))
   const hasTitle = computed(() => diff.value.title.some(segment => segment.text.trim() !== ""))
   const empty = computed(() => diff.value.parts.every(part => part.type === "Text" ? part.lines.length === 0 : part.rows.length === 0))
 </script>
@@ -172,6 +176,7 @@
   "restore": "Restore this version",
   "restoreNote": "Restore note",
   "empty": "Empty note",
+  "incomparable": "The version before this one is no longer kept, so the changes can't be marked.",
   "kinds": {
     "Created": "Created",
     "Deleted": "Deleted",
@@ -187,6 +192,7 @@
   "restore": "A változat visszaállítása",
   "restoreNote": "A jegyzet visszaállítása",
   "empty": "Üres jegyzet",
+  "incomparable": "Az ez előtti változat már nincs meg, ezért a változások nem jelölhetők.",
   "kinds": {
     "Created": "Létrehozva",
     "Deleted": "Törölve",

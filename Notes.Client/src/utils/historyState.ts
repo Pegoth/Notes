@@ -30,7 +30,7 @@ export type ChangeKind = "Created" | "Edited" | "Deleted" | "Restored" | "Import
 export interface NoteChange {
   noteId: string
   kind: ChangeKind
-  // The note just before the point; null when it didn't exist
+  // The note just before the point; null when it didn't exist, and for an edit or a restore when its older versions are no longer kept
   before: NoteSnapshot | null
   // The note right after the point; null when the point deleted it
   after: NoteSnapshot | null
@@ -113,20 +113,23 @@ export function pointChanges(byNote: ReadonlyMap<string, readonly HistoryRecord[
   for (const [noteId, inPoint] of Map.groupBy(point.versions, version => version.noteId)) {
     const first = inPoint[0]!
     const last = inPoint.at(-1)!
-    const previous = byNote.get(noteId)?.findLast(version => version.id < first.id)
+    // A delete holds the content the note had, so it stands in for an older version that is gone
+    const previous = byNote.get(noteId)?.findLast(version => version.id < first.id) ?? (first.kind === "Deleted" ? first : undefined)
     const existed = previous !== undefined && previous.kind !== "Deleted"
     if (last.kind === "Imported") {
       changes.push({ noteId, kind: "Imported", before: null, after: snapshotOf(last), version: last })
     } else if (last.kind === "Deleted") {
       // A deleted version holds the content the note had
       changes.push({ noteId, kind: "Deleted", before: snapshotOf(last), after: null, version: last })
-    } else if (previous && inPoint.some(version => version.kind === "Restored")) {
+    } else if (inPoint.some(version => version.kind === "Restored")) {
       // Brought back, maybe deleted in the same burst: compared with the content it had (a deleted version holds it)
-      changes.push({ noteId, kind: "Restored", before: snapshotOf(previous), after: snapshotOf(last), version: last })
+      changes.push({ noteId, kind: "Restored", before: previous ? snapshotOf(previous) : null, after: snapshotOf(last), version: last })
     } else if (existed) {
       changes.push({ noteId, kind: "Edited", before: snapshotOf(previous), after: snapshotOf(last), version: last })
     } else {
-      changes.push({ noteId, kind: "Created", before: null, after: snapshotOf(last), version: last })
+      // An edit with nothing before it: the server keeps only so many versions, and the older ones are gone
+      const kind = !previous && first.kind === "Edited" ? "Edited" : "Created"
+      changes.push({ noteId, kind, before: null, after: snapshotOf(last), version: last })
     }
   }
 

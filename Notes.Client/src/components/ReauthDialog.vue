@@ -1,14 +1,21 @@
 <template>
   <v-dialog v-model="visible" max-width="100%" width="440px">
-    <v-card prepend-icon="mdi-shield-lock-outline" :title="t('title')">
+    <v-card prepend-icon="mdi-shield-lock-outline" :title="needsCode ? t('codeTitle') : t('title')">
       <v-form @submit.prevent="confirm">
         <v-card-text>
-          <p class="mb-4">{{ t("message") }}</p>
+          <template v-if="needsCode">
+            <p class="mb-4">{{ t("codeMessage") }}</p>
+            <TwoFactorCodeField v-model="code" allow-recovery autofocus />
+          </template>
 
-          <!-- Lets password managers match the password to the account -->
-          <input autocomplete="username" class="d-none" readonly :value="sessionStore.userName">
+          <template v-else>
+            <p class="mb-4">{{ t("message") }}</p>
 
-          <PasswordField v-model="password" autocomplete="current-password" autofocus />
+            <!-- Lets password managers match the password to the account -->
+            <input autocomplete="username" class="d-none" readonly :value="sessionStore.userName">
+
+            <PasswordField v-model="password" autocomplete="current-password" autofocus />
+          </template>
         </v-card-text>
 
         <v-divider />
@@ -33,17 +40,22 @@
 <script setup lang="ts">
   import type { SubmitEventPromise } from "vuetify"
   import { useApi } from "@/services/api.ts"
+  import { ApiError } from "@/services/apiError.ts"
   import { reauthRequest } from "@/services/reauth.ts"
   import { useSessionStore } from "@/stores/session.ts"
 
   const { t } = useI18n()
-  const { authApi } = useApi()
+  const { accountApi, authApi } = useApi()
   const sessionStore = useSessionStore()
   const password = ref("")
+  const code = ref("")
+  // With two-factor authentication a code replaces the password
+  const needsCode = ref(false)
   const saving = ref(false)
+  const isReady = ref(false)
 
   const visible = computed({
-    get: () => !!reauthRequest.value,
+    get: () => !!reauthRequest.value && isReady.value,
     // Closing the dialog any other way than confirming cancels the action
     set: value => {
       if (!value) {
@@ -52,10 +64,20 @@
     }
   })
 
-  watch(visible, isVisible => {
-    if (isVisible) {
-      password.value = ""
+  // Shown once it is known what to ask for. When that fails it asks for the password, and the server says if it wants a code.
+  watch(reauthRequest, async request => {
+    isReady.value = false
+    if (!request) return
+
+    password.value = ""
+    code.value = ""
+    try {
+      needsCode.value = (await accountApi.twoFactor()).enabled
+    } catch {
+      needsCode.value = false
     }
+
+    isReady.value = reauthRequest.value === request
   })
 
   async function confirm(event: SubmitEventPromise) {
@@ -63,11 +85,14 @@
 
     saving.value = true
     try {
-      const response = await authApi.reauthenticate(password.value)
+      const response = await authApi.reauthenticate(needsCode.value ? { code: code.value } : { password: password.value })
       sessionStore.freshUntil = response.validUntil
       reauthRequest.value?.resolve(true)
-    } catch {
-      // Already reported; a wrong password keeps the dialog open
+    } catch(error) {
+      // Already reported; a wrong password or code keeps the dialog open
+      if (error instanceof ApiError && error.code === "TwoFactorRequired") {
+        needsCode.value = true
+      }
     } finally {
       saving.value = false
     }
@@ -77,13 +102,17 @@
 <i18n lang="json" locale="en">
 {
   "title": "Confirm your password",
-  "message": "This needs your password again from time to time."
+  "message": "This needs your password again from time to time.",
+  "codeTitle": "Confirm it's you",
+  "codeMessage": "This needs a code from your authenticator app from time to time."
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
   "title": "Jelszó megerősítése",
-  "message": "Ehhez időnként újra meg kell adnia a jelszavát."
+  "message": "Ehhez időnként újra meg kell adnia a jelszavát.",
+  "codeTitle": "Személyazonosság megerősítése",
+  "codeMessage": "Ehhez időnként meg kell adnia egy kódot a hitelesítő alkalmazásából."
 }
 </i18n>

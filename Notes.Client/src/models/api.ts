@@ -33,6 +33,7 @@ export interface AdminUserData {
     id: number;
     userName: string;
     isAdmin: boolean;
+    twoFactorEnabled: boolean;
     createdAt: string;
     lastSeenAt?: string | null;
     noteCount: number;
@@ -177,7 +178,6 @@ export interface HistoryPullResponse {
     full: boolean;
     more: boolean;
     floor: number;
-    purgedRevision: number;
     mergeWithinMinutes: number;
     versions: NoteVersionData[];
 }
@@ -191,6 +191,7 @@ export interface InfoResponse {
 export interface LoginRequest {
     userName: string;
     password: string;
+    code?: string | null;
     kind: SessionKind;
     deviceName?: string | null;
 }
@@ -265,11 +266,16 @@ export interface NoteVersionData {
 export type NoteVersionKind = "Created" | "Edited" | "Deleted" | "Restored" | "Imported";
 
 export interface ReauthenticateRequest {
-    password: string;
+    password?: string | null;
+    code?: string | null;
 }
 
 export interface ReauthenticateResponse {
     validUntil: string;
+}
+
+export interface RecoveryCodesResponse {
+    recoveryCodes: string[];
 }
 
 export interface SessionData {
@@ -305,6 +311,27 @@ export interface SyncPushResponse {
 }
 
 export type SyncResultStatus = "Applied" | "Conflict" | "Rejected";
+
+export interface TwoFactorConfirmRequest {
+    password: string;
+    code: string;
+}
+
+export interface TwoFactorEnableRequest {
+    code: string;
+    logOutOtherSessions: boolean;
+}
+
+export interface TwoFactorResponse {
+    enabled: boolean;
+    enabledAt?: string | null;
+    recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetupResponse {
+    key: string;
+    uri: string;
+}
 
 export interface WidgetGroupData {
     id: string;

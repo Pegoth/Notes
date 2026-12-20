@@ -231,7 +231,10 @@ describe("SyncEngine", () => {
 
     await removeNote(a.db, purged)
     await a.engine.run()
+    // Only a note without versions is purged
+    server.versions.length = 0
     server.purge()
+    expect(server.pull(Number((await b.db.meta.get(MetaKeys.cursor))!.value)).full).toBe(true)
 
     server.rejectNote = change => change.title === "Unsynced" ? "Invalid" : undefined
     const unsynced = await addNote(b.db, { type: "Text", title: "Unsynced" })

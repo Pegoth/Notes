@@ -1,6 +1,8 @@
 using System.Net.Mime;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Notes.API.Models.Auth;
+using Notes.API.Models.Auth.Enums;
 using Notes.API.Models.Responses;
 using Notes.API.Utils;
 using Notes.Persistence.Models.Enums;
@@ -38,6 +40,17 @@ public abstract class ControllerWithUserBase : ControllerBase
     protected ObjectResult LockedOut(TimeSpan retryAfter)
     {
         Response.SetRetryAfter(retryAfter);
-        return Error(StatusCodes.Status429TooManyRequests, ErrorCodes.TooManyFailedLogins, "Too many failed password attempts. Try again later.");
+        return Error(StatusCodes.Status429TooManyRequests, ErrorCodes.TooManyFailedLogins, "Too many failed attempts. Try again later.");
     }
+
+    /// <summary>
+    ///     The error for a checked two-factor code, or null when it was right.
+    /// </summary>
+    protected ObjectResult? CodeError(PasswordCheckResult check)
+        => check.Status switch
+        {
+            PasswordCheckStatus.Valid     => null,
+            PasswordCheckStatus.LockedOut => LockedOut(check.RetryAfter),
+            _                             => Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidTwoFactorCode, "The code is wrong or was already used.")
+        };
 }
