@@ -14,7 +14,7 @@
       <!-- An edit shows itself in the diff, and the dot says that its notes are from before history -->
       <v-chip
         v-if="kindColor !== undefined"
-        class="ma-2 flex-none"
+        class="ma-2 flex-shrink-0"
         :color="kindColor"
         label
         size="small"
@@ -24,9 +24,9 @@
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
     <div class="history-card__content px-4">
-      <div v-if="incomparable" class="text-medium-emphasis text-body-2 font-italic mb-2">{{ t("incomparable") }}</div>
+      <div v-if="incomparable" class="text-medium-emphasis font-italic mb-2">{{ t("incomparable") }}</div>
       <HistoryDiff :fold="change.before !== null && (change.kind === 'Edited' || change.kind === 'Restored')" :parts="diff.parts" />
-      <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
+      <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
     </div>
 
     <div class="d-flex align-center flex-wrap px-2 pb-2 pt-2 ga-1 mt-auto">

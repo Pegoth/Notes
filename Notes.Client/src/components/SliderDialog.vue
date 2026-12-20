@@ -54,14 +54,14 @@
             </v-col>
           </v-row>
 
-          <div class="text-subtitle-2 mt-2">{{ t("preview") }}</div>
+          <div class="text-title-small mt-2">{{ t("preview") }}</div>
 
           <template v-if="valid">
             <code class="slider-dialog__tag d-block my-2">{{ tag }}</code>
             <FormattedText :text="tag" />
           </template>
 
-          <div v-else class="text-medium-emphasis text-body-2 font-italic mt-2">{{ t("invalid") }}</div>
+          <div v-else class="text-medium-emphasis font-italic mt-2">{{ t("invalid") }}</div>
         </v-card-text>
 
         <v-divider />

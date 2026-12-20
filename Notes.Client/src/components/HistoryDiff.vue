@@ -1,5 +1,5 @@
 <template>
-  <div class="history-diff text-body-2">
+  <div class="history-diff">
     <template v-for="(part, partIndex) in folded" :key="partIndex">
       <template v-if="part.type === 'Text'">
         <template v-for="(line, lineIndex) in part.rows" :key="lineIndex">

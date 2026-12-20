@@ -43,10 +43,10 @@
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
     <div class="note-card__content px-4" :class="{ 'pt-3': !header }" @touchstart="onContentTouch">
-      <div v-if="note.type === 'Text'" class="note-card__text text-body-2"><FormattedText :text="note.text ?? ''" /></div>
+      <div v-if="note.type === 'Text'" class="note-card__text"><FormattedText :text="note.text ?? ''" /></div>
       <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
 
-      <div v-if="empty" class="text-medium-emphasis text-body-2 font-italic">{{ t("empty") }}</div>
+      <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
     </div>
 
     <div class="d-flex align-center px-2 pb-1 pt-2 ga-1 mt-auto">

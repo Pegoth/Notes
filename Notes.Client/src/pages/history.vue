@@ -7,7 +7,7 @@
         <HistoryTimeline v-model="selectedKey" :items="timelineItems" />
 
         <!-- What the selected dot is: the device, the time and how many notes it changed -->
-        <div v-if="selected" class="d-flex align-center flex-wrap ga-2 px-4 pb-2 text-body-2">
+        <div v-if="selected" class="d-flex align-center flex-wrap ga-2 px-4 pb-2 text-body-medium">
           <span class="history-page__swatch" :class="{ 'history-page__swatch--hollow': colorOf(selected) === null }" :style="swatchStyle(selected)" />
           <span class="font-weight-medium">{{ deviceOf(selected) }}</span>
           <span v-if="timeOf(selected)" class="text-medium-emphasis">{{ timeOf(selected) }}</span>
