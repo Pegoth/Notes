@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.12.0: server and web app (2026-12-20)
+
 - **Cards of one size** (web app): in the card view every note card has the same height, and longer notes scroll inside it. Settings, This device sets the cards' width and height for each device; cards widen to fill the row. The History page's cards take the width too, and the height as their most.
 
 ## 1.11.1: server and web app (2026-12-20)
