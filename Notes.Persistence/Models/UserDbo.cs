@@ -49,6 +49,8 @@ public class UserDbo
 
     public virtual ICollection<NoteDbo> Notes { get; set; } = [];
 
+    public virtual ICollection<DashboardDbo> Dashboards { get; set; } = [];
+
     public static string Normalize(string userName)
         => userName.Trim().ToUpperInvariant();
 }

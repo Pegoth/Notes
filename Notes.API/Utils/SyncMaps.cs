@@ -29,6 +29,38 @@ public static class SyncMaps
         => GroupMap(group);
 
     /// <summary>
+    ///     Maps a dashboard whose <see cref="DashboardDbo.Items" /> are loaded.
+    /// </summary>
+    public static DashboardData ToData(DashboardDbo dashboard)
+        => new()
+        {
+            Id      = dashboard.Id,
+            Name    = dashboard.Name,
+            SortKey = dashboard.SortKey,
+            Columns = dashboard.Columns,
+            Rows    = dashboard.Rows,
+            Items = dashboard.Items
+                             .OrderBy(i => i.Page)
+                             .ThenBy(i => i.NoteId)
+                             .Select(i => new DashboardItemData
+                              {
+                                  Page = i.Page == Guid.Empty
+                                             ? null
+                                             : i.Page,
+                                  NoteId = i.NoteId,
+                                  X      = i.X,
+                                  Y      = i.Y,
+                                  Width  = i.Width,
+                                  Height = i.Height
+                              })
+                             .ToList(),
+            Revision  = dashboard.Revision,
+            CreatedAt = dashboard.CreatedAt,
+            UpdatedAt = dashboard.UpdatedAt,
+            Deleted   = dashboard.DeletedAt != null
+        };
+
+    /// <summary>
     ///     Maps a note whose <see cref="NoteDbo.Entries" /> are loaded.
     /// </summary>
     public static NoteData ToData(NoteDbo note)

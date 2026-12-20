@@ -129,6 +129,36 @@ await (async () => {
     title: "Parking",
     text: "Level -2, spot B14",
   });
+
+  // Two dashboards; the first has a layout for the home page, the other notes find free cells
+  const overview = await s.addDashboard({
+    name: "Overview",
+    columns: 4,
+    rows: 3,
+  });
+  await s.addDashboard({ name: "Planning", columns: 3, rows: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const idOf = (title) => s.liveNotes.find((note) => note.title === title).id;
+  const tile = (title, x, y, width, height) => ({
+    page: null,
+    noteId: idOf(title),
+    x,
+    y,
+    width,
+    height,
+  });
+  await s.updateDashboard(overview, {
+    items: [
+      tile("Shopping list", 0, 0, 1, 2),
+      tile("Sprint tasks", 1, 0, 2, 1),
+      tile("Pancakes", 3, 0, 1, 2),
+      tile("Packing for Lisbon", 1, 1, 1, 2),
+      tile("Weekly sync", 2, 1, 1, 1),
+      tile("Trip budget", 0, 2, 1, 1),
+      tile("Ideas", 2, 2, 1, 1),
+      tile("Books to read", 3, 2, 1, 1),
+    ],
+  });
 })();
 
 // Then, for the History page, from a second session with a phone user agent (a Playwright context with isMobile):
@@ -138,6 +168,7 @@ await (async () => {
 // And in the second one again: rename "Travel" to "Trips", delete "Archive", move "Guest Wi-Fi" to Home, pin "Trip budget".
 //   history-groups.png is the last dot, history.png and history-undo.png (Ideas) the second one, history-restore.png (Ideas) the first one.
 //   These change the groups and notes of the other images: take those first.
+// For dashboard.png: the Dashboard view with "Overview" (Settings, This device). settings-dashboards.png is the Dashboards card.
 // For the Admin page: the users anna, ben and chris (an admin).
 // For the Connected apps card, with Mcp__PublicUrl set to https://notes.example.com: Claude (Read and edit), and the access token
 //   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as

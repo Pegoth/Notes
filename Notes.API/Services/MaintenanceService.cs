@@ -150,9 +150,10 @@ public class MaintenanceService
     }
 
     /// <summary>
-    ///     Deletes group and note tombstones older than <c>Maintenance:KeepDeletedForDays</c>, except those that a version still has: they can be restored until
-    ///     <see cref="TrimHistory" /> removes the last one. Raises the user's <c>PurgedRevision</c> to the highest purged revision, so clients with
-    ///     an older cursor do a full sync instead of missing the deletes.
+    ///     Deletes group, note and dashboard tombstones older than <c>Maintenance:KeepDeletedForDays</c>, except groups and notes that a version still has: they can be
+    ///     restored until <see cref="TrimHistory" /> removes the last one. Raises the user's <c>PurgedRevision</c> to the highest purged revision, so clients with
+    ///     an older cursor do a full sync instead of missing the deletes. The dashboard items of purged notes and group pages go with them; that changes no revision,
+    ///     because clients ignore items of notes they don't have.
     /// </summary>
     private async Task PurgeTombstones(NotesDbContext db, CancellationToken cancellationToken)
     {
@@ -163,7 +164,8 @@ public class MaintenanceService
 
         var userIds = await db.Users
                               .Where(u => u.Groups.Any(g => g.DeletedAt < cutoff && !db.VersionGroups.Any(c => c.GroupId == g.Id))
-                                       || u.Notes.Any(n => n.DeletedAt < cutoff && !db.VersionNotes.Any(c => c.NoteId == n.Id)))
+                                       || u.Notes.Any(n => n.DeletedAt < cutoff && !db.VersionNotes.Any(c => c.NoteId == n.Id))
+                                       || u.Dashboards.Any(d => d.DeletedAt < cutoff))
                               .Select(u => u.Id)
                               .ToListAsync(cancellationToken);
 
@@ -173,17 +175,25 @@ public class MaintenanceService
             // Immediate transaction, so a push sees the tombstones and PurgedRevision change together
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-            var groups = db.Groups.Where(g => g.UserId == userId && g.DeletedAt < cutoff && !db.VersionGroups.Any(c => c.GroupId == g.Id));
-            var notes  = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff && !db.VersionNotes.Any(c => c.NoteId == n.Id));
-            var highest = Math.Max(await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0,
-                                   await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0);
+            var groups     = db.Groups.Where(g => g.UserId == userId && g.DeletedAt < cutoff && !db.VersionGroups.Any(c => c.GroupId == g.Id));
+            var notes      = db.Notes.Where(n => n.UserId == userId && n.DeletedAt < cutoff && !db.VersionNotes.Any(c => c.NoteId == n.Id));
+            var dashboards = db.Dashboards.Where(d => d.UserId == userId && d.DeletedAt < cutoff);
+            var highest = new[]
+            {
+                await groups.MaxAsync(g => (long?) g.Revision, cancellationToken) ?? 0, await notes.MaxAsync(n => (long?) n.Revision, cancellationToken) ?? 0, await dashboards.MaxAsync(d => (long?) d.Revision, cancellationToken) ?? 0
+            }.Max();
 
             await db.Users
                     .Where(u => u.Id == userId && u.PurgedRevision < highest)
                     .ExecuteUpdateAsync(s => s.SetProperty(u => u.PurgedRevision, highest), cancellationToken);
 
+            await db.DashboardItems
+                    .Where(i => i.Dashboard!.UserId == userId && (notes.Any(n => n.Id == i.NoteId) || groups.Any(g => g.Id == i.Page)))
+                    .ExecuteDeleteAsync(cancellationToken);
+
             purged += await notes.ExecuteDeleteAsync(cancellationToken);
             purged += await groups.ExecuteDeleteAsync(cancellationToken);
+            purged += await dashboards.ExecuteDeleteAsync(cancellationToken);
 
             await transaction.CommitAsync(cancellationToken);
         }

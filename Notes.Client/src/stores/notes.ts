@@ -1,28 +1,34 @@
 /* eslint-disable unicorn/no-this-outside-of-class */
 import type { NoteType } from "@/models/api.ts"
-import type { GroupFields, NoteFields } from "@/sync/merge.ts"
+import type { DashboardFields, GroupFields, NoteFields } from "@/sync/merge.ts"
 import { liveQuery, type Subscription } from "dexie"
 import { defineStore } from "pinia"
 import { markRaw } from "vue"
 import {
+  addDashboard,
   addGroup,
   addNote,
   currentDatabase,
+  type DashboardRecord,
+  editDashboard,
   editGroup,
   editNote,
   type GroupRecord,
   type NoteRecord,
   type NotesDatabase,
+  removeDashboard,
   removeGroup,
   removeNote,
   restoreGroup,
   restoreNote
 } from "@/db/database.ts"
+import { useAppStore } from "@/stores/app.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 import { compareByKey } from "@/sync/keys.ts"
 
 type NoteChanges = Partial<Omit<NoteFields, "deleted">>
 type GroupChanges = Partial<Omit<GroupFields, "deleted">>
+type DashboardChanges = Partial<Omit<DashboardFields, "deleted">>
 
 let subscription: Subscription | undefined
 
@@ -32,13 +38,14 @@ function compareNotes(a: NoteRecord, b: NoteRecord) {
 }
 
 /**
- * The signed-in user's notes and groups, read from the local database. Every change goes to the database first, then syncs.
+ * The signed-in user's notes, groups and dashboards, read from the local database. Every change goes to the database first, then syncs.
  */
 export const useNotesStore = defineStore("notes", {
   state: () => ({
     // Replaced as a whole on every database change, so the records aren't made deeply reactive
     notes: markRaw<NoteRecord[]>([]),
     groups: markRaw<GroupRecord[]>([]),
+    dashboards: markRaw<DashboardRecord[]>([]),
     // The database was read at least once
     loaded: false
   }),
@@ -56,13 +63,22 @@ export const useNotesStore = defineStore("notes", {
     liveGroups(): GroupRecord[] {
       return this.groups.filter(group => !group.deleted).toSorted(compareByKey)
     },
+    // Live dashboards in their manual order
+    liveDashboards(): DashboardRecord[] {
+      return this.dashboards.filter(dashboard => !dashboard.deleted).toSorted(compareByKey)
+    },
+    // The dashboard this device shows: the one it chose, or the first one when that is gone
+    currentDashboard(): DashboardRecord | undefined {
+      const id = useAppStore().dashboardId
+      return this.liveDashboards.find(dashboard => dashboard.id === id) ?? this.liveDashboards[0]
+    },
     // Local changes the server doesn't have yet
     unsyncedCount(): number {
-      return this.notes.filter(note => note.dirty).length + this.groups.filter(group => group.dirty).length
+      return [...this.notes, ...this.groups, ...this.dashboards].filter(record => record.dirty).length
     },
     // Local changes the server rejected; they wait for the next edit
     rejectedCount(): number {
-      return this.notes.filter(note => note.syncError).length + this.groups.filter(group => group.syncError).length
+      return [...this.notes, ...this.groups, ...this.dashboards].filter(record => record.syncError).length
     }
   },
   actions: {
@@ -71,10 +87,11 @@ export const useNotesStore = defineStore("notes", {
      */
     bind(db: NotesDatabase) {
       this.unbind()
-      subscription = liveQuery(() => Promise.all([db.notes.toArray(), db.groups.toArray()])).subscribe({
-        next: ([notes, groups]) => {
+      subscription = liveQuery(() => Promise.all([db.notes.toArray(), db.groups.toArray(), db.dashboards.toArray()])).subscribe({
+        next: ([notes, groups, dashboards]) => {
           this.notes = markRaw(notes)
           this.groups = markRaw(groups)
+          this.dashboards = markRaw(dashboards)
           this.loaded = true
         },
         error: error => console.error(error)
@@ -147,6 +164,26 @@ export const useNotesStore = defineStore("notes", {
       }
 
       return restored
+    },
+    /**
+     * @returns The new dashboard's id.
+     */
+    async addDashboard(fields: Pick<DashboardFields, "name" | "columns" | "rows">) {
+      const id = await addDashboard(currentDatabase(), fields)
+      useSyncStore().schedule()
+      return id
+    },
+    /**
+     * Changes some fields of a dashboard. A function receives the current record, for layout changes made from its items.
+     */
+    async updateDashboard(id: string, changes: DashboardChanges | ((dashboard: DashboardRecord) => DashboardChanges)) {
+      if (await editDashboard(currentDatabase(), id, changes)) {
+        useSyncStore().schedule()
+      }
+    },
+    async deleteDashboard(id: string) {
+      await removeDashboard(currentDatabase(), id)
+      useSyncStore().schedule()
     }
     // #endregion
   }

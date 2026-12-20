@@ -79,12 +79,13 @@ public static class TestExtensions
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
-        public Task<HttpResponseMessage> PushRaw(object[]? groups = null, object[]? notes = null)
+        public Task<HttpResponseMessage> PushRaw(object[]? groups = null, object[]? notes = null, object[]? dashboards = null)
             => client.PostJson("/api/Sync",
                                new
                                {
-                                   groups = groups ?? [],
-                                   notes  = notes ?? []
+                                   groups     = groups ?? [],
+                                   notes      = notes ?? [],
+                                   dashboards = dashboards ?? []
                                });
 
         /// <summary>
@@ -93,9 +94,9 @@ public static class TestExtensions
         public Task<HttpResponseMessage> PushJson(string json)
             => client.PostAsync("/api/Sync", new StringContent(json, Encoding.UTF8, MediaTypeNames.Application.Json), Ct);
 
-        public async Task<SyncPushResponse> Push(object[]? groups = null, object[]? notes = null)
+        public async Task<SyncPushResponse> Push(object[]? groups = null, object[]? notes = null, object[]? dashboards = null)
         {
-            var response = await client.PushRaw(groups, notes);
+            var response = await client.PushRaw(groups, notes, dashboards);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return await response.ReadJson<SyncPushResponse>();
         }

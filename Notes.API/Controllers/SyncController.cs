@@ -44,10 +44,10 @@ public class SyncController(ISyncService sync) : ControllerWithUserBase
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status413PayloadTooLarge, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Push([FromBody] SyncPushRequest request, CancellationToken cancellationToken = default)
     {
-        if (request.Groups.ContainsNull() || request.Notes.ContainsNull())
+        if (request.Groups.ContainsNull() || request.Notes.ContainsNull() || request.Dashboards.ContainsNull())
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "A change is null.");
 
-        if (request.Groups.Length + request.Notes.Length > SyncService.MaxChangesPerPush)
+        if (request.Groups.Length + request.Notes.Length + request.Dashboards.Length > SyncService.MaxChangesPerPush)
             return Error(StatusCodes.Status413PayloadTooLarge, ErrorCodes.TooManyChanges, $"A push can have at most {SyncService.MaxChangesPerPush} changes.");
 
         var response = await sync.Push(UserId, SessionId, request, cancellationToken);

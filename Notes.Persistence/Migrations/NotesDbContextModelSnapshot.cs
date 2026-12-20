@@ -16,7 +16,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220101109_HistoryVersions";
+    public override string LastMigrationId => "20261220222055_Dashboards";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -67,6 +67,82 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("SessionId", "GroupId");
 
                 b.ToTable("ConnectionGroups");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.DashboardDbo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Columns")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DeletedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Revision")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Rows")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("SortKey")
+                    .IsRequired()
+                    .HasMaxLength(256)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId", "Revision");
+
+                b.ToTable("Dashboards");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.DashboardItemDbo", b =>
+            {
+                b.Property<Guid>("DashboardId")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("Page")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Height")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Width")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("X")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("Y")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("DashboardId", "Page", "NoteId");
+
+                b.HasIndex("NoteId");
+
+                b.ToTable("DashboardItems");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
@@ -789,6 +865,28 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Connection");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.DashboardDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithMany("Dashboards")
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.DashboardItemDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.DashboardDbo", "Dashboard")
+                    .WithMany("Items")
+                    .HasForeignKey("DashboardId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Dashboard");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.UserDbo", "User")
@@ -959,6 +1057,11 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Groups");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.DashboardDbo", b =>
+            {
+                b.Navigation("Items");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.GroupDbo", b =>
             {
                 b.Navigation("Notes");
@@ -983,6 +1086,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Notes.Persistence.Models.UserDbo", b =>
             {
+                b.Navigation("Dashboards");
+
                 b.Navigation("Groups");
 
                 b.Navigation("Notes");

@@ -47,38 +47,45 @@ public class SyncService
         // Tombstones the client hasn't seen may be purged already, and a cursor ahead of the server means the database was restored
         var full = since == 0 || since < user.PurgedRevision || since > user.SyncRevision;
 
-        var groups = db.Groups.Where(g => g.UserId == userId);
-        var notes  = db.Notes.Where(n => n.UserId == userId);
+        var groups     = db.Groups.Where(g => g.UserId == userId);
+        var notes      = db.Notes.Where(n => n.UserId == userId);
+        var dashboards = db.Dashboards.Where(d => d.UserId == userId);
         if (full)
         {
-            groups = groups.Where(g => g.DeletedAt == null);
-            notes  = notes.Where(n => n.DeletedAt == null);
+            groups     = groups.Where(g => g.DeletedAt == null);
+            notes      = notes.Where(n => n.DeletedAt == null);
+            dashboards = dashboards.Where(d => d.DeletedAt == null);
         }
         else
         {
-            groups = groups.Where(g => g.Revision > since);
-            notes  = notes.Where(n => n.Revision > since);
+            groups     = groups.Where(g => g.Revision > since);
+            notes      = notes.Where(n => n.Revision > since);
+            dashboards = dashboards.Where(d => d.Revision > since);
         }
 
-        // Split queries load the entries in a second query of the same snapshot
-        var noteRows = await notes.Include(n => n.Entries).OrderBy(n => n.Revision).ToListAsync(cancellationToken);
+        // Split queries load the entries and items in a second query of the same snapshot
+        var noteRows      = await notes.Include(n => n.Entries).OrderBy(n => n.Revision).ToListAsync(cancellationToken);
+        var dashboardRows = await dashboards.Include(d => d.Items).OrderBy(d => d.Revision).ToListAsync(cancellationToken);
 
         var response = new SyncPullResponse
         {
-            Cursor = user.SyncRevision,
-            Full   = full,
-            Groups = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
-            Notes  = noteRows.Select(SyncMaps.ToData).ToArray()
+            Cursor     = user.SyncRevision,
+            Full       = full,
+            Groups     = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
+            Notes      = noteRows.Select(SyncMaps.ToData).ToArray(),
+            Dashboards = dashboardRows.Select(SyncMaps.ToData).ToArray()
         };
 
         activity?.SetTag("user.id", userId);
         activity?.SetTag("full", full);
         activity?.SetTag("groups", response.Groups.Length);
         activity?.SetTag("notes", response.Notes.Length);
-        logger.LogDebug("User {UserId} pulled {Groups} groups and {Notes} notes since {Since} (full: {Full}, cursor: {Cursor}).",
+        activity?.SetTag("dashboards", response.Dashboards.Length);
+        logger.LogDebug("User {UserId} pulled {Groups} groups, {Notes} notes and {Dashboards} dashboards since {Since} (full: {Full}, cursor: {Cursor}).",
                         userId,
                         response.Groups.Length,
                         response.Notes.Length,
+                        response.Dashboards.Length,
                         since,
                         full,
                         response.Cursor);
@@ -110,32 +117,44 @@ public class SyncService
         var groups = await PushGroups(push, request.Groups, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
+        // Saved in between, so the dashboards see the notes of this push
         var notes = await PushNotes(push, request.Notes, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var dashboards = await PushDashboards(push, request.Dashboards, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
 
-        var conflicts = groups.Count(r => r.Status is SyncResultStatus.Conflict) + notes.Count(r => r.Status is SyncResultStatus.Conflict);
-        var rejected  = groups.Count(r => r.Status is SyncResultStatus.Rejected) + notes.Count(r => r.Status is SyncResultStatus.Rejected);
+        var conflicts = groups.Count(r => r.Status is SyncResultStatus.Conflict)
+                      + notes.Count(r => r.Status is SyncResultStatus.Conflict)
+                      + dashboards.Count(r => r.Status is SyncResultStatus.Conflict);
+
+        var rejected = groups.Count(r => r.Status is SyncResultStatus.Rejected)
+                     + notes.Count(r => r.Status is SyncResultStatus.Rejected)
+                     + dashboards.Count(r => r.Status is SyncResultStatus.Rejected);
 
         activity?.SetTag("user.id", userId);
         activity?.SetTag("groups", groups.Length);
         activity?.SetTag("notes", notes.Length);
+        activity?.SetTag("dashboards", dashboards.Length);
         activity?.SetTag("conflicts", conflicts);
         activity?.SetTag("rejected", rejected);
         activity?.SetTag("revision", push.NewRevision);
-        logger.LogInformation("User {UserId} pushed {Groups} group and {Notes} note changes: {Conflicts} conflicts, {Rejected} rejected, revision {Revision}.",
+        logger.LogInformation("User {UserId} pushed {Groups} group, {Notes} note and {Dashboards} dashboard changes: {Conflicts} conflicts, {Rejected} rejected, revision {Revision}.",
                               userId,
                               groups.Length,
                               notes.Length,
+                              dashboards.Length,
                               conflicts,
                               rejected,
                               user.SyncRevision);
 
         return new()
         {
-            Groups = groups,
-            Notes  = notes
+            Groups     = groups,
+            Notes      = notes,
+            Dashboards = dashboards
         };
     }
 
@@ -199,6 +218,12 @@ public class SyncService
     public const int MaxChecklistItems  = 2000;
     public const int MaxChecklistDepth  = 8;
     public const int MaxItemTextLength  = 2000;
+
+    public const int MaxDashboardItems      = 10_000;
+    public const int MaxDashboardColumns    = 12;
+    public const int MaxDashboardRows       = 12;
+    public const int MaxDashboardItemY      = 100_000;
+    public const int MaxDashboardItemHeight = 100;
     #endregion
 
     #region Groups
@@ -662,6 +687,245 @@ public class SyncService
     {
         logger.LogWarning("Rejected a {Kind} change of user {UserId}: {Id} {Error} {Message}",
                           kind,
+                          userId,
+                          result.Id,
+                          result.Error,
+                          result.Message);
+
+        return result;
+    }
+    #endregion
+
+    #region Dashboards
+    /// <summary>
+    ///     Dashboards record no history: a layout is like the order of the notes.
+    /// </summary>
+    private async Task<DashboardSyncResultData[]> PushDashboards(PushState push, DashboardChangeData[] changes, CancellationToken cancellationToken)
+    {
+        if (changes.Length == 0)
+            return [];
+
+        var ids = changes.Select(c => c.Id).Distinct().ToList();
+
+        // The results are built before saving, so the items must be loaded and kept current
+        var existing = await db.Dashboards
+                               .AsTracking()
+                               .Include(d => d.Items)
+                               .Where(d => ids.Contains(d.Id))
+                               .ToDictionaryAsync(d => d.Id, cancellationToken);
+
+        // Items may name the user's notes and groups, tombstones included, so a layout outlives a delete
+        var items   = changes.Where(c => c is { Deleted: false, Items: not null }).SelectMany(c => c.Items).OfType<DashboardItemData>().ToList();
+        var noteIds = items.Select(i => i.NoteId).Distinct().ToList();
+        var pages   = items.Select(i => i.Page).OfType<Guid>().Distinct().ToList();
+        var known = (await db.Notes.Where(n => n.UserId == push.UserId && noteIds.Contains(n.Id)).Select(n => n.Id).ToListAsync(cancellationToken))
+                   .Concat(await db.Groups.Where(g => g.UserId == push.UserId && pages.Contains(g.Id)).Select(g => g.Id).ToListAsync(cancellationToken))
+                   .ToHashSet();
+
+        var results = new DashboardSyncResultData[changes.Length];
+        for (var i = 0; i < changes.Length; i++)
+            results[i] = PushDashboard(push, changes[i], existing, known);
+
+        return results;
+    }
+
+    private DashboardSyncResultData PushDashboard(PushState push, DashboardChangeData change, Dictionary<Guid, DashboardDbo> existing, HashSet<Guid> known)
+    {
+        existing.TryGetValue(change.Id, out var dashboard);
+
+        // Never reveal anything about another user's row
+        if (dashboard is not null && dashboard.UserId != push.UserId)
+            return LogRejected(DashboardRejected(change.Id, ErrorCodes.IdConflict), push.UserId);
+
+        if (ValidateDashboard(change) is {} message)
+            return LogRejected(DashboardRejected(change.Id, ErrorCodes.Invalid, message), push.UserId);
+
+        if (dashboard is null)
+        {
+            // Nothing to delete
+            if (change.Deleted)
+                return DashboardResult(change.Id, SyncResultStatus.Applied, null);
+
+            // Also recreates a dashboard whose tombstone was purged: edit beats delete
+            dashboard = new()
+            {
+                Id        = change.Id,
+                UserId    = push.UserId,
+                Name      = change.Name,
+                SortKey   = change.SortKey,
+                Columns   = change.Columns,
+                Rows      = change.Rows,
+                Revision  = push.GetRevision(),
+                CreatedAt = push.Now,
+                UpdatedAt = push.Now
+            };
+
+            SetItems(dashboard, GetItems(change, known));
+            db.Dashboards.Add(dashboard);
+            existing[dashboard.Id] = dashboard;
+            return DashboardResult(change.Id, SyncResultStatus.Applied, dashboard);
+        }
+
+        if (change.BaseRevision != dashboard.Revision)
+            return DashboardResult(change.Id, SyncResultStatus.Conflict, dashboard);
+
+        if (change.Deleted)
+        {
+            if (dashboard.DeletedAt is null)
+            {
+                dashboard.Name      = "";
+                dashboard.DeletedAt = push.Now;
+                dashboard.UpdatedAt = push.Now;
+                dashboard.Revision  = push.GetRevision();
+                SetItems(dashboard, []);
+            }
+
+            return DashboardResult(change.Id, SyncResultStatus.Applied, dashboard);
+        }
+
+        // A tombstone comes back when the client saw the delete and still kept its edit
+        var rows = GetItems(change, known);
+        if (dashboard.DeletedAt is not null
+         || dashboard.Name != change.Name
+         || dashboard.SortKey != change.SortKey
+         || dashboard.Columns != change.Columns
+         || dashboard.Rows != change.Rows
+         || HaveItemsChanged(dashboard, rows))
+        {
+            dashboard.Name      = change.Name;
+            dashboard.SortKey   = change.SortKey;
+            dashboard.Columns   = change.Columns;
+            dashboard.Rows      = change.Rows;
+            dashboard.DeletedAt = null;
+            dashboard.UpdatedAt = push.Now;
+            dashboard.Revision  = push.GetRevision();
+            SetItems(dashboard, rows);
+        }
+
+        return DashboardResult(change.Id, SyncResultStatus.Applied, dashboard);
+    }
+
+    private static string? ValidateDashboard(DashboardChangeData change)
+    {
+        if (change.Id == Guid.Empty)
+            return "The id is empty.";
+
+        // Only the id and the base revision matter for deletes
+        if (change.Deleted)
+            return null;
+
+        if (!IsGroupName(change.Name))
+            return $"The name must be 1 to {MaxGroupNameLength} characters long, not blank and without control characters.";
+
+        if (!IsSortKey(change.SortKey))
+            return $"The sort key must be 1 to {MaxSortKeyLength} characters of [0-9A-Za-z].";
+
+        if (change.Columns is < 1 or > MaxDashboardColumns || change.Rows is < 1 or > MaxDashboardRows)
+            return $"The columns must be 1 to {MaxDashboardColumns} and the rows 1 to {MaxDashboardRows}.";
+
+        if (change.Items is null || change.Items.ContainsNull())
+            return "The items or an item is null.";
+
+        if (change.Items.Count > MaxDashboardItems)
+            return $"A dashboard can have at most {MaxDashboardItems} items.";
+
+        var seen = new HashSet<(Guid?, Guid)>();
+        foreach (var item in change.Items)
+        {
+            if (item.NoteId == Guid.Empty || item.Page == Guid.Empty)
+                return "An item's note or page is empty.";
+
+            if (!seen.Add((item.Page, item.NoteId)))
+                return "A note is on the same page more than once.";
+
+            if (item.X < 0 || item.Width < 1 || item.X + item.Width > change.Columns)
+                return $"An item must fit in the {change.Columns} columns.";
+
+            if (item.Y is < 0 or > MaxDashboardItemY || item.Height is < 1 or > MaxDashboardItemHeight)
+                return $"An item's y must be 0 to {MaxDashboardItemY} and its height 1 to {MaxDashboardItemHeight}.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     The item rows of a validated change, without those of notes and groups the user doesn't have.
+    /// </summary>
+    private static List<DashboardItemDbo> GetItems(DashboardChangeData change, HashSet<Guid> known)
+        => change.Items
+                 .Where(i => known.Contains(i.NoteId) && (i.Page is not {} page || known.Contains(page)))
+                 .Select(i => new DashboardItemDbo
+                  {
+                      DashboardId = change.Id,
+                      Page        = i.Page ?? Guid.Empty,
+                      NoteId      = i.NoteId,
+                      X           = i.X,
+                      Y           = i.Y,
+                      Width       = i.Width,
+                      Height      = i.Height
+                  })
+                 .ToList();
+
+    private static bool HaveItemsChanged(DashboardDbo dashboard, List<DashboardItemDbo> rows)
+    {
+        if (dashboard.Items.Count != rows.Count)
+            return true;
+
+        var stored = dashboard.Items.ToDictionary(i => (i.Page, i.NoteId));
+        return rows.Any(row => !stored.TryGetValue((row.Page, row.NoteId), out var item)
+                            || item.X != row.X
+                            || item.Y != row.Y
+                            || item.Width != row.Width
+                            || item.Height != row.Height);
+    }
+
+    /// <summary>
+    ///     Brings the dashboard's item rows in line with the change, as <see cref="SetEntries" /> does for checklist entries.
+    /// </summary>
+    private static void SetItems(DashboardDbo dashboard, List<DashboardItemDbo> rows)
+    {
+        var stored = dashboard.Items.ToDictionary(i => (i.Page, i.NoteId));
+        foreach (var row in rows)
+        {
+            if (!stored.Remove((row.Page, row.NoteId), out var item))
+            {
+                dashboard.Items.Add(row);
+                continue;
+            }
+
+            item.X      = row.X;
+            item.Y      = row.Y;
+            item.Width  = row.Width;
+            item.Height = row.Height;
+        }
+
+        foreach (var item in stored.Values)
+            dashboard.Items.Remove(item);
+    }
+
+    private static DashboardSyncResultData DashboardResult(Guid id, SyncResultStatus status, DashboardDbo? dashboard)
+        => new()
+        {
+            Id     = id,
+            Status = status,
+            Dashboard = dashboard is null
+                            ? null
+                            : SyncMaps.ToData(dashboard)
+        };
+
+    private static DashboardSyncResultData DashboardRejected(Guid id, string error, string? message = null)
+        => new()
+        {
+            Id      = id,
+            Status  = SyncResultStatus.Rejected,
+            Error   = error,
+            Message = message
+        };
+
+    private DashboardSyncResultData LogRejected(DashboardSyncResultData result, uint userId)
+    {
+        logger.LogWarning("Rejected a {Kind} change of user {UserId}: {Id} {Error} {Message}",
+                          "dashboard",
                           userId,
                           result.Id,
                           result.Error,

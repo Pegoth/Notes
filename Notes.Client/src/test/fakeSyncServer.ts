@@ -1,4 +1,7 @@
 import type {
+  DashboardChangeData,
+  DashboardData,
+  DashboardSyncResultData,
   GroupChangeData,
   GroupData,
   GroupSnapshotData,
@@ -19,6 +22,7 @@ import type {
 import type { SyncApi } from "@/sync/engine.ts"
 import type { HistoryQuery } from "@/sync/history.ts"
 import { ApiError } from "@/services/apiError.ts"
+import { layoutsEqual } from "@/utils/dashboardLayout.ts"
 
 /**
  * An in-memory server with the server's sync rules (ARCHITECTURE.md), for the engine tests. Validation is left to `rejectNote`.
@@ -28,6 +32,7 @@ export class FakeSyncServer {
   purgedRevision = 0
   readonly groups = new Map<string, GroupData>()
   readonly notes = new Map<string, NoteData>()
+  readonly dashboards = new Map<string, DashboardData>()
   // Every push received, in order
   readonly pushes: SyncPushRequest[] = []
   // Returns an error code to reject a note change
@@ -53,7 +58,7 @@ export class FakeSyncServer {
     const rows = <T extends { revision: number, deleted: boolean }>(values: Iterable<T>) =>
       [...values].filter(row => full ? !row.deleted : row.revision > since).toSorted((a, b) => a.revision - b.revision)
 
-    return structuredClone({ cursor: this.revision, full, groups: rows(this.groups.values()), notes: rows(this.notes.values()) })
+    return structuredClone({ cursor: this.revision, full, groups: rows(this.groups.values()), notes: rows(this.notes.values()), dashboards: rows(this.dashboards.values()) })
   }
 
   push(request: SyncPushRequest, sessionId = 1): SyncPushResponse {
@@ -69,7 +74,8 @@ export class FakeSyncServer {
 
     const groups = request.groups.map(change => this.pushGroup(change, nextRevision, moved))
     const notes = request.notes.map(change => this.pushNote(change, nextRevision, moved))
-    return structuredClone({ groups, notes })
+    const dashboards = request.dashboards.map(change => this.pushDashboard(change, nextRevision))
+    return structuredClone({ groups, notes, dashboards })
   }
 
   /**
@@ -77,7 +83,7 @@ export class FakeSyncServer {
    */
   purge() {
     const mentioned = new Set([...this.versionNotes.map(change => change.noteId), ...this.versionGroups.map(change => change.groupId)])
-    for (const rows of [this.groups, this.notes] as Map<string, { revision: number, deleted: boolean }>[]) {
+    for (const rows of [this.groups, this.notes, this.dashboards] as Map<string, { revision: number, deleted: boolean }>[]) {
       for (const [id, row] of rows) {
         if (row.deleted && !mentioned.has(id)) {
           this.purgedRevision = Math.max(this.purgedRevision, row.revision)
@@ -193,6 +199,54 @@ export class FakeSyncServer {
     }
   }
   // #endregion
+
+  /**
+   * Like `SyncService.PushDashboard`: no history, and items of notes and group pages the server doesn't have are dropped. Validation is left out.
+   */
+  private pushDashboard(change: DashboardChangeData, nextRevision: () => number): DashboardSyncResultData {
+    const now = new Date().toISOString()
+    const items = change.items.filter(item => this.notes.has(item.noteId) && (item.page === null || this.groups.has(item.page)))
+    const existing = this.dashboards.get(change.id)
+    if (!existing) {
+      if (change.deleted) {
+        return { id: change.id, status: "Applied" }
+      }
+
+      const dashboard: DashboardData = {
+        id: change.id,
+        name: change.name,
+        sortKey: change.sortKey,
+        columns: change.columns,
+        rows: change.rows,
+        items,
+        revision: nextRevision(),
+        createdAt: now,
+        updatedAt: now,
+        deleted: false
+      }
+      this.dashboards.set(dashboard.id, dashboard)
+      return { id: change.id, status: "Applied", dashboard }
+    }
+
+    if (change.baseRevision !== existing.revision) {
+      return { id: change.id, status: "Conflict", dashboard: existing }
+    }
+
+    if (change.deleted) {
+      if (!existing.deleted) {
+        Object.assign(existing, { deleted: true, name: "", items: [], revision: nextRevision(), updatedAt: now })
+      }
+    } else if (existing.deleted ||
+      existing.name !== change.name ||
+      existing.sortKey !== change.sortKey ||
+      existing.columns !== change.columns ||
+      existing.rows !== change.rows ||
+      !layoutsEqual(existing.items, items)) {
+      Object.assign(existing, { deleted: false, name: change.name, sortKey: change.sortKey, columns: change.columns, rows: change.rows, items, revision: nextRevision(), updatedAt: now })
+    }
+
+    return { id: change.id, status: "Applied", dashboard: existing }
+  }
 
   private pushGroup(change: GroupChangeData, nextRevision: () => number, moved: Map<string, number>): GroupSyncResultData {
     const now = new Date().toISOString()

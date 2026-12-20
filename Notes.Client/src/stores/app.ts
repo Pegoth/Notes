@@ -3,8 +3,8 @@ import { defineStore } from "pinia"
 import { defaultLanguage, type SupportedLanguages } from "@/plugins/i18n.ts"
 import { cardHeight, cardWidth } from "@/utils/cardSize.ts"
 
-// How the notes list shows its notes: a grid of cards that are all the same size, or one full-width column of whole notes
-export type NotesViewMode = "card" | "continuous"
+// How the notes list shows its notes: a grid of cards that are all the same size, one full-width column of whole notes, or the layout of a dashboard
+export type NotesViewMode = "card" | "continuous" | "dashboard"
 
 export const useAppStore = defineStore("app", {
   state: () => ({
@@ -15,6 +15,8 @@ export const useAppStore = defineStore("app", {
     // The card view's card size in CSS pixels: the least width of the columns, and the height of every card
     cardWidth: cardWidth.default,
     cardHeight: cardHeight.default,
+    // The dashboard the Dashboard view shows on this device; the first one when it is unset or gone
+    dashboardId: null as string | null,
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,

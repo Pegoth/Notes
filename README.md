@@ -42,6 +42,10 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/connect.png"><img src="images/connect.png" alt="Choosing what Claude may do" height="160"></a> <a href="images/settings-connections.png"><img src="images/settings-connections.png" alt="The connected apps in Settings" height="160"></a></p>
 
+- **Dashboards:** a third view where you place the notes yourself: move a card by its handle, and drag its corner to make it span more cells. Cards stay where you put them, with empty cells around them if you like. Each dashboard has its own number of columns and rows, which fill the screen, and a layout for the home page and for each group. Dashboards are stored on the server, so every device and a new phone get them back; each device picks the one it shows. Phones, and the filter, show the card view.
+
+  <p><a href="images/dashboard.png"><img src="images/dashboard.png" alt="Notes placed and sized on a dashboard" height="160"></a> <a href="images/settings-dashboards.png"><img src="images/settings-dashboards.png" alt="The dashboards in Settings" height="100"></a></p>
+
 - **Card or continuous view**, light and dark themes, English and Hungarian. In the card view every card is the same size, which each device sets in Settings; longer notes scroll inside their card.
 
   <p><a href="images/settings-device.png"><img src="images/settings-device.png" alt="The view and the card size in Settings" height="100"></a></p>
@@ -173,7 +177,8 @@ Each of them first asks what to take: the title, the body, the pin and the group
 
 Settings has a section for each topic, listed beside the open one, or on phones as the first page:
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
-- **This device:** the card or continuous view, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
+- **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
+- **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
 - **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
 - **Sync:** the sync status, and the space the notes use on the device.

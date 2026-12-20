@@ -85,6 +85,7 @@
 
   const subtitles = computed<Record<SettingsSectionId, string>>(() => ({
     groups: t("groupCount", notesStore.liveGroups.length),
+    dashboards: t("dashboardCount", notesStore.liveDashboards.length),
     device: isNativeApp ? t("deviceTextApp") : t("deviceText"),
     account: sessionStore.userName ?? "",
     connections: t("connectionsText"),
@@ -155,6 +156,7 @@
 {
   "sections": {
     "groups": "Groups",
+    "dashboards": "Dashboards",
     "device": "This device",
     "account": "Account",
     "connections": "Connected apps",
@@ -162,6 +164,7 @@
     "about": "About"
   },
   "groupCount": "No groups yet | 1 group | {n} groups",
+  "dashboardCount": "No dashboards yet | 1 dashboard | {n} dashboards",
   "deviceText": "Notes view, opening notes",
   "deviceTextApp": "Notes view, opening notes, widgets",
   "connectionsText": "AI apps that can use your notes",
@@ -175,6 +178,7 @@
 {
   "sections": {
     "groups": "Csoportok",
+    "dashboards": "Irányítópultok",
     "device": "Ez az eszköz",
     "account": "Fiók",
     "connections": "Csatlakoztatott alkalmazások",
@@ -182,6 +186,7 @@
     "about": "Névjegy"
   },
   "groupCount": "Még nincsenek csoportok | 1 csoport | {n} csoport",
+  "dashboardCount": "Még nincs irányítópult | 1 irányítópult | {n} irányítópult",
   "deviceText": "Jegyzetek nézete és megnyitása",
   "deviceTextApp": "Jegyzetek nézete és megnyitása, widgetek",
   "connectionsText": "AI alkalmazások, amelyek használhatják a jegyzeteit",

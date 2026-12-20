@@ -2,6 +2,7 @@
   <!-- The cards of one section of the Settings page -->
   <div class="d-flex flex-column ga-4">
     <SettingsGroups v-if="section === 'groups'" />
+    <SettingsDashboards v-else-if="section === 'dashboards'" />
 
     <template v-else-if="section === 'device'">
       <SettingsDevice />

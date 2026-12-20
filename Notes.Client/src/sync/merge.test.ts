@@ -1,7 +1,7 @@
-import type { ChecklistItemData } from "@/models/api.ts"
+import type { ChecklistItemData, DashboardItemData } from "@/models/api.ts"
 import { describe, expect, it } from "vitest"
 import { MAX_CHECKLIST_ITEMS } from "@/utils/checklistTree.ts"
-import { conflictCopy, type GroupFields, MAX_TITLE_LENGTH, mergeGroup, mergeNote, type NoteFields } from "./merge.ts"
+import { conflictCopy, type DashboardFields, type GroupFields, MAX_TITLE_LENGTH, mergeDashboard, mergeGroup, mergeNote, type NoteFields } from "./merge.ts"
 
 function text(value: string, fields: Partial<NoteFields> = {}): NoteFields {
   return { deleted: false, groupId: null, type: "Text", title: "Title", text: value, items: null, sortKey: "a0", pinned: false, ...fields }
@@ -159,5 +159,58 @@ describe("mergeGroup", () => {
     ["local show, server rename", group("Base", false, { hiddenFromHome: true }), base, group("S", false, { hiddenFromHome: true }), group("S")]
   ])("%s", (_, b, local, server, expected) => {
     expect(mergeGroup(b, local, server)).toEqual(expected)
+  })
+})
+
+describe("mergeDashboard", () => {
+  function tile(noteId: string, x = 0, y = 0, width = 1, height = 1, page: string | null = null): DashboardItemData {
+    return { page, noteId, x, y, width, height }
+  }
+
+  function dashboard(items: DashboardItemData[], fields: Partial<DashboardFields> = {}): DashboardFields {
+    return { deleted: false, name: "Desk", sortKey: "a0", columns: 4, rows: 3, items, ...fields }
+  }
+
+  const sorted = (fields: DashboardFields) => ({ ...fields, items: fields.items.toSorted((a, b) => `${a.page}${a.noteId}`.localeCompare(`${b.page}${b.noteId}`)) })
+  const base = dashboard([tile("a"), tile("b", 1), tile("c", 2)])
+  const tombstone: DashboardFields = { deleted: true, name: "", sortKey: "a0", columns: 4, rows: 3, items: [] }
+
+  it.each([
+    ["equal sides, items in another order", base, dashboard([tile("c", 2), tile("a"), tile("b", 1)]), base, base],
+    ["only the server changed", base, base, dashboard([tile("a", 3)]), dashboard([tile("a", 3)])],
+    ["deleted on both sides", base, { ...base, deleted: true }, tombstone, tombstone],
+    ["a local delete loses to an edit", base, { ...base, deleted: true }, dashboard([tile("a", 3)]), dashboard([tile("a", 3)])],
+    ["an edit beats a server delete", base, dashboard([tile("a", 3)]), tombstone, dashboard([tile("a", 3)])]
+  ])("%s", (_, b, local, server, expected) => {
+    expect(sorted(mergeDashboard(b, local, server))).toEqual(sorted(expected))
+  })
+
+  it.each([
+    ["moves of different notes both stay", [tile("a", 3), tile("b", 1), tile("c", 2)], [tile("a"), tile("b", 1, 1), tile("c", 2)], [tile("a", 3), tile("b", 1, 1), tile("c", 2)]],
+    ["the same note moved on both sides: local wins", [tile("a", 3), tile("b", 1), tile("c", 2)], [tile("a", 0, 2), tile("b", 1), tile("c", 2)], [tile("a", 3), tile("b", 1), tile("c", 2)]],
+    ["additions on both sides stay", [...base.items, tile("d", 3)], [...base.items, tile("e", 0, 1)], [...base.items, tile("d", 3), tile("e", 0, 1)]],
+    ["a removal stands", [tile("a"), tile("b", 1)], base.items, [tile("a"), tile("b", 1)]],
+    ["a removal on the server stands", base.items, [tile("a"), tile("b", 1)], [tile("a"), tile("b", 1)]],
+    ["a moved item survives a removal on the other side", [tile("a"), tile("b", 1)], [tile("a"), tile("b", 1), tile("c", 3)], [tile("a"), tile("b", 1), tile("c", 3)]],
+    ["pages are apart", [...base.items, tile("a", 2, 0, 1, 1, "g")], [...base.items, tile("a", 1, 0, 1, 1, "h")], [...base.items, tile("a", 2, 0, 1, 1, "g"), tile("a", 1, 0, 1, 1, "h")]]
+  ])("%s", (_, local, server, expected) => {
+    expect(sorted(mergeDashboard(base, dashboard(local), dashboard(server)))).toEqual(sorted(dashboard(expected)))
+  })
+
+  it("takes each changed field from its side", () => {
+    const result = mergeDashboard(base, dashboard(base.items, { name: "Local" }), dashboard(base.items, { sortKey: "a5", rows: 4 }))
+    expect(result).toMatchObject({ name: "Local", sortKey: "a5", columns: 4, rows: 4 })
+  })
+
+  it("scales each side to the merged size before merging the items", () => {
+    // Local doubled the columns and scaled its items; the server moved c meanwhile
+    const local = dashboard([tile("a"), tile("b", 2, 0, 2), tile("c", 4, 0, 2)], { columns: 8 })
+    const server = dashboard([tile("a"), tile("b", 1), tile("c", 3)])
+    expect(sorted(mergeDashboard(base, local, server))).toEqual(sorted(dashboard([tile("a"), tile("b", 2, 0, 2), tile("c", 6, 0, 2)], { columns: 8 })))
+  })
+
+  it("keeps both sides' items without a common version, local first", () => {
+    const result = mergeDashboard(null, dashboard([tile("a", 1)]), dashboard([tile("a", 2), tile("b")]))
+    expect(sorted(result)).toEqual(sorted(dashboard([tile("a", 1), tile("b")])))
   })
 })

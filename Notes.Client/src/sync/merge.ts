@@ -1,7 +1,8 @@
-import type { ChecklistItemData, NoteType } from "@/models/api.ts"
+import type { ChecklistItemData, DashboardItemData, NoteType } from "@/models/api.ts"
 import { mergeChecklist } from "@/sync/checklistMerge.ts"
 import { mergeText } from "@/sync/textMerge.ts"
 import { itemsEqual } from "@/utils/checklistTree.ts"
+import { dashboardItemsEqual, itemKey, layoutsEqual, scaleItems } from "@/utils/dashboardLayout.ts"
 
 // The server's title limit
 export const MAX_TITLE_LENGTH = 500
@@ -32,6 +33,18 @@ export interface NoteFields {
   pinned: boolean
 }
 
+/**
+ * The synced fields of a dashboard. `items` place notes on the home page (`page` null) and on group pages, in cells of its grid.
+ */
+export interface DashboardFields {
+  deleted: boolean
+  name: string
+  sortKey: string
+  columns: number
+  rows: number
+  items: DashboardItemData[]
+}
+
 export interface NoteMergeResult {
   fields: NoteFields
   // The local changes couldn't be merged: `fields` is the server's version, and the local one goes to a conflict copy
@@ -57,6 +70,17 @@ export function notesEqual(a: NoteFields, b: NoteFields): boolean {
   }
 
   return a.groupId === b.groupId && a.title === b.title && a.sortKey === b.sortKey && a.pinned === b.pinned && contentEqual(a, b)
+}
+
+/**
+ * Two deleted dashboards are equal whatever their content, because a tombstone has none. Items are compared in any order.
+ */
+export function dashboardsEqual(a: DashboardFields, b: DashboardFields): boolean {
+  if (a.deleted || b.deleted) {
+    return a.deleted === b.deleted
+  }
+
+  return a.name === b.name && a.sortKey === b.sortKey && a.columns === b.columns && a.rows === b.rows && layoutsEqual(a.items, b.items)
 }
 
 function contentEqual(a: NoteContent, b: NoteContent) {
@@ -87,6 +111,56 @@ export function mergeGroup(base: GroupFields | null, local: GroupFields, server:
     name: pick(base?.name, local.name, server.name),
     sortKey: pick(base?.sortKey, local.sortKey, server.sortKey),
     hiddenFromHome: pick(base?.hiddenFromHome, local.hiddenFromHome, server.hiddenFromHome)
+  }
+}
+
+/**
+ * Merges a dashboard changed on both sides since `base` (null: no common version). The fields merge like a group's. The items are first scaled to the
+ * merged grid size from each side's own, then merged one by one, keyed by page and note: a side that changed an item since base wins (local first), and
+ * a removal stands unless the other side changed the item. Overlaps are left to the grid, so a dashboard never conflicts.
+ */
+export function mergeDashboard(base: DashboardFields | null, local: DashboardFields, server: DashboardFields): DashboardFields {
+  const shortcut = mergeShortcut(base, local, server, dashboardsEqual)
+  if (shortcut) {
+    return shortcut
+  }
+
+  // An edit beats a delete
+  if (local.deleted) {
+    return server
+  }
+  if (server.deleted) {
+    return local
+  }
+
+  // A tombstone has no layout to compare with
+  const previous = base?.deleted ? null : base
+  const size = {
+    columns: pick(previous?.columns, local.columns, server.columns),
+    rows: pick(previous?.rows, local.rows, server.rows)
+  }
+  const keyed = (fields: DashboardFields | null) => new Map(fields ? scaleItems(fields.items, fields, size).map(item => [itemKey(item), item]) : [])
+  const baseItems = keyed(previous)
+  const localItems = keyed(local)
+  const serverItems = keyed(server)
+
+  const items: DashboardItemData[] = []
+  for (const key of new Set([...localItems.keys(), ...serverItems.keys()])) {
+    const before = baseItems.get(key)
+    const mine = localItems.get(key)
+    const theirs = serverItems.get(key)
+    const item = dashboardItemsEqual(mine, before) || (!mine && !dashboardItemsEqual(theirs, before)) ? theirs : mine
+    if (item) {
+      items.push(item)
+    }
+  }
+
+  return {
+    deleted: false,
+    name: pick(previous?.name, local.name, server.name),
+    sortKey: pick(previous?.sortKey, local.sortKey, server.sortKey),
+    ...size,
+    items
   }
 }
 
