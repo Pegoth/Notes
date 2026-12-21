@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **The dashboard's drawer** (server and web app): the Dashboard view has a drawer on its right, opened with its `<` button, for notes that shouldn't be on the dashboard. Its notes are smaller cards in their own order, and move in and out by dragging or with a button on each card. Each page has its own drawer, and new notes wait there until they are placed, as do the notes of a page that was never arranged.
+- **Before updating:** open pages update themselves (the sync protocol is now 5).
+
 ## 1.13.0: server and web app (2026-12-21)
 
 - **Dashboards** (server and web app): a third view, Dashboard, where notes are moved by their handle and resized from their corner on a grid, and stay where they are put, empty cells around them included. Each dashboard sets its columns and rows (1 to 12), which fill the screen, and keeps a layout for the home page and for each group page. Dashboards are stored on the server and sync like notes; each device picks the one it shows in Settings, This device, and Settings, Dashboards creates, edits, reorders and deletes them. Screens below 600 px and the filter show the card view.

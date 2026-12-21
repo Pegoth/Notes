@@ -17,8 +17,17 @@ public class DashboardItemDbo
     /// </summary>
     public Guid NoteId { get; set; }
 
+    /// <summary>
+    ///     The note waits in the page's drawer instead of being on the grid: <see cref="Y" /> is then its place in the drawer, and the other values keep its
+    ///     last size on the grid.
+    /// </summary>
+    public bool InDrawer { get; set; }
+
     public int X { get; set; }
 
+    /// <summary>
+    ///     The row on the grid, or the place in the drawer.
+    /// </summary>
     public int Y { get; set; }
 
     public int Width { get; set; }

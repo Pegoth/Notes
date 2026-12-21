@@ -58,6 +58,10 @@ public class DashboardSyncTests
     [InlineData("""{"groups": [], "notes": []}""")]
     [InlineData("""{"groups": [], "notes": [], "dashboards": null}""")]
     [InlineData("""{"groups": [], "notes": [], "dashboards": [null]}""")]
+
+    // An item without inDrawer, as a page of protocol 4 sends it
+    [InlineData(
+        """{"groups": [], "notes": [], "dashboards": [{"id": "0193e8a0-0000-7000-8000-000000000001", "deleted": false, "name": "Desk", "sortKey": "a", "columns": 4, "rows": 3, "items": [{"page": null, "noteId": "0193e8a0-0000-7000-8000-000000000002", "x": 0, "y": 0, "width": 1, "height": 1}]}]}""")]
     public async Task Push_MalformedDashboards_Returns400(string json)
     {
         await using var factory = new NotesApiFactory();
@@ -228,6 +232,62 @@ public class DashboardSyncTests
         var missing = await client.Push(dashboards: [Changes.Dashboard(Guid.CreateVersion7(), "", deleted: true)]);
         Assert.Equal(SyncResultStatus.Applied, missing.Dashboards[0].Status);
         Assert.Null(missing.Dashboards[0].Dashboard);
+    }
+
+    [Fact]
+    public async Task Push_DrawerItems_AreStoredAndPulled_AndMovingOneIsAChange()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        var onGrid      = Guid.CreateVersion7();
+        var inDrawer    = Guid.CreateVersion7();
+        var dashboardId = Guid.CreateVersion7();
+        await client.Push(notes: [Changes.Note(onGrid), Changes.Note(inDrawer)]);
+
+        // In the drawer, y is the place and the size is the last one on the grid
+        var created = await client.Push(dashboards:
+        [
+            Changes.Dashboard(dashboardId,
+                              items:
+                              [
+                                  Changes.Tile(onGrid, 1, 2),
+                                  Changes.Tile(inDrawer,
+                                               2,
+                                               0,
+                                               2,
+                                               3,
+                                               drawer: true)
+                              ])
+        ]);
+
+        var items = created.Dashboards[0].Dashboard!.Items;
+        Assert.False(items.Single(i => i.NoteId == onGrid).InDrawer);
+        var drawer = items.Single(i => i.NoteId == inDrawer);
+        Assert.Equal((true, 2, 0, 2, 3), (drawer.InDrawer, drawer.X, drawer.Y, drawer.Width, drawer.Height));
+
+        // Only the flag changes
+        var moved = await client.Push(dashboards:
+        [
+            Changes.Dashboard(dashboardId,
+                              baseRevision: 2,
+                              items:
+                              [
+                                  Changes.Tile(onGrid, 1, 2, drawer: true),
+                                  Changes.Tile(inDrawer,
+                                               2,
+                                               0,
+                                               2,
+                                               3,
+                                               drawer: true)
+                              ])
+        ]);
+
+        Assert.Equal(SyncResultStatus.Applied, moved.Dashboards[0].Status);
+        Assert.Equal(3, moved.Dashboards[0].Dashboard!.Revision);
+        Assert.All((await client.Pull(2)).Dashboards.Single().Items, i => Assert.True(i.InDrawer));
+        await using var db = factory.CreateDbContext();
+        Assert.Equal(2, await db.DashboardItems.CountAsync(i => i.InDrawer, Ct));
     }
 
     [Fact]

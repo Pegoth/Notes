@@ -17,6 +17,8 @@ export const useAppStore = defineStore("app", {
     cardHeight: cardHeight.default,
     // The dashboard the Dashboard view shows on this device; the first one when it is unset or gone
     dashboardId: null as string | null,
+    // Whether the Dashboard view's drawer is open on this device
+    dashboardDrawerOpen: true,
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,

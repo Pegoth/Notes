@@ -85,6 +85,40 @@ describe("NotesDatabase", () => {
     db.close()
   })
 
+  it("puts the stored dashboard items of 1.13 on the grid", async() => {
+    const name = databaseName()
+    const old = new Dexie(name)
+    old.version(6).stores({
+      notes: "id, dirty, groupId",
+      groups: "id, dirty",
+      meta: "key",
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId",
+      dashboards: "id, dirty"
+    })
+    const item = { page: null, noteId: "n", x: 1, y: 0, width: 1, height: 1 }
+    const fields = { deleted: false, name: "Desk", sortKey: "a", columns: 4, rows: 3, items: [item] }
+    await old.table("dashboards").add({
+      id: "d",
+      ...fields,
+      dirty: 1,
+      localVersion: 2,
+      serverRevision: 1,
+      base: { ...fields, id: "d", revision: 1, createdAt: "", updatedAt: "" },
+      sent: { localVersion: 1, payload: { ...fields, id: "d", baseRevision: 1 }, unconfirmed: [] }
+    })
+    old.close()
+
+    const db = new NotesDatabase(name)
+    const record = await db.dashboards.get("d")
+    for (const items of [record?.items, record?.base?.items, record?.sent?.payload.items]) {
+      expect(items).toEqual([{ ...item, inDrawer: false }])
+    }
+    db.close()
+  })
+
   it("adds a new note at the top of the unpinned notes and a new group at the end", async() => {
     const db = new NotesDatabase(databaseName())
     const pinned = await addNote(db, { type: "Text", pinned: true })
@@ -110,7 +144,7 @@ describe("NotesDatabase", () => {
     expect((await db.dashboards.toArray()).toSorted(compareByKey).map(dashboard => dashboard.id)).toEqual([first, second])
     expect(await db.dashboards.get(first)).toMatchObject({ items: [], dirty: 1, localVersion: 1 })
 
-    const items = [{ page: null, noteId: "n", x: 1, y: 0, width: 2, height: 1 }]
+    const items = [{ page: null, noteId: "n", inDrawer: false, x: 1, y: 0, width: 2, height: 1 }]
     expect(await editDashboard(db, first, dashboard => ({ items: [...dashboard.items, ...items] }))).toBe(true)
     expect(await editDashboard(db, first, { items: structuredClone(items) })).toBe(true)
     expect(await db.dashboards.get(first)).toMatchObject({ items, localVersion: 2 })

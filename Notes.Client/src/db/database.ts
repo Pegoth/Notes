@@ -155,6 +155,24 @@ export class NotesDatabase extends Dexie {
     }).upgrade(async transaction => {
       await transaction.table<MetaRecord, string>("meta").delete(MetaKeys.cursor)
     })
+
+    // The dashboards' drawers (1.14): every stored item is on the grid, as the server's are after its migration
+    this.version(7).stores({
+      ...stores,
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId",
+      dashboards: "id, dirty"
+    }).upgrade(async transaction => {
+      await transaction.table<DashboardRecord, string>("dashboards").toCollection().modify(dashboard => {
+        for (const fields of fieldSets(dashboard)) {
+          for (const item of fields.items ?? []) {
+            item.inDrawer ??= false
+          }
+        }
+      })
+    })
   }
 }
 

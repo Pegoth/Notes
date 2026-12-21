@@ -47,11 +47,12 @@ public static class SyncMaps
                                   Page = i.Page == Guid.Empty
                                              ? null
                                              : i.Page,
-                                  NoteId = i.NoteId,
-                                  X      = i.X,
-                                  Y      = i.Y,
-                                  Width  = i.Width,
-                                  Height = i.Height
+                                  NoteId   = i.NoteId,
+                                  InDrawer = i.InDrawer,
+                                  X        = i.X,
+                                  Y        = i.Y,
+                                  Width    = i.Width,
+                                  Height   = i.Height
                               })
                              .ToList(),
             Revision  = dashboard.Revision,

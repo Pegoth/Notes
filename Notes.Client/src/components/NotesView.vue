@@ -40,48 +40,54 @@
       </template>
     </div>
 
-    <div ref="scroll" class="notes-view__scroll flex-grow-1">
-      <!-- Pulling down syncs, on touch screens; it replaces the browser's own pull to reload -->
-      <v-pull-to-refresh class="notes-view__pull" :disabled="!touch || dragging" @load="pullToSync">
-        <div class="px-2 pb-4">
-          <!-- Pinned notes come first, in a grid of their own, so a drag can't move a note between the two -->
-          <!-- The dashboard places every note itself, pinned or not; filtering and narrow screens show the card view -->
-          <DashboardGrid
-            v-if="dashboard && notes.length > 0"
-            :dashboard="dashboard"
-            :height="scrollHeight - DASHBOARD_BOTTOM"
-            :notes="notes"
-            :page="groupId ?? null"
-            :show-groups="groupId === undefined"
-            @drag="value => dragging = value"
-          />
-
-          <template v-else-if="notes.length > 0">
-            <NotesGrid
-              v-if="pinnedNotes.length > 0"
-              :class="{ 'mb-4': otherNotes.length > 0 }"
-              :highlight="terms"
-              :notes="pinnedNotes"
+    <!-- The Dashboard view puts its drawer beside the notes area -->
+    <div class="notes-view__body">
+      <div ref="scroll" class="notes-view__scroll">
+        <!-- Pulling down syncs, on touch screens; it replaces the browser's own pull to reload -->
+        <v-pull-to-refresh class="notes-view__pull" :disabled="!touch || dragging" @load="pullToSync">
+          <div class="px-2 pb-4">
+            <!-- Pinned notes come first, in a grid of their own, so a drag can't move a note between the two -->
+            <!-- The dashboard places every note itself, pinned or not; filtering and narrow screens show the card view -->
+            <DashboardGrid
+              v-if="dashboard && notes.length > 0"
+              :dashboard="dashboard"
+              :drawer-target="drawerTarget"
+              :height="scrollHeight - DASHBOARD_BOTTOM"
+              :notes="notes"
+              :page="groupId ?? null"
               :show-groups="groupId === undefined"
-              :view="gridView"
               @drag="value => dragging = value"
             />
 
-            <NotesGrid
-              v-if="otherNotes.length > 0"
-              :highlight="terms"
-              :notes="otherNotes"
-              :show-groups="groupId === undefined"
-              :view="gridView"
-              @drag="value => dragging = value"
-            />
-          </template>
+            <template v-else-if="notes.length > 0">
+              <NotesGrid
+                v-if="pinnedNotes.length > 0"
+                :class="{ 'mb-4': otherNotes.length > 0 }"
+                :highlight="terms"
+                :notes="pinnedNotes"
+                :show-groups="groupId === undefined"
+                :view="gridView"
+                @drag="value => dragging = value"
+              />
 
-          <v-empty-state v-else-if="terms.length > 0 && pageNotes.length > 0" icon="mdi-magnify" :text="t('noMatch')" />
+              <NotesGrid
+                v-if="otherNotes.length > 0"
+                :highlight="terms"
+                :notes="otherNotes"
+                :show-groups="groupId === undefined"
+                :view="gridView"
+                @drag="value => dragging = value"
+              />
+            </template>
 
-          <v-empty-state v-else-if="notesStore.loaded" icon="mdi-note-multiple-outline" :text="groupId === undefined ? t('empty') : t('emptyGroup')" />
-        </div>
-      </v-pull-to-refresh>
+            <v-empty-state v-else-if="terms.length > 0 && pageNotes.length > 0" icon="mdi-magnify" :text="t('noMatch')" />
+
+            <v-empty-state v-else-if="notesStore.loaded" icon="mdi-note-multiple-outline" :text="groupId === undefined ? t('empty') : t('emptyGroup')" />
+          </div>
+        </v-pull-to-refresh>
+      </div>
+
+      <div v-if="dashboard && notes.length > 0" ref="drawer" class="notes-view__drawer" />
     </div>
 
     <NoteEditorDialog :group-id="groupId" />
@@ -117,6 +123,8 @@
   const wide = useMediaQuery("(min-width: 600px)")
   // The visible notes area, which the dashboard's rows fill
   const { height: scrollHeight } = useElementSize(useTemplateRef("scroll"))
+  // Where the dashboard puts its drawer
+  const drawerTarget = useTemplateRef("drawer")
   // The padding below the notes
   const DASHBOARD_BOTTOM = 16
 
@@ -162,11 +170,23 @@
     min-width: 0;
   }
 
+  .notes-view__body {
+    display: flex;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
   /* Contained, so the browser doesn't reload the page when a pull goes past the top */
   .notes-view__scroll {
-    min-height: 0;
+    flex: 1 1 0;
+    min-width: 0;
     overflow-y: auto;
     overscroll-behavior-y: contain;
+  }
+
+  .notes-view__drawer {
+    display: flex;
+    flex: none;
   }
 
   /* Pull to sync only finds a scroll area that has a scrollbar when it mounts; touch screens draw no gutter for it */
