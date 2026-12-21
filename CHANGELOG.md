@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.14.0: server and web app (2026-12-21)
+
 - **The dashboard's drawer** (server and web app): the Dashboard view has a drawer on its right, opened with its `<` button, for notes that shouldn't be on the dashboard. Its notes are smaller cards in their own order, and move in and out by dragging or with a button on each card. Each page has its own drawer, and new notes wait there until they are placed, as do the notes of a page that was never arranged.
 - **Before updating:** open pages update themselves (the sync protocol is now 5).
 
