@@ -13,12 +13,17 @@ public class DashboardItemData
     public required Guid NoteId { get; set; }
 
     /// <summary>
+    ///     The note waits in the page's drawer: <c>y</c> is its place there (ascending), and the other values keep its last size on the grid.
+    /// </summary>
+    public required bool InDrawer { get; set; }
+
+    /// <summary>
     ///     0 or more; <c>x + width</c> is at most the dashboard's columns.
     /// </summary>
     public required int X { get; set; }
 
     /// <summary>
-    ///     0 to 100 000.
+    ///     0 to 100 000: the row, or the place in the drawer.
     /// </summary>
     public required int Y { get; set; }
 

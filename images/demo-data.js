@@ -130,7 +130,7 @@ await (async () => {
     text: "Level -2, spot B14",
   });
 
-  // Two dashboards; the first has a layout for the home page, the other notes find free cells
+  // Two dashboards; the first has a layout for the home page, and the other notes wait in its drawer
   const overview = await s.addDashboard({
     name: "Overview",
     columns: 4,
@@ -142,6 +142,7 @@ await (async () => {
   const tile = (title, x, y, width, height) => ({
     page: null,
     noteId: idOf(title),
+    inDrawer: false,
     x,
     y,
     width,
@@ -168,7 +169,8 @@ await (async () => {
 // And in the second one again: rename "Travel" to "Trips", delete "Archive", move "Guest Wi-Fi" to Home, pin "Trip budget".
 //   history-groups.png is the last dot, history.png and history-undo.png (Ideas) the second one, history-restore.png (Ideas) the first one.
 //   These change the groups and notes of the other images: take those first.
-// For dashboard.png: the Dashboard view with "Overview" (Settings, This device). settings-dashboards.png is the Dashboards card.
+// For dashboard.png: the Dashboard view with "Overview" (Settings, This device), its drawer open with "Guest Wi-Fi" and "Parking".
+//   dashboard-drawer.png: "Guest Wi-Fi" dragged from the drawer onto "Trip budget", which moves down. settings-dashboards.png is the Dashboards card.
 // For the Admin page: the users anna, ben and chris (an admin).
 // For the Connected apps card, with Mcp__PublicUrl set to https://notes.example.com: Claude (Read and edit), and the access token
 //   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as

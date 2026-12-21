@@ -155,6 +155,7 @@ export interface DashboardData {
 export interface DashboardItemData {
     page: string | null;
     noteId: string;
+    inDrawer: boolean;
     x: number;
     y: number;
     width: number;

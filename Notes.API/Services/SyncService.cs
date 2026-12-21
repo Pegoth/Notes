@@ -859,6 +859,7 @@ public class SyncService
                       DashboardId = change.Id,
                       Page        = i.Page ?? Guid.Empty,
                       NoteId      = i.NoteId,
+                      InDrawer    = i.InDrawer,
                       X           = i.X,
                       Y           = i.Y,
                       Width       = i.Width,
@@ -873,6 +874,7 @@ public class SyncService
 
         var stored = dashboard.Items.ToDictionary(i => (i.Page, i.NoteId));
         return rows.Any(row => !stored.TryGetValue((row.Page, row.NoteId), out var item)
+                            || item.InDrawer != row.InDrawer
                             || item.X != row.X
                             || item.Y != row.Y
                             || item.Width != row.Width
@@ -893,10 +895,11 @@ public class SyncService
                 continue;
             }
 
-            item.X      = row.X;
-            item.Y      = row.Y;
-            item.Width  = row.Width;
-            item.Height = row.Height;
+            item.InDrawer = row.InDrawer;
+            item.X        = row.X;
+            item.Y        = row.Y;
+            item.Width    = row.Width;
+            item.Height   = row.Height;
         }
 
         foreach (var item in stored.Values)

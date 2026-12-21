@@ -30,6 +30,7 @@ declare module 'vue' {
     CopyField: typeof import('./components/CopyField.vue')['default']
     DarkModeToggle: typeof import('./components/DarkModeToggle.vue')['default']
     DashboardDialog: typeof import('./components/DashboardDialog.vue')['default']
+    DashboardDrawer: typeof import('./components/DashboardDrawer.vue')['default']
     DashboardGrid: typeof import('./components/DashboardGrid.vue')['default']
     FormatHelpDialog: typeof import('./components/FormatHelpDialog.vue')['default']
     FormattedText: typeof import('./components/FormattedText.vue')['default']

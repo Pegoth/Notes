@@ -163,8 +163,8 @@ describe("mergeGroup", () => {
 })
 
 describe("mergeDashboard", () => {
-  function tile(noteId: string, x = 0, y = 0, width = 1, height = 1, page: string | null = null): DashboardItemData {
-    return { page, noteId, x, y, width, height }
+  function tile(noteId: string, x = 0, y = 0, width = 1, height = 1, page: string | null = null, inDrawer = false): DashboardItemData {
+    return { page, noteId, inDrawer, x, y, width, height }
   }
 
   function dashboard(items: DashboardItemData[], fields: Partial<DashboardFields> = {}): DashboardFields {
@@ -192,7 +192,8 @@ describe("mergeDashboard", () => {
     ["a removal stands", [tile("a"), tile("b", 1)], base.items, [tile("a"), tile("b", 1)]],
     ["a removal on the server stands", base.items, [tile("a"), tile("b", 1)], [tile("a"), tile("b", 1)]],
     ["a moved item survives a removal on the other side", [tile("a"), tile("b", 1)], [tile("a"), tile("b", 1), tile("c", 3)], [tile("a"), tile("b", 1), tile("c", 3)]],
-    ["pages are apart", [...base.items, tile("a", 2, 0, 1, 1, "g")], [...base.items, tile("a", 1, 0, 1, 1, "h")], [...base.items, tile("a", 2, 0, 1, 1, "g"), tile("a", 1, 0, 1, 1, "h")]]
+    ["pages are apart", [...base.items, tile("a", 2, 0, 1, 1, "g")], [...base.items, tile("a", 1, 0, 1, 1, "h")], [...base.items, tile("a", 2, 0, 1, 1, "g"), tile("a", 1, 0, 1, 1, "h")]],
+    ["a note put in the drawer beats a move on the other side", [tile("a", 0, 0, 1, 1, null, true), tile("b", 1), tile("c", 2)], [tile("a", 3), tile("b", 1), tile("c", 2)], [tile("a", 0, 0, 1, 1, null, true), tile("b", 1), tile("c", 2)]]
   ])("%s", (_, local, server, expected) => {
     expect(sorted(mergeDashboard(base, dashboard(local), dashboard(server)))).toEqual(sorted(dashboard(expected)))
   })
@@ -207,6 +208,14 @@ describe("mergeDashboard", () => {
     const local = dashboard([tile("a"), tile("b", 2, 0, 2), tile("c", 4, 0, 2)], { columns: 8 })
     const server = dashboard([tile("a"), tile("b", 1), tile("c", 3)])
     expect(sorted(mergeDashboard(base, local, server))).toEqual(sorted(dashboard([tile("a"), tile("b", 2, 0, 2), tile("c", 6, 0, 2)], { columns: 8 })))
+  })
+
+  it("keeps the places in the drawer when it scales", () => {
+    // Local doubled the rows: a moved and grew, b kept its place in the drawer and its last size doubled
+    const local = dashboard([tile("a", 0, 2, 2, 4), tile("b", 0, 1, 1, 2, null, true)], { rows: 6 })
+    const server = dashboard([tile("a", 0, 0, 1, 1, null, true), tile("b", 0, 1, 1, 1, null, true), tile("c", 0, 2, 1, 1, null, true)])
+    const merged = mergeDashboard(dashboard([tile("a", 0, 1, 2, 2), tile("b", 0, 1, 1, 1, null, true)]), local, server)
+    expect(sorted(merged)).toEqual(sorted(dashboard([tile("a", 0, 0, 1, 2, null, true), tile("b", 0, 1, 1, 2, null, true), tile("c", 0, 2, 1, 2, null, true)], { rows: 6 })))
   })
 
   it("keeps both sides' items without a common version, local first", () => {

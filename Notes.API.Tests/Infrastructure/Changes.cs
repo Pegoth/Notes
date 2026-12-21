@@ -116,12 +116,14 @@ public static class Changes
         int   y      = 0,
         int   width  = 1,
         int   height = 1,
-        Guid? page   = null
+        Guid? page   = null,
+        bool  drawer = false
     )
         => new
         {
             page,
             noteId,
+            inDrawer = drawer,
             x,
             y,
             width,

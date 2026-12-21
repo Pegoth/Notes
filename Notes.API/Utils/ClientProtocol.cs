@@ -7,7 +7,7 @@ public static class ClientProtocol
 {
     public const string HeaderName = "X-Notes-Client";
 
-    public const int Current = 4;
+    public const int Current = 5;
 
-    public const int Minimum = 4;
+    public const int Minimum = 5;
 }

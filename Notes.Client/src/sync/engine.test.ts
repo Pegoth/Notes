@@ -402,7 +402,7 @@ describe("SyncEngine", () => {
   })
 
   describe("dashboards", () => {
-    const tile = (noteId: string, x: number, y = 0) => ({ page: null, noteId, x, y, width: 1, height: 1 })
+    const tile = (noteId: string, x: number, y = 0) => ({ page: null, noteId, inDrawer: false, x, y, width: 1, height: 1 })
 
     // A dashboard with two notes that both devices have synced
     async function sharedDashboard(a: Device, b: Device) {

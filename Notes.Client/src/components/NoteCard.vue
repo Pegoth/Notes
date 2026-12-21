@@ -3,7 +3,7 @@
   <v-card
     ref="card"
     class="note-card d-flex flex-column"
-    :class="{ 'note-card--full': full, 'note-card--clickable': !appStore.openWithEditOnly }"
+    :class="{ 'note-card--full': full, 'note-card--compact': compact, 'note-card--clickable': !appStore.openWithEditOnly }"
     :data-note-id="note.id"
     variant="outlined"
   >
@@ -61,6 +61,9 @@
 
       <v-spacer />
 
+      <!-- Buttons of the view the card is in -->
+      <slot name="actions" />
+
       <div :aria-label="t('move')" class="note-card__handle d-flex align-center justify-center" role="button">
         <v-icon icon="mdi-drag" />
       </div>
@@ -82,6 +85,8 @@
     groupName?: string
     // Shows the whole note at its natural height (the continuous view)
     full?: boolean
+    // A smaller card, with a one-line title (a dashboard's drawer)
+    compact?: boolean
   }>()
 
   const { t } = useI18n()
@@ -139,6 +144,20 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     overflow: hidden;
+  }
+
+  .note-card--compact .note-card__title {
+    font-size: 0.95rem;
+    padding-bottom: 0;
+    padding-top: 6px;
+  }
+
+  .note-card.note-card--compact .note-card__title {
+    -webkit-line-clamp: 1;
+  }
+
+  .note-card--compact .note-card__content {
+    font-size: 0.875rem;
   }
 
   .note-card--clickable {
