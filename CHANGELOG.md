@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Changed** (web app): the two buttons of the login page have the same width and stand under each other.
+
 ## 1.16.0: server and web app (2026-12-22)
 
 - **Passkeys** (server and web app): log in with a fingerprint, face or screen lock instead of the password, in browsers and in the Android app (from 1.7.0), and use the same on the Admin page and for connecting AI apps. Passkeys are added in Settings, Account, with the password. With two-factor authentication on, the login still asks for a code, unless you turn that off there. Your other devices show a notice about a new passkey. In the Android app they need a server that can be reached from the internet, because Google reads the new file `/.well-known/assetlinks.json` from it.
