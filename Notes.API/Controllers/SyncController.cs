@@ -28,7 +28,7 @@ public class SyncController(ISyncService sync) : ControllerWithUserBase
         if (since < 0)
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "The cursor can't be negative.");
 
-        var response = await sync.Pull(UserId, since, cancellationToken);
+        var response = await sync.Pull(UserId, SessionId, since, cancellationToken);
         return response is null
                    ? Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized)
                    : Ok(response);

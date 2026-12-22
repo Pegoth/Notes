@@ -48,6 +48,7 @@
   import { getLoginRedirect } from "@/router"
   import { useApi } from "@/services/api.ts"
   import { ApiError } from "@/services/apiError.ts"
+  import { confirmErase } from "@/services/erase.ts"
   import { getNativeInfo, isNativeApp, notifyLoggedIn } from "@/services/native.ts"
   import { requestPersistentStorage } from "@/services/storage.ts"
   import { useSessionStore } from "@/stores/session.ts"
@@ -75,6 +76,8 @@
 
     loggingIn.value = true
     try {
+      // The login replaces the cookie that an erase is confirmed with
+      await confirmErase()
       // Inside the Android app the session is an App session, named after the device
       const native = await getNativeInfo()
       const me = await authApi.login({

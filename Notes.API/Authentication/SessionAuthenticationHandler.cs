@@ -27,6 +27,11 @@ public class SessionAuthenticationHandler
     /// </summary>
     public const string InvalidCookieItem = "Notes.InvalidSessionCookie";
 
+    /// <summary>
+    ///     Set in <see cref="HttpContext.Items" /> when the request came from a device that is waiting to be erased, so the 401 response can tell it.
+    /// </summary>
+    public const string EraseRequestedItem = "Notes.EraseRequested";
+
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var token = Options.IsDevice
@@ -36,15 +41,18 @@ public class SessionAuthenticationHandler
         if (string.IsNullOrEmpty(token))
             return AuthenticateResult.NoResult();
 
-        var result = await sessions.Validate(token,
-                                             Options.IsDevice
-                                                 ? SessionTokenType.Device
-                                                 : SessionTokenType.Cookie,
-                                             Context.RequestAborted);
+        var type = Options.IsDevice
+                       ? SessionTokenType.Device
+                       : SessionTokenType.Cookie;
+
+        var result = await sessions.Validate(token, type, Context.RequestAborted);
 
         if (result is null)
         {
-            if (!Options.IsDevice)
+            // Looked up only now, so that it can't let anyone in. The device keeps its cookie, which it needs to confirm the erase
+            if (await sessions.IsEraseRequested(token, type, Context.RequestAborted))
+                Context.Items[EraseRequestedItem] = true;
+            else if (!Options.IsDevice)
                 Context.Items[InvalidCookieItem] = true;
 
             return AuthenticateResult.Fail("The session is invalid or expired.");
@@ -58,7 +66,7 @@ public class SessionAuthenticationHandler
             sessions.AppendCookie(Response, token, session.ExpiresAt);
 
             // Also for the devices that signed in before there was such a cookie
-            devices.Remember(Response, session.UserId);
+            devices.Remember(Response, session.UserId, session.DeviceKnownSince);
         }
 
         return AuthenticateResult.Success(new(new(SessionClaims.CreateIdentity(session, Scheme.Name)), Scheme.Name));

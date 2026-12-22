@@ -126,6 +126,9 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                     await WidgetCache.ClearAsync(activity);
                     await WidgetRenderer.UpdateAllAsync(activity);
                     break;
+                case MessageTypes.EraseDevice:
+                    await DeviceEraser.EraseAsync(activity);
+                    break;
                 case MessageTypes.Theme when incoming.Dark is {} dark:
                     var themeChanged = settings.IsDarkTheme != dark;
                     settings.IsDarkTheme = dark;

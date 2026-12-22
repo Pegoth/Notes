@@ -34,6 +34,8 @@ export interface NativeInfo {
   widgetRefreshMinutes: number
   // The app takes openLink (since 1.6.0)
   opensLinks?: boolean
+  // The app takes eraseDevice (since 1.6.0)
+  erasesDevice?: boolean
 }
 
 // Native → JS
@@ -42,7 +44,7 @@ type IncomingMessage = ({ type: "hello" } & NativeInfo) |
   { type: "openNote" | "openGroup", id: string }
 
 // JS → native
-type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "openNativeSettings" } |
+type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "eraseDevice" | "openNativeSettings" } |
   // The local data for the widgets; pending: the server doesn't have every local change yet
   { type: "snapshot", pending: boolean, data: WidgetResponse } |
   { type: "setDeviceToken", sessionId: number, token: string } |
@@ -190,6 +192,19 @@ export function clearNativeDeviceToken() {
   lastSnapshot = undefined
   post({ type: "clearDeviceToken" })
   setHasDeviceToken(false)
+}
+
+/**
+ * The notes of this page were deleted because the user erased the device: the app forgets everything too, the server address included. One that can't yet
+ * forgets the widgets' data.
+ */
+export async function eraseNativeApp() {
+  const info = await getNativeInfo()
+  if (info?.erasesDevice) {
+    post({ type: "eraseDevice" })
+  } else {
+    clearNativeDeviceToken()
+  }
 }
 
 export function setWidgetRefresh(minutes: number) {

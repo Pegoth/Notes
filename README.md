@@ -65,6 +65,10 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/two-factor-setup.png"><img src="images/two-factor-setup.png" alt="Turning on two-factor authentication with a QR code" height="160"></a> <a href="images/two-factor-login-phone.png"><img src="images/two-factor-login-phone.png" alt="The login asking for a code on a phone" height="160"></a></p>
 
+- **Lost devices and new logins:** logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out (see [Lost devices and new logins](#lost-devices-and-new-logins)).
+
+  <p><a href="images/login-notice.png"><img src="images/login-notice.png" alt="A notice about a login on a new device" height="160"></a> <a href="images/erase-device.png"><img src="images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="160"></a></p>
+
 - **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a two-factor code) again after 10 minutes.
 
   <p><a href="images/admin-reauthentication.png"><img src="images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="160"></a></p>
@@ -159,7 +163,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
 | `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |
 | `Mcp:Clients:<client ID>:Name`, `RedirectUris`, `Secret` | – | More AI apps that may sign in with OAuth. `RedirectUris` is a list; `Secret` is optional. |
-| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
+| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old notices, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
 | `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A deleted note or group that still has history is remembered longer, until `History:KeepVersions` removes its last version. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
@@ -184,7 +188,7 @@ Settings has a section for each topic, listed beside the open one, or on phones 
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
 - **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
 - **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
-- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions.
+- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions, where a [lost device](#lost-devices-and-new-logins) is logged out.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
 - **Sync:** the sync status, and the space the notes use on the device.
 - **About:** the versions of the server and the app.
@@ -209,6 +213,21 @@ From then on:
 If you lose the authenticator app, log in with a recovery code, turn two-factor authentication off with another one, and turn it on again with the new app. Without recovery codes, an admin can turn it off for you on the Admin page (the shield with a key in your row). An only admin who lost both sets `RESET_TWO_FACTOR` to their user name in the container's environment, recreates the container, logs in with the password alone, and removes the variable again.
 
 How the key is stored, and why encrypting the database matters for it, is in [Encrypting the database](#encrypting-the-database).
+
+### Lost devices and new logins
+
+**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it.
+- **A browser** deletes its notes the next time Notes is opened there with a connection.
+- **The Android app** does it also without being opened, when a widget refreshes in the background. It resets itself completely, the server's address included, and its widgets show that they are signed out. This needs version 1.6.0 of the app, with a widget placed and the refresh turned on.
+- **It can't reach everything:** a device that never goes online keeps its notes, and so does a browser where Notes wasn't opened for 30 days (`Auth:WebSessionDays`), because it has forgotten its login by then. The server waits for a year. Changes that the device hadn't synced are lost.
+
+A password change logs out all other devices too, but doesn't delete anything on them.
+
+**When someone logs in on a new device,** your other devices show a notice with the browser or the phone's name, its address and the time, within about a minute while Notes is open.
+- **It was me** closes the notice on all your devices.
+- **Log it out** ends that device's sessions and offers to change your password. If the device logs in again, the notice comes back.
+- The new device never sees the notice about itself, and can't close it for the others.
+- A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notice.
 
 ### Connecting an AI app
 

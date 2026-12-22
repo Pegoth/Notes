@@ -131,6 +131,7 @@ builder.Services
        .AddSingleton<KnownDeviceService>()
        .AddSingleton<PasswordService>()
        .AddScoped<TwoFactorService>()
+       .AddScoped<NoticeService>()
        .AddScoped<ISyncService, SyncService>()
        .AddScoped<IHistoryService, HistoryService>()
        .AddScoped<ConnectionService>()

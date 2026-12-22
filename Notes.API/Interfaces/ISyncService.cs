@@ -9,10 +9,11 @@ namespace Notes.API.Interfaces;
 public interface ISyncService
 {
     /// <summary>
-    ///     The user's groups and notes changed after <paramref name="since" />, tombstones included, or every live one when a full sync is needed.
+    ///     The user's groups and notes changed after <paramref name="since" />, tombstones included, or every live one when a full sync is needed. With the notices for
+    ///     the device of <paramref name="sessionId" />.
     /// </summary>
     /// <returns>Null when the user no longer exists.</returns>
-    Task<SyncPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken);
+    Task<SyncPullResponse?> Pull(uint userId, uint sessionId, long since, CancellationToken cancellationToken);
 
     /// <summary>
     ///     Applies the changes in one transaction, groups first, and returns one result per change. Applied note changes are recorded in the history,

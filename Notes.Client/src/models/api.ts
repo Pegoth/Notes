@@ -302,6 +302,17 @@ export interface NoteSyncResultData {
 
 export type NoteType = "Text" | "Checklist";
 
+export interface NoticeData {
+    id: number;
+    kind: NoticeKind;
+    deviceName?: string | null;
+    userAgent?: string | null;
+    ipAddress?: string | null;
+    at: string;
+}
+
+export type NoticeKind = "NewLogin" | "DeviceErased";
+
 export interface ReauthenticateRequest {
     password?: string | null;
     code?: string | null;
@@ -326,6 +337,7 @@ export interface SessionData {
     expiresAt: string;
     isCurrent: boolean;
     parentSessionId?: number | null;
+    eraseRequestedAt?: string | null;
 }
 
 export type SessionKind = "Web" | "App" | "Device" | "Connector";
@@ -336,6 +348,7 @@ export interface SyncPullResponse {
     groups: GroupData[];
     notes: NoteData[];
     dashboards: DashboardData[];
+    notices: NoticeData[];
 }
 
 export interface SyncPushRequest {

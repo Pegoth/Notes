@@ -4,6 +4,8 @@
     <Menu :has-account="!route.meta.public" :has-drawer="!route.meta.public" />
 
     <v-main class="app-main">
+      <NoticeBanner v-if="!route.meta.public" />
+
       <router-view v-slot="{ Component }">
         <template v-if="Component">
           <Suspense>
@@ -26,6 +28,7 @@
 <script lang="ts" setup>
   import { useTheme } from "vuetify/framework"
   import { refreshSession } from "@/services/api.ts"
+  import { confirmErase } from "@/services/erase.ts"
   import { useAppStore } from "@/stores/app.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
@@ -43,6 +46,9 @@
 
   // Online, the server refreshes the cached identity; offline, the cached one is used
   router.isReady().then(refreshSession)
+
+  // An earlier page that was erased and couldn't tell the server
+  void confirmErase()
 
   // The signed-in user's local data syncs while the session lasts. When it ends (401), the data stays on the device.
   watch(() => sessionStore.userId, userId => {

@@ -55,7 +55,8 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 | Table | Columns | Keys |
 |---|---|---|
 | Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
-| Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt? | unique TokenHash; UserId and ParentSessionId cascade |
+| Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt?, DeviceKnownSince?, EraseRequestedAt? | unique TokenHash; UserId and ParentSessionId cascade |
+| Notices | Id (uint), UserId, Kind (NewLogin, DeviceErased), DeviceName?, UserAgent?, IpAddress? (copies of the session's), CreatedAt, UpdatedAt, RejectedAt? | UserId cascades |
 | TwoFactors | UserId, Secret (20 bytes), LastStep, EnabledAt; a row exists only while two-factor authentication is on | UserId; cascades with the user |
 | RecoveryCodes | UserId, CodeHash (32 bytes); only unused ones | (UserId, CodeHash); cascades with the TwoFactors row |
 | Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
@@ -85,12 +86,21 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 - **Kinds:** `Web` (a browser), `App` (the Android app's WebView), `Device` (the widgets' read-only token, a child of an App session) and `Connector` (a connected AI app, see [AI apps](#ai-apps-mcp-and-oauth)). Lifetimes are 30, 180, 365 and 180 days and slide: when `LastSeenAt` is over an hour old it is updated, `ExpiresAt` moves on and the cookie is sent again.
 - **Cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`, and always a `Max-Age` (the remaining lifetime), because the WebView drops session cookies when its process dies.
 - **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`), and `ConnectorAuthenticationHandler` as `Connector` (`Authorization: Bearer <token>`). The default scheme, `SessionOrDevice`, picks `Connector` for `/mcp` and one of the others by the header elsewhere, so the rate limiter knows the user of widget and AI app requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Fresh` (a recently entered password), `Admin` (the same, for admins), `Device` and `Connector`.
-- **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `Reauthenticate`) or be followed by `InvalidateCache()`.
+- **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `RevokeAll`, `RequestErase`, `Reauthenticate`) or be followed by `InvalidateCache()`.
 - **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. The log has the user's id and the address of a failed login, never the name as typed, which may be a password in the wrong field. Every password check (login, reauthentication, changing the name or password) goes through `PasswordService.Check`, which applies the lockout below. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
 - **Lockout** (`LoginThrottleService`): 5 failures in 15 minutes, reset by a success. An attempt counts as failed before it is checked (`TryStart`), so parallel guesses can't pass the limit together. There are two counts, so that strangers can't lock the user out:
   - logins from unknown devices share one per normalized name entered, whether the user exists or not. While it is used up, a new device can't log in, even with the right password;
   - the user's sessions (reauthentication, changing the name or password) and known devices share one per user. It is one count for all of them on purpose: otherwise collecting sessions or device cookies would multiply the guesses.
-- **Known devices** (`KnownDeviceService`): a complete login (the code included) and every session renewal set the cookie `<session cookie's name>_device_<user id>` for a year, an HMAC of the user id with a key kept in `StateStorage`. It has the session cookie's attributes, survives a logout, and does nothing but choose the count.
+- **Known devices** (`KnownDeviceService`): a complete login (the code included) and every session renewal set the cookie `<session cookie's name>_device_<user id>` for a year: the time of the first login on the device, and an HMAC of it and the user id with a key kept in `StateStorage`. It has the session cookie's attributes and survives a logout. It chooses the count, and tells known devices from new ones for the notices; the session keeps the time as `DeviceKnownSince`. A cookie of 1.14.1, without a time, is a device known since always.
+- **Login notices** (`NoticeService`; `SessionService.CreateLogin` writes them): a login without that cookie leaves a `NewLogin` notice whose `CreatedAt` is the new device's `DeviceKnownSince`, which is what ties the two together. An account's first login (no session and no revision yet) leaves none, and neither do AI apps. The sync pull brings the open notices, so there is no other request for them. Someone who got in with the password must not be able to hide theirs, so:
+  - a device never gets its own notice, also after logging in again;
+  - only devices known before the notice close it for everyone. From a newer one an answer is accepted and changes nothing, and the client hides the notice on that device alone (`hiddenNotices` in the session store). A thief who clears the cookies between two logins therefore can't close the first notice with the second;
+  - "Log it out" ends every session with that `DeviceKnownSince` and sets `RejectedAt`, which hides the notice. The next login with the device's cookie finds the notice and shows it again, until someone answers "It was me", which deletes the row.
+- **Erasing a lost device:** `DELETE /api/Account/Sessions/{id}?erase=true` sets `EraseRequestedAt` on a Web or App session and keeps it and its widget session for a year.
+  - `Validate` doesn't accept these sessions. Only after it refused a token does the handler ask `IsEraseRequested`, so a mistake there can't let anyone in. The answer is a 401 `DeviceErased`, which leaves the cookie in place, because the device confirms with it.
+  - `POST /api/Auth/Erased` (the cookie or the widgets' token) deletes the sessions, leaves a `DeviceErased` notice and clears both cookies. It answers 204 also when nothing was waiting.
+  - Everything that logs out many sessions uses `RevokeAll`, which leaves the waiting ones; without its session a device could never learn it. Revoking one by itself ends the wait.
+  - A page from before this gets a 426 first, which is checked before the authentication, so it updates itself and is then erased by the new one.
 - **Two-factor authentication** (`TwoFactorService`, `Utils/Totp.cs`): TOTP with the values every authenticator app supports (SHA-1, 6 digits, 30 seconds), per user and off by default.
   - **Turning on:** `Setup` makes a new secret and keeps it in memory for 30 minutes, bound to the session; its response is the only one that ever holds the secret. The first valid code stores it. Both need a recent password (the `Fresh` policy).
   - **Login:** the password is checked first, and only a right one without a code is answered with 403 `TwoFactorRequired`, so nobody else learns who uses it. The login page then sends the same request again with the code; the server keeps nothing in between.
@@ -108,6 +118,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | Logout | the current session and its device sessions |
   | Disconnecting an AI app | that connection's session |
   | Password change | every session except the current one and its device sessions |
+  | "Log it out" on a login notice | the sessions of that device |
   | Admin password reset | all of the user's sessions |
   | Turning on two-factor authentication | as for a password change, only when the user asks for it; turning it off revokes none |
   | User deleted | everything, by cascade |
@@ -119,7 +130,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 ### Client version and protocol
 
 - Every `/api` request except GET and HEAD (login included, which blocks login CSRF) must send `X-Notes-Client: <protocol>`. There is no CORS. A missing header is 400 `MissingClientHeader`; a protocol below the server's minimum is 426 `ClientOutdated`, and the web app then updates its service worker and reloads. Device-token requests are exempt, and so are `/api/OAuth/Token` and `/api/OAuth/Revoke`, which AI apps call themselves and which use no cookie.
-- `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 5 (4 added dashboards to the push, 5 the drawer's `inDrawer`). A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
+- `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 6 (4 added dashboards to the push, 5 the drawer's `inDrawer`, 6 the 401 `DeviceErased`, which an older page would take for an ordinary logout and keep its notes). A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
 
 ### Errors
 
@@ -128,7 +139,7 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | Status | Meaning |
 |---|---|
 | 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `InvalidTwoFactorCode`, `TwoFactorSetupExpired`, `Self`/`LastAdmin` |
-| 401 | Only "the session is invalid" (`Unauthorized`), and `InvalidCredentials` for a wrong login. The web app goes to the login page and keeps its local data. |
+| 401 | Only "the session is invalid" (`Unauthorized`), and `InvalidCredentials` for a wrong login. The web app goes to the login page and keeps its local data. With `DeviceErased` it deletes them (see [Sessions and authentication](#sessions-and-authentication)). |
 | 403 | `ReauthenticationRequired` (ask for the password or a code), `TwoFactorRequired` (ask for a code), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
 | 409, 413, 426, 429 | `UserNameTaken`, `TwoFactorChanged` (turned on or off elsewhere meanwhile); `TooManyChanges`; `ClientOutdated`; `RateLimited` or `TooManyFailedLogins`, with `Retry-After` |
 
@@ -138,8 +149,10 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 |---|---|---|
 | `GET /api/Info` | anonymous | the server version and protocols |
 | `POST /api/Auth/Login`, `Logout`, `Reauthenticate`; `GET /api/Auth/Me` | anonymous / session | sessions; login and reauthentication use the `login` limit |
+| `POST /api/Auth/Erased` | anonymous (reads the cookie or the device token) | a device that was asked to delete its notes has done it |
 | `PUT /api/Account/UserName`, `Password` | session | changing the name and password (the current password is required) |
-| `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session |
+| `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session; `?erase=true` also erases the device |
+| `POST /api/Account/Notices/{id}/Seen`, `…/LogOut` | session | answering a notice of the pull |
 | `GET /api/Account/TwoFactor`; `POST …/Disable`, `…/RecoveryCodes` | session | whether it is on and how many recovery codes are left; turning it off, new recovery codes |
 | `POST /api/Account/TwoFactor/Setup`, `POST /api/Account/TwoFactor` | session (fresh) | a new key, and turning it on with a code |
 | `POST /api/Account/DeviceSession` | App session | a widget token |
@@ -237,9 +250,10 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 
 `MaintenanceService` (a hosted singleton, reconfigured through `IOptionsMonitor`) runs every `IntervalInMinutes`, remembering its last run in `StateStorage` so a restart doesn't run it early. It runs these jobs in order:
 1. Expired sessions are deleted.
-2. OAuth tokens are deleted that expired, that were used up more than 14 days ago (until then, using one again ends the connection's tokens), and those of sign-ins that never became a connection.
-3. `TrimHistory`, per user in an immediate transaction: the floor is the id of the `History:KeepVersions`-th (1000) newest version, hidden ones not counted. Every version below it is deleted, and `HistoryFloor` is raised to it, which tells the clients to delete theirs. No version needs an older one, because each holds its own `Before`. Only the count matters, never age or size; `-1` (`HistoryConfig.KeepAll`) turns the job off, and any other value below 1 stops startup.
-4. `PurgeTombstones`, per user in an immediate transaction: tombstones (notes, groups, dashboards) older than `KeepDeletedForDays` are deleted, with the dashboard items of the purged notes and group pages, and `PurgedRevision` is raised to the highest purged revision, so a device whose cursor is older gets a full pull. A note or group that a version still mentions keeps its tombstone whatever its age, so restoring it is always an update of the tombstone, and the cascade to the changes never removes history here. A purged tombstone is therefore one whose versions the trim removed (it runs first), or one from before the history.
+2. Old notices are deleted: those of new logins after a year without a login there, when the device's cookie has ended too (without the notice, a rejected device would count as the user's own), others after `KeepDeletedForDays`.
+3. OAuth tokens are deleted that expired, that were used up more than 14 days ago (until then, using one again ends the connection's tokens), and those of sign-ins that never became a connection.
+4. `TrimHistory`, per user in an immediate transaction: the floor is the id of the `History:KeepVersions`-th (1000) newest version, hidden ones not counted. Every version below it is deleted, and `HistoryFloor` is raised to it, which tells the clients to delete theirs. No version needs an older one, because each holds its own `Before`. Only the count matters, never age or size; `-1` (`HistoryConfig.KeepAll`) turns the job off, and any other value below 1 stops startup.
+5. `PurgeTombstones`, per user in an immediate transaction: tombstones (notes, groups, dashboards) older than `KeepDeletedForDays` are deleted, with the dashboard items of the purged notes and group pages, and `PurgedRevision` is raised to the highest purged revision, so a device whose cursor is older gets a full pull. A note or group that a version still mentions keeps its tombstone whatever its age, so restoring it is always an update of the tombstone, and the cascade to the changes never removes history here. A purged tombstone is therefore one whose versions the trim removed (it runs first), or one from before the history.
 
 ### Database encryption
 
@@ -265,6 +279,7 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 - Every API call goes through `useApi()` (`services/api.ts`), one axios instance that sends `X-Notes-Client`. Its interceptor reports every failure itself and rejects with `ApiError { status?, code? }`, so callers only stop their loading state:
   - a code becomes a localized alert;
   - a 401 (other than a wrong login) clears the session store once and goes to `/login?redirect=…`;
+  - a 401 `DeviceErased` starts `eraseDevice()` (`services/erase.ts`) without waiting for it, because the erase waits for the running sync, which may be waiting for that request. It deletes the local database, opens the login page, confirms to the server and tells the Android app, in this order. A confirmation that failed is kept in `localStorage` and sent at the next start or before the next login;
   - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert. The dialog first asks the server whether the user has two-factor authentication, and then asks for a code instead of the password;
   - 403 `TwoFactorRequired` raises no alert: the login page and `ReauthDialog` ask for the code;
   - 426 updates the service worker (see [PWA](#pwa));
@@ -297,6 +312,7 @@ Every local edit goes through the helpers in `db/database.ts` (wrapped by `store
 - **History** is pulled after the passes, still inside the lock, at most 25 pages a run (`sync/history.ts`, `pullHistory`): first the new versions, then the older ones, from the newest towards the oldest. `historyOldest` in `meta` keeps how far that got, so an interrupted download continues in the next run, and the page already shows what is there. A full page clears the copy first, and every page deletes the versions below `floor`. A failed history pull only logs (a 401 still stops the engine), and the next run tries again.
 - **Errors:** network errors, 5xx and 429 set the status to offline or error and back off from 2 s to 5 minutes; they never log out. A 401 stops the engine (the interceptor already went to the login page) and keeps the local database. A Rejected change sets `syncError`, unless the record was edited after it was sent.
 - **Group deletes:** deleting a group locally clears `groupId` in the notes' fields and their `base` without making them dirty. The deleted record keeps their ids (`removedNoteIds`) until the delete is synced, so the History page can undo it offline. When the server brings a deleted group back (edit beats delete), the next pull is a full one.
+- **Notices** come with every pull (`onNotices` → `openNotices` in `stores/sync`), and `NoticeBanner` shows them one at a time above every page.
 - **Logout** runs a last sync, offers "Log out anyway" when changes are still unsynced, then deletes the local database and the session store, and tells the Android app to forget its widget token.
 
 ### Merge rules
@@ -423,8 +439,8 @@ Formats are tags in the text of a note or entry (the syntax is in [README.md](RE
 ### Bridge
 
 `Bridge/NativeBridge` is a `WebMessageListener` registered as `window.NotesNative` for the server's origin only (`Bridge/BridgeMessages.cs`; the web side is `services/native.ts`). Messages are JSON with a `type`, handled one at a time off the UI thread.
-- **Web → app:** `hello`, `snapshot {data, pending}`, `setDeviceToken {sessionId, token}`, `clearDeviceToken`, `theme {dark}`, `locale {locale}`, `setWidgetRefresh {minutes}`, `loggedIn`, `openNativeSettings`, `noteDialog {open}`, `openLink {address}`.
-- **App → web:** `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes, opensLinks}`, `openNote {id}`, `openGroup {id}`, `deviceTokenInvalid`, `syncNow`, `back`.
+- **Web → app:** `hello`, `snapshot {data, pending}`, `setDeviceToken {sessionId, token}`, `clearDeviceToken`, `eraseDevice`, `theme {dark}`, `locale {locale}`, `setWidgetRefresh {minutes}`, `loggedIn`, `openNativeSettings`, `noteDialog {open}`, `openLink {address}`.
+- **App → web:** `hello {appVersion, deviceName, hasDeviceToken, widgetRefreshMinutes, opensLinks, erasesDevice}`, `openNote {id}`, `openGroup {id}`, `deviceTokenInvalid`, `syncNow`, `back`.
 - `services/native.ts` has `isNativeApp`, `nativeInfo`, `startNative()` (from `main.ts`), `getNativeInfo()`, `notifyLoggedIn`, `clearNativeDeviceToken`, `setWidgetRefresh` and `openNativeSettings`. Settings shows the "Android app" card (`SettingsAndroid.vue`, in This device) only inside the app.
 - Inside the app the login page waits up to 1 s for the hello and sends `kind: "App"` and the device name. The web app mints the widget token (`ensureDeviceToken`) after the hello, after every login, on `syncNow` and on `deviceTokenInvalid`, while online and signed in. It sends the snapshot (the widget data built from the local database, plus whether anything is unsynced) 1 s after the data changes, only when it differs.
 - Widget taps carry a `noteId` or `groupId`: on a cold start they become the page's address, otherwise `openNote`/`openGroup` over the bridge. The editor syncs once before saying a note doesn't exist, because a widget may name a note this device hasn't pulled yet.
@@ -446,7 +462,8 @@ Formats are tags in the text of a note or entry (the syntax is in [README.md](RE
 ### Background refresh
 
 - **Cache:** `files/widget-cache.json` holds `{source: App or Server, pending, revision, data}`, written to a temporary file and moved into place under one process-wide lock. A snapshot from the web app writes it (`source: App`) and redraws every widget at once.
-- **Job:** `WidgetRefreshJob` (a platform `JobService`) calls `GET /api/Widget` with the device token and the ETag. A 304 changes nothing; a 200 replaces the cache unless it holds an unsynced app snapshot; a 401 forgets the token (when it is still the stored one), shows the signed-out state and sends `deviceTokenInvalid`. It asks to be rescheduled only after network errors and 5xx.
+- **Job:** `WidgetRefreshJob` (a platform `JobService`) calls `GET /api/Widget` with the device token and the ETag. A 304 changes nothing; a 200 replaces the cache unless it holds an unsynced app snapshot; a 401 forgets the token (when it is still the stored one), shows the signed-out state and sends `deviceTokenInvalid`; a 401 `DeviceErased` starts `DeviceEraser`. It asks to be rescheduled only after network errors and 5xx.
+- **Erasing** (`Work/DeviceEraser`, from the job or the page's `eraseDevice`): forgets the token and the cache, draws the widgets signed out, confirms to the server (3 tries), then calls `ActivityManager.ClearApplicationUserData()`, which deletes everything of the app, the WebView's data and the server address included, and ends the process. It clears also when the server couldn't be told; the user then has to stop waiting for the device by hand.
 - **Scheduling:** `WidgetScheduler` keeps the persisted periodic job 1 (network required) while any widget exists and the refresh isn't off (15 minutes to 6 hours, 30 by default), and doesn't reschedule an identical pending job, which would restart its period. The refresh button runs the one-shot job 2. A package with a placed widget stays in the active standby bucket, so the job isn't throttled.
 - An update or a force-stop cancels the app's jobs: `PackageReplacedReceiver` reschedules and redraws after an update, and the `APPWIDGET_UPDATE` the system sends after a force-stop does the same.
 

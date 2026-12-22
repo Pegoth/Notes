@@ -7,6 +7,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 ## Unreleased
 
 - **Links** (server and web app, Android app): web addresses in notes can be clicked, and `${l:address}text${/l}` shows another text for one. The editor's new Link button makes, changes and removes them. Links open in a new tab; in the Android app and its widgets they open in the phone's browser. Hovering over a link, or holding it on a phone, shows its address, and a widget shows its site. A text that names another site than the address is replaced by an error. AI apps are told about the tag.
+- **Erase a lost device** (server and web app, Android app): logging out another device in Settings, Account can also delete the notes stored on it. A browser does it the next time Notes is opened there online; the Android app (from this version) also in the background, when a widget refreshes, and resets itself. Until then the device is listed as waiting to be erased.
+- **Notices about new logins** (server and web app): when someone logs in on a device you haven't used before, your other devices show its name, address and time. "It was me" closes the notice, and "Log it out" ends that device's sessions and offers to change your password. The new device can't hide the notice.
+- **Before updating:** open pages update themselves (the sync protocol is now 6).
 - **Fixed** (web app): on phones, a tooltip no longer opens when a scroll starts on its button.
 
 ## 1.14.1: server and web app (2026-12-22)

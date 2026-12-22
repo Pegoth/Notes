@@ -28,6 +28,12 @@ public class JsonAuthorizationResultHandler(ISessionService sessions) : IAuthori
 
         if (authorizeResult.Challenged)
         {
+            if (context.Items.ContainsKey(SessionAuthenticationHandler.EraseRequestedItem))
+            {
+                await context.Response.WriteError(StatusCodes.Status401Unauthorized, ErrorCodes.DeviceErased, "The user asked to delete the notes on this device.");
+                return;
+            }
+
             // Drop a cookie that no longer maps to a session
             if (context.Items.ContainsKey(SessionAuthenticationHandler.InvalidCookieItem))
                 sessions.DeleteCookie(context.Response);

@@ -6,6 +6,7 @@ import type {
   HistoryPullResponse,
   NoteChangeData,
   NoteData,
+  NoticeData,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -56,6 +57,8 @@ export interface SyncEngineOptions {
   conflictSuffix: () => string
   isOnline?: () => boolean
   onState?: (state: SyncEngineState) => void
+  // Every pull brings all of the notices that this device should show
+  onNotices?: (notices: NoticeData[]) => void
 }
 
 // #region Limits
@@ -546,6 +549,7 @@ export class SyncEngine {
     const { db, api } = this.options
     const since = this.fullPull ? 0 : Number((await db.meta.get(MetaKeys.cursor))?.value ?? 0)
     const response = await api.pull(since)
+    this.options.onNotices?.(response.notices)
 
     return db.transaction("rw", db.groups, db.notes, db.dashboards, db.meta, async() => {
       for (const group of response.groups) {

@@ -89,7 +89,8 @@ public class LockoutTests
     {
         await using var factory = new NotesApiFactory();
         var             client  = factory.CreateApiClient();
-        var (_, token) = await client.LoginAsAdmin();
+        var             first   = await client.LoginRaw("admin", "admin");
+        var             token   = first.GetSessionCookie()!;
         await client.EnableTwoFactor(factory);
         factory.Clock.Advance(TimeSpan.FromMinutes(1));
 
@@ -100,12 +101,14 @@ public class LockoutTests
         var login = await factory.CreateApiClient().LoginAsAdminWithCode(factory.GetTwoFactorCode());
         Assert.NotNull(GetDeviceCookie(login));
 
-        // A device that signed in before there were such cookies gets one when its session is renewed
+        // A device that signed in before there were such cookies gets one when its session is renewed. It tells when that login was
         var old = factory.CreateClientWithToken(token);
         Assert.Null(GetDeviceCookie(await old.Get("/api/Auth/Me")));
         factory.Clock.Advance(TimeSpan.FromHours(2));
         var renewed = await old.Get("/api/Auth/Me");
-        Assert.Equal(GetDeviceCookie(login), GetDeviceCookie(renewed));
+        Assert.NotNull(GetDeviceCookie(renewed));
+        Assert.Equal(GetDeviceCookie(first), GetDeviceCookie(renewed));
+        Assert.NotEqual(GetDeviceCookie(login), GetDeviceCookie(renewed));
 
         var header = renewed.Headers.GetValues("Set-Cookie").Single(v => v.StartsWith(DeviceCookiePrefix, StringComparison.Ordinal));
         foreach (var attribute in new[] { "max-age=31536000", "path=/", "secure", "samesite=strict", "httponly" })

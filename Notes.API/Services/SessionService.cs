@@ -33,6 +33,9 @@ public class SessionService
 
     private const int TokenBytes = 32;
 
+    // How long a lost device can take to come online and be erased
+    private static readonly TimeSpan EraseWait = TimeSpan.FromDays(365);
+
     // LastSeenAt is written at most this often, and each write slides the expiry
     private static readonly TimeSpan RenewInterval = TimeSpan.FromHours(1);
 
@@ -48,75 +51,119 @@ public class SessionService
     private TimeSpan ReauthenticationWindow => TimeSpan.FromMinutes(config.CurrentValue.ReauthenticationMinutes ?? DefaultReauthenticationMinutes);
 
     #region Sessions
-    public Task<SessionCreateResult> Create
+    public async Task<SessionCreateResult> CreateLogin
     (
         uint              userId,
         SessionKind       kind,
-        uint?             parentSessionId,
         string?           deviceName,
         string?           userAgent,
         string?           ipAddress,
-        CancellationToken cancellationToken
-    )
-        => Create(userId,
-                  kind,
-                  parentSessionId,
-                  deviceName,
-                  userAgent,
-                  ipAddress,
-                  null,
-                  cancellationToken);
-
-    public Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken)
-        => Create(userId,
-                  SessionKind.Connector,
-                  null,
-                  name,
-                  null,
-                  null,
-                  connection,
-                  cancellationToken);
-
-    private async Task<SessionCreateResult> Create
-    (
-        uint              userId,
-        SessionKind       kind,
-        uint?             parentSessionId,
-        string?           deviceName,
-        string?           userAgent,
-        string?           ipAddress,
-        ConnectionDbo?    connection,
+        DateTime?         deviceKnownSince,
         CancellationToken cancellationToken
     )
     {
+        var now = UtcNow;
+        var (session, token)      = NewSession(userId, kind, deviceName, now);
+        session.UserAgent         = userAgent.Truncate(512);
+        session.IpAddress         = ipAddress.Truncate(64);
+        session.ReauthenticatedAt = now;
+        session.DeviceKnownSince  = deviceKnownSince ?? now;
+
+        await using var db          = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The device's notice, when its first login wasn't answered with "it was me"
+        var notice = deviceKnownSince is null
+                         ? null
+                         : await db.Notices
+                                   .AsTracking()
+                                   .FirstOrDefaultAsync(n => n.UserId == userId && n.Kind == NoticeKind.NewLogin && n.CreatedAt == deviceKnownSince, cancellationToken);
+
+        // Without a session or a note there is nobody to tell, and nothing to protect yet
+        if (deviceKnownSince is null && await db.Users.AnyAsync(u => u.Id == userId && (u.SyncRevision > 0 || u.Sessions.Any()), cancellationToken))
+        {
+            notice = new()
+            {
+                UserId    = userId,
+                Kind      = NoticeKind.NewLogin,
+                CreatedAt = now
+            };
+
+            db.Notices.Add(notice);
+        }
+
+        if (notice is not null)
+        {
+            notice.DeviceName = session.DeviceName;
+            notice.UserAgent  = session.UserAgent;
+            notice.IpAddress  = session.IpAddress;
+            notice.UpdatedAt  = now;
+            notice.RejectedAt = null;
+        }
+
+        db.Sessions.Add(session);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return ToResult(session, token);
+    }
+
+    public Task<SessionCreateResult> CreateDevice
+    (
+        uint              userId,
+        uint              parentSessionId,
+        string?           deviceName,
+        string?           userAgent,
+        string?           ipAddress,
+        CancellationToken cancellationToken
+    )
+    {
+        var (session, token)    = NewSession(userId, SessionKind.Device, deviceName, UtcNow);
+        session.ParentSessionId = parentSessionId;
+        session.UserAgent       = userAgent.Truncate(512);
+        session.IpAddress       = ipAddress.Truncate(64);
+
+        return Save(session, token, cancellationToken);
+    }
+
+    public Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken)
+    {
+        var (session, token) = NewSession(userId, SessionKind.Connector, name, UtcNow);
+        session.Connection   = connection;
+
+        return Save(session, token, cancellationToken);
+    }
+
+    private (SessionDbo Session, string Token) NewSession(uint userId, SessionKind kind, string? deviceName, DateTime now)
+    {
         var tokenBytes = RandomNumberGenerator.GetBytes(TokenBytes);
-        var now        = UtcNow;
         var session = new SessionDbo
         {
-            UserId          = userId,
-            ParentSessionId = parentSessionId,
-            Kind            = kind,
-            TokenHash       = SHA256.HashData(tokenBytes),
+            UserId    = userId,
+            Kind      = kind,
+            TokenHash = SHA256.HashData(tokenBytes),
             DeviceName = string.IsNullOrWhiteSpace(deviceName)
                              ? null
                              : deviceName.Trim().Truncate(100),
-            UserAgent  = userAgent.Truncate(512),
-            IpAddress  = ipAddress.Truncate(64),
             CreatedAt  = now,
             LastSeenAt = now,
-            ExpiresAt  = now + GetLifetime(kind),
-            ReauthenticatedAt = kind is SessionKind.Web or SessionKind.App
-                                    ? now
-                                    : null,
-            Connection = connection
+            ExpiresAt  = now + GetLifetime(kind)
         };
 
+        return (session, Base64Url.EncodeToString(tokenBytes));
+    }
+
+    private async Task<SessionCreateResult> Save(SessionDbo session, string token, CancellationToken cancellationToken)
+    {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         db.Sessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
 
-        return new(session.Id, Base64Url.EncodeToString(tokenBytes), session.ExpiresAt, session.ReauthenticatedAt);
+        return ToResult(session, token);
     }
+
+    private static SessionCreateResult ToResult(SessionDbo session, string token)
+        => new(session.Id, token, session.ExpiresAt, session.ReauthenticatedAt, session.DeviceKnownSince);
 
     public async Task<SessionValidationResult?> Validate(string token, SessionTokenType type, CancellationToken cancellationToken)
     {
@@ -138,6 +185,7 @@ public class SessionService
             await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
             session = await db.Sessions
                               .Where(predicate)
+                              .Where(s => s.EraseRequestedAt == null && s.ParentSession!.EraseRequestedAt == null)
                               .Select(s => new SessionInfo
                                {
                                    SessionId         = s.Id,
@@ -147,7 +195,8 @@ public class SessionService
                                    Kind              = s.Kind,
                                    LastSeenAt        = s.LastSeenAt,
                                    ExpiresAt         = s.ExpiresAt,
-                                   ReauthenticatedAt = s.ReauthenticatedAt
+                                   ReauthenticatedAt = s.ReauthenticatedAt,
+                                   DeviceKnownSince  = s.DeviceKnownSince
                                })
                               .FirstOrDefaultAsync(cancellationToken);
 
@@ -180,7 +229,7 @@ public class SessionService
         await using (var db = await dbFactory.CreateDbContextAsync(cancellationToken))
         {
             var updated = await db.Sessions
-                                  .Where(s => s.Id == session.SessionId)
+                                  .Where(s => s.Id == session.SessionId && s.EraseRequestedAt == null)
                                   .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSeenAt, now)
                                                             .SetProperty(x => x.ExpiresAt, expiresAt),
                                                       cancellationToken);
@@ -212,6 +261,104 @@ public class SessionService
         InvalidateCache();
 
         return count;
+    }
+
+    public Task<int> RevokeAll(uint userId, uint? exceptSessionId, CancellationToken cancellationToken)
+        => Revoke(s => s.UserId == userId
+                    && s.EraseRequestedAt == null
+                    && s.ParentSession!.EraseRequestedAt == null
+                    && (exceptSessionId == null || s.Id != exceptSessionId && s.ParentSessionId != exceptSessionId),
+                  cancellationToken);
+
+    public async Task<bool> RequestErase(uint userId, uint sessionId, CancellationToken cancellationToken)
+    {
+        var now       = UtcNow;
+        var expiresAt = now + EraseWait;
+
+        await using var db          = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var found = await db.Sessions
+                            .Where(s => s.Id == sessionId && s.UserId == userId && (s.Kind == SessionKind.Web || s.Kind == SessionKind.App))
+                            .ExecuteUpdateAsync(s => s.SetProperty(x => x.EraseRequestedAt, x => x.EraseRequestedAt ?? now)
+                                                      .SetProperty(x => x.ExpiresAt, expiresAt),
+                                                cancellationToken);
+
+        if (found == 0)
+            return false;
+
+        // The widget session can tell the device too, so it waits as long
+        await db.Sessions
+                .Where(s => s.ParentSessionId == sessionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresAt, expiresAt), cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        InvalidateCache();
+
+        return true;
+    }
+
+    public async Task<bool> IsEraseRequested(string token, SessionTokenType type, CancellationToken cancellationToken)
+    {
+        var hash = HashToken(token);
+        if (hash is null)
+            return false;
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        return await FindWaitingForErase(db, hash, type, cancellationToken) is not null;
+    }
+
+    public async Task<uint?> ConfirmErase(string token, SessionTokenType type, CancellationToken cancellationToken)
+    {
+        var hash = HashToken(token);
+        if (hash is null)
+            return null;
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+
+        // Immediate transaction: the page and the widget may confirm at the same time, and only one finds the session
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var session = await FindWaitingForErase(db, hash, type, cancellationToken);
+        if (session is null)
+            return null;
+
+        var now = UtcNow;
+        await db.Sessions.Where(s => s.Id == session.Id).ExecuteDeleteAsync(cancellationToken);
+        db.Notices.Add(new()
+        {
+            UserId     = session.UserId,
+            Kind       = NoticeKind.DeviceErased,
+            DeviceName = session.DeviceName,
+            UserAgent  = session.UserAgent,
+            IpAddress  = session.IpAddress,
+            CreatedAt  = now,
+            UpdatedAt  = now
+        });
+
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        InvalidateCache();
+
+        return session.UserId;
+    }
+
+    /// <summary>
+    ///     The login session of the token's device when it is waiting to be erased, or null. For a widget's token that is the session of its app.
+    /// </summary>
+    private static async Task<SessionDbo?> FindWaitingForErase(NotesDbContext db, byte[] hash, SessionTokenType type, CancellationToken cancellationToken)
+    {
+        var session = await db.Sessions
+                              .Include(s => s.ParentSession)
+                              .FirstOrDefaultAsync(s => s.TokenHash == hash, cancellationToken);
+
+        if (session is null || GetTokenType(session.Kind) != type)
+            return null;
+
+        var login = session.ParentSession ?? session;
+        return login.EraseRequestedAt is null
+                   ? null
+                   : login;
     }
 
     public async Task<DateTime> Reauthenticate(uint sessionId, CancellationToken cancellationToken)

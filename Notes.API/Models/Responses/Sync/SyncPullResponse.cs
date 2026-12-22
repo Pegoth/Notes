@@ -19,4 +19,9 @@ public class SyncPullResponse
     public required NoteData[] Notes { get; set; }
 
     public required DashboardData[] Dashboards { get; set; }
+
+    /// <summary>
+    ///     Every notice that this device should show, oldest first, whatever the cursor is.
+    /// </summary>
+    public required NoticeData[] Notices { get; set; }
 }
