@@ -26,6 +26,8 @@ public class DashboardSyncTests
             Changes.Dashboard(Guid.CreateVersion7(), rows: 0),
             Changes.Dashboard(Guid.CreateVersion7(), rows: 13),
             Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, 3, width: 2)]),
+            Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, int.MaxValue)]),
+            Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, 1, width: int.MaxValue)]),
             Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, -1)]),
             Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, width: 0)]),
             Changes.Dashboard(Guid.CreateVersion7(), items: [Changes.Tile(note, y: -1)]),
