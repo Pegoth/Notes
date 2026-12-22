@@ -26,6 +26,31 @@ public class AdminTests
     }
 
     [Fact]
+    public async Task ChangingYourself_Returns400Self()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var (me, _) = await client.LoginAsAdmin();
+        await CreateUser(client, "carol", "carol-password", true);
+        await client.EnableTwoFactor(factory);
+
+        // A code alone opens the admin page, but the user name and the password need the current password, in Settings
+        factory.Clock.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(HttpStatusCode.OK, (await client.PostJson("/api/Auth/Reauthenticate", new { code = factory.GetTwoFactorCode() })).StatusCode);
+
+        var url = $"/api/Admin/Users/{me.UserId}";
+        await (await client.PatchJson(url, new { userName                = "renamed" })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+        await (await client.PatchJson(url, new { isAdmin                 = true })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+        await (await client.PutJson($"{url}/Password", new { newPassword = "another-password" })).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+        await (await client.Delete($"{url}/TwoFactor")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.Self);
+
+        // Nothing changed, and the session is still there
+        Assert.Equal(NotesApiFactory.AdminUserName, (await client.GetJson<MeResponse>("/api/Auth/Me")).UserName);
+        factory.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(HttpStatusCode.OK, (await factory.CreateApiClient().LoginAsAdminWithCode(factory.GetTwoFactorCode())).StatusCode);
+    }
+
+    [Fact]
     public async Task CreateUser_InvalidName_Returns400()
     {
         await using var factory = new NotesApiFactory();

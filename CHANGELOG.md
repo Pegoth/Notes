@@ -6,6 +6,14 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.14.1: server and web app (2026-12-22)
+
+- **Admins can't change themselves on the Admin page** (server and web app): their own user name and password change only in Settings, with the current password. Before, a two-factor code alone was enough to set a new password through the API.
+- **Nobody can lock you out by guessing passwords** (server): failed logins from strangers no longer block your signed-in sessions, or logins from devices where you have logged in before (the server recognizes them by a cookie; devices signed in now get it by themselves). Only a new device has to wait.
+- **The log no longer has what was typed as the user name** in a failed login (server): it could be a password typed into the wrong field. It names the user's id and the IP address instead.
+- **Stricter pages** (server): browsers now run only the app's own scripts and connect only to the app's own server (Content-Security-Policy), as a second line of defence. If your reverse proxy adds a policy of its own, both apply.
+- **Fixed** (server): login attempts sent at the same time could pass the limit of 5 failures, and one IPv6 connection could get around the limits per address by changing its address.
+
 ## 1.14.0: server and web app (2026-12-21)
 
 - **The dashboard's drawer** (server and web app): the Dashboard view has a drawer on its right, opened with its `<` button, for notes that shouldn't be on the dashboard. Its notes are smaller cards in their own order, and move in and out by dragging or with a button on each card. Each page has its own drawer, and new notes wait there until they are placed, as do the notes of a page that was never arranged.

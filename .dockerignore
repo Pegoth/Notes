@@ -9,6 +9,9 @@
 **/.vs
 **/.vscode
 **/*.*proj.user
+**/*.db
+**/*.db-*
+**/*.db.*
 **/*.dbmdl
 **/*.jfm
 **/azds.yaml

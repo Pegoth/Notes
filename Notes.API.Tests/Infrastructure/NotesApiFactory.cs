@@ -52,7 +52,12 @@ public sealed class NotesApiFactory
     {
         await base.DisposeAsync();
 
-        SqliteConnection.ClearAllPools();
+        // Only this database's connections: clearing every pool would close those of the tests running at the same time
+        await using (var connection = new SqliteConnection(DatabaseEncryption.GetConnectionString(DatabasePath, databaseKey)))
+        {
+            SqliteConnection.ClearPool(connection);
+        }
+
         if (directory is not null)
             return;
 

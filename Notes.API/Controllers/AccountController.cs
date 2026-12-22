@@ -44,7 +44,13 @@ public class AccountController
         if (user is null)
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
-        var check = await passwords.Check(db, user, user.UserName, request.Password, cancellationToken);
+        var check = await passwords.Check(db,
+                                          user,
+                                          user.UserName,
+                                          request.Password,
+                                          true,
+                                          cancellationToken);
+
         if (check.Status is PasswordCheckStatus.LockedOut)
             return LockedOut(check.RetryAfter);
 
@@ -96,7 +102,13 @@ public class AccountController
         if (user is null)
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
-        var check = await passwords.Check(db, user, user.UserName, request.CurrentPassword, cancellationToken);
+        var check = await passwords.Check(db,
+                                          user,
+                                          user.UserName,
+                                          request.CurrentPassword,
+                                          true,
+                                          cancellationToken);
+
         if (check.Status is PasswordCheckStatus.LockedOut)
             return LockedOut(check.RetryAfter);
 

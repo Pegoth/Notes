@@ -6,6 +6,7 @@ namespace Notes.API.Services;
 
 /// <summary>
 ///     Counts failed password checks per normalized user name, known or not, and locks the name out after too many.
+///     Those from the user's own sessions and known devices have a count of their own (<see cref="KnownDeviceService" />).
 ///     Wrong two-factor codes are counted the same way, per user (<see cref="TwoFactorService" />).
 /// </summary>
 public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig> config, TimeProvider time)
@@ -20,40 +21,33 @@ public class LoginThrottleService(IMemoryCache cache, IOptionsMonitor<AuthConfig
     private TimeSpan Window => TimeSpan.FromMinutes(config.CurrentValue.LockoutMinutes ?? DefaultLockoutMinutes);
 
     /// <summary>
-    ///     True when the key had <c>Auth:MaxFailedLogins</c> failures within the last <c>Auth:LockoutMinutes</c>.
+    ///     Starts a check. It counts as a failure right away, so checks that run at the same time can't pass the limit together. Call <see cref="Reset" /> when it succeeds.
     /// </summary>
-    /// <param name="key">The user name, normalized with <see cref="Persistence.Models.UserDbo.Normalize" />, or the key of a user's two-factor codes.</param>
-    /// <param name="retryAfter">How long until the oldest counted failure leaves the window.</param>
-    public bool IsLockedOut(string key, out TimeSpan retryAfter)
-    {
-        retryAfter = TimeSpan.Zero;
-
-        lock (_lock)
-        {
-            var failures = GetFailures(key);
-            if (failures is null || failures.Count < MaxFailures)
-                return false;
-
-            retryAfter = failures[0] + Window - time.GetUtcNow();
-            return true;
-        }
-    }
-
-    public void RecordFailure(string key)
+    /// <param name="key">The user name, normalized with <see cref="Persistence.Models.UserDbo.Normalize" />, or another key in lower case, which can't equal one.</param>
+    /// <param name="retryAfter">When locked out, how long until the oldest counted failure leaves the window.</param>
+    /// <returns>False when the key had <c>Auth:MaxFailedLogins</c> failures within the last <c>Auth:LockoutMinutes</c>.</returns>
+    public bool TryStart(string key, out TimeSpan retryAfter)
     {
         lock (_lock)
         {
             var failures = GetFailures(key) ?? [];
+            if (failures.Count >= MaxFailures)
+            {
+                retryAfter = failures[0] + Window - time.GetUtcNow();
+                return false;
+            }
+
             failures.Add(time.GetUtcNow());
-
-            // Only the newest failures matter for the lockout
-            if (failures.Count > MaxFailures)
-                failures.RemoveRange(0, failures.Count - MaxFailures);
-
             cache.Set(GetCacheKey(key), failures, Window);
+
+            retryAfter = TimeSpan.Zero;
+            return true;
         }
     }
 
+    /// <summary>
+    ///     Forgets the failures of the key.
+    /// </summary>
     public void Reset(string key)
     {
         lock (_lock)

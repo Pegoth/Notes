@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Notes.API.Utils;
 using Notes.Persistence;
 using Notes.Persistence.Constants;
 using OpenIddict.Server;
@@ -32,15 +33,14 @@ public sealed class ConnectorKeys : IConfigureOptions<OpenIddictServerOptions>
     /// </summary>
     public async Task LoadAsync(NotesDbContext db, CancellationToken cancellationToken = default)
     {
-        var encryptionKey = await GetOrCreate(db, StateKeys.OAuthEncryptionKey, () => RandomNumberGenerator.GetBytes(EncryptionKeySize), cancellationToken);
-        var signingKey = await GetOrCreate(db,
-                                           StateKeys.OAuthSigningKey,
-                                           () =>
-                                           {
-                                               using var created = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-                                               return created.ExportPkcs8PrivateKey();
-                                           },
-                                           cancellationToken);
+        var encryptionKey = await db.GetOrCreateKey(StateKeys.OAuthEncryptionKey, () => RandomNumberGenerator.GetBytes(EncryptionKeySize), cancellationToken);
+        var signingKey = await db.GetOrCreateKey(StateKeys.OAuthSigningKey,
+                                                 () =>
+                                                 {
+                                                     using var created = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+                                                     return created.ExportPkcs8PrivateKey();
+                                                 },
+                                                 cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
 
@@ -49,15 +49,5 @@ public sealed class ConnectorKeys : IConfigureOptions<OpenIddictServerOptions>
 
         _encryptionKey = new(encryptionKey);
         _signingKey    = new(ecdsa);
-    }
-
-    private static async Task<byte[]> GetOrCreate(NotesDbContext db, string stateKey, Func<byte[]> create, CancellationToken cancellationToken)
-    {
-        if (await db.GetStateValue<string>(stateKey, null, cancellationToken) is {} stored)
-            return Convert.FromBase64String(stored);
-
-        var created = create();
-        await db.SetStateValue(stateKey, Convert.ToBase64String(created), cancellationToken);
-        return created;
     }
 }

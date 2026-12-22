@@ -838,7 +838,7 @@ public class SyncService
             if (!seen.Add((item.Page, item.NoteId)))
                 return "A note is on the same page more than once.";
 
-            if (item.X < 0 || item.Width < 1 || item.X + item.Width > change.Columns)
+            if (item.X < 0 || item.Width < 1 || item.X > change.Columns - item.Width)
                 return $"An item must fit in the {change.Columns} columns.";
 
             if (item.Y is < 0 or > MaxDashboardItemY || item.Height is < 1 or > MaxDashboardItemHeight)

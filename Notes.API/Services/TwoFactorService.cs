@@ -65,15 +65,12 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
     {
         step = 0;
 
-        var key = GetThrottleKey(userId);
-        if (throttle.IsLockedOut(key, out var retryAfter))
+        var key = GetThrottleKey(userId, true);
+        if (!throttle.TryStart(key, out var retryAfter))
             return new(PasswordCheckStatus.LockedOut, retryAfter);
 
         if (Totp.FindStep(setup.Secret, Normalize(code), time.GetUtcNow()) is not {} found)
-        {
-            throttle.RecordFailure(key);
             return new(PasswordCheckStatus.Invalid);
-        }
 
         throttle.Reset(key);
         step = found;
@@ -120,7 +117,8 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
     public async Task<bool> Disable(uint userId, CancellationToken cancellationToken)
     {
         var deleted = await db.TwoFactors.Where(t => t.UserId == userId).ExecuteDeleteAsync(cancellationToken);
-        throttle.Reset(GetThrottleKey(userId));
+        throttle.Reset(GetThrottleKey(userId, true));
+        throttle.Reset(GetThrottleKey(userId, false));
         return deleted > 0;
     }
 
@@ -158,10 +156,14 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
     /// <summary>
     ///     Checks a code of the authenticator app, or a recovery code, and uses it up.
     /// </summary>
-    public async Task<PasswordCheckResult> Check(uint userId, string code, CancellationToken cancellationToken)
+    /// <param name="userId">The user.</param>
+    /// <param name="code">The code that was entered.</param>
+    /// <param name="isTrusted">True for a session or a known device of the user, whose failures are counted apart from those of strangers.</param>
+    /// <param name="cancellationToken">Cancels the check.</param>
+    public async Task<PasswordCheckResult> Check(uint userId, string code, bool isTrusted, CancellationToken cancellationToken)
     {
-        var key = GetThrottleKey(userId);
-        if (throttle.IsLockedOut(key, out var retryAfter))
+        var key = GetThrottleKey(userId, isTrusted);
+        if (!throttle.TryStart(key, out var retryAfter))
             return new(PasswordCheckStatus.LockedOut, retryAfter);
 
         var normalized = Normalize(code);
@@ -173,10 +175,7 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
         };
 
         if (!isValid)
-        {
-            throttle.RecordFailure(key);
             return new(PasswordCheckStatus.Invalid);
-        }
 
         throttle.Reset(key);
         return new(PasswordCheckStatus.Valid);
@@ -235,7 +234,9 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
     /// <summary>
     ///     In lower case, so it can't equal a normalized user name.
     /// </summary>
-    private static string GetThrottleKey(uint userId)
-        => $"two-factor:{userId}";
+    private static string GetThrottleKey(uint userId, bool isTrusted)
+        => isTrusted
+               ? $"trusted-two-factor:{userId}"
+               : $"two-factor:{userId}";
     #endregion
 }

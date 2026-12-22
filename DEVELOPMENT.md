@@ -113,6 +113,7 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 **Server** (`Notes.API.Tests`, xUnit v3)
 - Each test creates its own `NotesApiFactory`: the API on a temporary SQLite file, with the Development settings (so `admin` / `admin` exists) and a `TestClock` in place of `TimeProvider`, so expiry, freshness and lockout windows are tested without waiting.
   - Starting it is most of a test's time, so it is kept cheap: a plain database starts as a copy of one migrated and seeded once per test run (a database with a key, or a file the test made, starts as it is), and passwords are hashed with one iteration instead of 100,000.
+  - All tests run in parallel, those of one class too (`parallelMode` in `xunit.runner.json`), so a test shares nothing with another: no static state, and no clearing of every SQLite connection pool.
 - `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), `TwoFactorExtensions` turns two-factor authentication on and plays the authenticator app, and `McpSession` calls the tools through the SDK's own client.
 - `Droid/` compiles three files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
 - The tests use `xunit.v3.mtp-off`: plain `xunit.v3` 4.x brings Microsoft Testing Platform v2, and `dotnet test` then fails with "Testing with VSTest target is no longer supported".
@@ -132,9 +133,13 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 ### Formatting
 
 Run the formatting pass after a change, then build, type-check and test again:
-1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`. Stop the API first: a running `Notes.API` locks its DLLs, and the cleanup's build fails (MSB3027).
-2. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root).
-3. `bun run lint:fix` in `Notes.Client`.
+1. `jb cleanupcode`, on the C# files that changed since the task began, new ones included, separated by semicolons:
+   ```powershell
+   dotnet build Notes.slnx; jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup' --no-build --include='Notes.API/Program.cs;Notes.API/Utils/Extensions.cs'
+   ```
+   It takes under a minute, the whole solution more than two. Before a release, run it on everything: the same command without `--no-build` and `--include`. Stop the API first: a running `Notes.API` locks its DLLs, and the build fails (MSB3027).
+2. `npx --yes prettier@3.10.3 --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root). The version is fixed so that a new one doesn't reformat files by itself, or run unseen code; raise it here and in the VS Code task together.
+3. `bun run lint:fix` in `Notes.Client`. It formats the JSON in the `<i18n>` blocks too (`eslint-plugin-jsonc`).
 
 `Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out (and out of `.claude/`, where Claude Code keeps the worktrees of other sessions), and it isn't in the solution, so `jb` doesn't touch it. `jb cleanupcode` moves some `[Theory]` tests above the `[Fact]`s and drops the final newline of C# files; that is expected.
 
@@ -168,7 +173,7 @@ Run the formatting pass after a change, then build, type-check and test again:
 The screenshots in `images/` show the features in [README.md](README.md), each under the feature it shows. A new feature gets an image, and a change to a feature's look replaces the images that show it.
 - **Names:** `<feature>[-<detail>][-phone].png`, such as `history.png`, `history-undo.png`, `checklist-editor-phone.png`. Settings cards are `settings-<card>.png`. Keep a name when its image is replaced, so the README needs no change.
 - **Data:** a database of its own, so `dev.db` keeps the test data: start the API with the `Database` setting pointing elsewhere (`$env:Database = "C:/temp/demo.db"`) and `bun dev`, log in as `admin`, and paste `images/demo-data.js` into the page's console. Its comments list the edits the History and Admin images need. Use that data (and add to it) rather than test notes, so the images look alike.
-- **Shots:** the web app at 1280×860 (Playwright MCP or the built-in browser), English and the light theme unless the image is about the theme or the language, no mouse hover or tooltip, and the sync status green. Phone shots are 375×812 at a device scale factor of 2, in a mobile context. A single card is an element screenshot of it.
+- **Shots:** the web app at 1280×860 (Playwright, headless, or the built-in browser), English and the light theme unless the image is about the theme or the language, no mouse hover or tooltip, and the sync status green. Phone shots are 375×812 at a device scale factor of 2, in a mobile context. A single card is an element screenshot of it.
 - **Android shots** (`android-*.png`): the emulator (see [Android](#android)) running a Debug build against the same stack, logged in as `admin`, with the three widgets placed (Group: Work, Note: Pancakes). Take them with `adb exec-out screencap -p` (1440×3120), then scale whole screens to 750 px wide, and crop widgets out of the home screen at 0.6 (the wallpaper makes full home screens large), with `System.Drawing` in PowerShell.
 - The README shows thumbnails that link to the full image: `<a href="images/x.png"><img src="images/x.png" alt="…" height="160"></a>`, all of a feature's images in one `<p>` under its bullet. They are sized by height, so a row lines up: 160 px for screenshots (three fit in a row), 90–100 px for the wide Settings cards, 260 px for the overview at the top.
 
@@ -221,7 +226,7 @@ Every change users would notice adds a line under `## Unreleased` in [CHANGELOG.
 ### Making a release
 
 Features are committed to `dev`; a release takes everything on it to `master`.
-1. On `dev`, raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Commit and push `dev`.
+1. On `dev`, run the formatting pass on the whole solution (see [Formatting](#formatting)), raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Commit and push `dev`.
 2. Merge `dev` into `master` with a merge commit (`git checkout master`, `git merge --no-ff dev`).
 3. Tag the merge commit, `vX.Y.Z` and/or `android-vX.Y.Z`, and push `master` and the tags (`git push origin master vX.Y.Z`). The tags start the workflows below.
 4. Update the Status section of `CLAUDE.md` (what is released and what is checked) in a commit on `master`, push it, then fast-forward `dev` to `master` and push `dev`.
@@ -229,16 +234,17 @@ Features are committed to `dev`; a release takes everything on it to `master`.
 
 ### Tags and workflows
 
-- `vX.Y.Z` runs `build_deploy.yml`: the tests, then the image `ghcr.io/pegoth/notes:X.Y.Z` and `:latest`. A manual run tags the image with the branch name instead (never `latest`).
+- `vX.Y.Z` runs `build_deploy.yml`: the server's and the client's tests side by side, then the image `ghcr.io/pegoth/notes:X.Y.Z` and `:latest`. A manual run tags the image with the branch name instead (never `latest`).
 - `android-vX.Y.Z` runs `android.yml`: the signed `notes-X.Y.Z.apk`, uploaded as an artifact and attached to a GitHub Release. A manual run builds `notes-<csproj version>-<run>.apk` as an artifact only.
 - Pushing a branch builds nothing.
+- Actions of others than GitHub are pinned to a commit, with the version in a comment, because a tag can be moved to other code and these jobs hold tokens. To update one, take the commit of the new version's tag (`git ls-remote https://github.com/<owner>/<repo> 'refs/tags/v1.2.3*'`; the `^{}` line, if there is one).
 - The self-update offers only tagged releases with an asset named `notes-<version>.apk`, so keep that name.
 
 ### Docker image
 
-The image build restores `LogWrapper` with the workflow's `GITHUB_TOKEN`, so the GitHub repo must be allowed to read that package (the package's settings → "Manage Actions access"). To build the image locally, pass a GitHub user and a token that can read it:
+The image build restores `LogWrapper` with the workflow's `GITHUB_TOKEN`, so the GitHub repo must be allowed to read that package (the package's settings → "Manage Actions access"). The token is passed as a build secret (`nuget_pass`), never as a build argument, which the image's history would show. To build the image locally, pass a GitHub user, and a token that can read the package in an environment variable:
 ```powershell
-docker build --build-arg NUGET_USER=<github user> --build-arg NUGET_PASS=<token> -t notes .
+$env:NUGET_PASS = "<token>"; docker build --build-arg NUGET_USER=<github user> --secret id=nuget_pass,env=NUGET_PASS -t notes .
 ```
 
 ### Android releases

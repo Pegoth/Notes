@@ -1,11 +1,14 @@
 using System.Data.Common;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Claims;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Notes.API.Authentication;
 using Notes.API.Models.Responses;
+using Notes.Persistence;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Utils;
@@ -27,6 +30,20 @@ public static class Extensions
                 address = address.MapToIPv4();
 
             return address.ToString();
+        }
+
+        /// <summary>
+        ///     What the limits per address count by: the IPv4 address, or the /64 network of an IPv6 one, because a single device can use every address of its network.
+        /// </summary>
+        public string? GetRateLimitAddress()
+        {
+            var address = context.Connection.RemoteIpAddress;
+            if (address is null || address.AddressFamily is not AddressFamily.InterNetworkV6 || address.IsIPv4MappedToIPv6)
+                return context.GetClientIpAddress();
+
+            var bytes = address.GetAddressBytes();
+            Array.Clear(bytes, 8, 8);
+            return $"{new IPAddress(bytes)}/64";
         }
     }
 
@@ -77,6 +94,23 @@ public static class Extensions
             => DateTime.TryParse(principal.FindFirstValue(SessionClaims.ReauthenticatedAt), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var reauthenticatedAt)
                    ? reauthenticatedAt
                    : null;
+    }
+
+    extension(NotesDbContext db)
+    {
+        /// <summary>
+        ///     Reads a secret key from the state storage, creating it when it is missing.
+        ///     <para>DOES NOT save changes to the database.</para>
+        /// </summary>
+        public async Task<byte[]> GetOrCreateKey(string stateKey, Func<byte[]> create, CancellationToken cancellationToken)
+        {
+            if (await db.GetStateValue<string>(stateKey, null, cancellationToken) is {} stored)
+                return Convert.FromBase64String(stored);
+
+            var created = create();
+            await db.SetStateValue(stateKey, Convert.ToBase64String(created), cancellationToken);
+            return created;
+        }
     }
 
     extension(DatabaseFacade database)

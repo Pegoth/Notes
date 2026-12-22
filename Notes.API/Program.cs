@@ -128,6 +128,7 @@ builder.Services
        .AddSingleton<IPasswordHasher<UserDbo>, PasswordHasher<UserDbo>>()
        .AddSingleton<ISessionService, SessionService>()
        .AddSingleton<LoginThrottleService>()
+       .AddSingleton<KnownDeviceService>()
        .AddSingleton<PasswordService>()
        .AddScoped<TwoFactorService>()
        .AddScoped<ISyncService, SyncService>()
@@ -215,7 +216,7 @@ builder.Services.AddRateLimiter(options =>
                                                                   PermitLimit = 30,
                                                                   Window      = TimeSpan.FromSeconds(1)
                                                               })
-                   : RateLimitPartition.GetFixedWindowLimiter($"ip:{context.GetClientIpAddress()}",
+                   : RateLimitPartition.GetFixedWindowLimiter($"ip:{context.GetRateLimitAddress()}",
                                                               _ => new()
                                                               {
                                                                   PermitLimit = 10,
@@ -224,7 +225,7 @@ builder.Services.AddRateLimiter(options =>
     });
 
     options.AddPolicy(RateLimitPolicies.Login,
-                      context => RateLimitPartition.GetFixedWindowLimiter(context.GetClientIpAddress() ?? "",
+                      context => RateLimitPartition.GetFixedWindowLimiter(context.GetRateLimitAddress() ?? "",
                                                                           _ => new()
                                                                           {
                                                                               PermitLimit = 10,
@@ -292,12 +293,21 @@ app.UseForwardedHeaders();
 if (mcpEnabled)
     app.UsePublicAddress(mcpConfig);
 
+// Only the app's own files, so a script that gets into a page can't run. Vuetify and the editor need inline styles, and the icons and fonts of the bundle data: addresses
+const string contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; "
+                                   + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
 app.Use(async (context, next) =>
 {
     var headers = context.Response.Headers;
-    headers.XContentTypeOptions   = "nosniff";
-    headers["Referrer-Policy"]    = "same-origin";
-    headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+    headers.XContentTypeOptions = "nosniff";
+    headers["Referrer-Policy"]  = "same-origin";
+
+    // The Scalar page has inline scripts
+    headers.ContentSecurityPolicy = app.Environment.IsDevelopment() && context.Request.Path.StartsWithSegments("/scalar")
+                                        ? "frame-ancestors 'none'"
+                                        : contentSecurityPolicy;
+
     await next();
 });
 
@@ -400,6 +410,8 @@ try
     var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes);
     if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
         app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
+
+    await app.Services.GetRequiredService<KnownDeviceService>().LoadAsync(db);
 
     if (mcpEnabled)
     {

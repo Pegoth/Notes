@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Options;
 using Notes.API.Interfaces;
 using Notes.API.Models.Auth.Enums;
+using Notes.API.Services;
 
 namespace Notes.API.Authentication;
 
@@ -15,7 +16,8 @@ public class SessionAuthenticationHandler
     IOptionsMonitor<SessionAuthenticationOptions> options,
     ILoggerFactory                                logger,
     UrlEncoder                                    encoder,
-    ISessionService                               sessions
+    ISessionService                               sessions,
+    KnownDeviceService                            devices
 ) : AuthenticationHandler<SessionAuthenticationOptions>(options, logger, encoder)
 {
     public const string DeviceAuthorizationPrefix = "Device ";
@@ -52,7 +54,12 @@ public class SessionAuthenticationHandler
 
         // The expiry slid, so the cookie's Max-Age must follow
         if (result.Renewed && !Options.IsDevice)
+        {
             sessions.AppendCookie(Response, token, session.ExpiresAt);
+
+            // Also for the devices that signed in before there was such a cookie
+            devices.Remember(Response, session.UserId);
+        }
 
         return AuthenticateResult.Success(new(new(SessionClaims.CreateIdentity(session, Scheme.Name)), Scheme.Name));
     }
