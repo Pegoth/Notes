@@ -109,7 +109,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | User deleted | everything, by cascade |
 
 - **Device sessions** are created from an App session only (`POST /api/Account/DeviceSession`), replace that session's earlier ones (one widget token per install), and work only for `GET /api/Widget`, which accepts nothing else. `WidgetController` doesn't derive from `ControllerWithUserBase`, whose `[Authorize]` (the `Session` policy) would be combined with `Device`.
-- **Admin guards:** an admin can't delete or demote themselves, or turn off their own two-factor authentication on the Admin page (`Self`), and the last admin can't be removed (`LastAdmin`, checked first), in one immediate transaction.
+- **Admin guards:** an admin can't change themselves through the admin API (`Self`): not the user name, password, admin flag or two-factor authentication, and no deleting. Settings does what is allowed, with the current password, which a session opened with only a code doesn't prove. The last admin can't be demoted or deleted (`LastAdmin`, checked before `Self`), in one immediate transaction. Changing other admins needs nothing more than the fresh session.
 - **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per connected AI app, 10 a second per address for anonymous requests and for the OAuth endpoints, and the `login` policy. A rejection is 429 `RateLimited` with `Retry-After`.
 
 ### Client version and protocol

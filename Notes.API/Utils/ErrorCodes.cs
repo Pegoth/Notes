@@ -80,7 +80,7 @@ public static class ErrorCodes
     public const string NotFound = nameof(NotFound);
 
     /// <summary>
-    ///     An admin tried to delete or demote themselves.
+    ///     An admin tried to change or delete themselves on the Admin page.
     /// </summary>
     public const string Self = nameof(Self);
 
