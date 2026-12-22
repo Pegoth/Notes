@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.16.1: server and web app (2026-12-22)
+
 - **Changed** (web app): the two buttons of the login page have the same width and stand under each other.
 
 ## 1.16.0: server and web app (2026-12-22)
