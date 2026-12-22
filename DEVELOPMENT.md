@@ -230,16 +230,17 @@ Features are committed to `dev`; a release takes everything on it to `master`.
 
 ### Tags and workflows
 
-- `vX.Y.Z` runs `build_deploy.yml`: the tests, then the image `ghcr.io/pegoth/notes:X.Y.Z` and `:latest`. A manual run tags the image with the branch name instead (never `latest`).
+- `vX.Y.Z` runs `build_deploy.yml`: the server's and the client's tests side by side, then the image `ghcr.io/pegoth/notes:X.Y.Z` and `:latest`. A manual run tags the image with the branch name instead (never `latest`).
 - `android-vX.Y.Z` runs `android.yml`: the signed `notes-X.Y.Z.apk`, uploaded as an artifact and attached to a GitHub Release. A manual run builds `notes-<csproj version>-<run>.apk` as an artifact only.
 - Pushing a branch builds nothing.
+- Actions of others than GitHub are pinned to a commit, with the version in a comment, because a tag can be moved to other code and these jobs hold tokens. To update one, take the commit of the new version's tag (`git ls-remote https://github.com/<owner>/<repo> 'refs/tags/v1.2.3*'`; the `^{}` line, if there is one).
 - The self-update offers only tagged releases with an asset named `notes-<version>.apk`, so keep that name.
 
 ### Docker image
 
-The image build restores `LogWrapper` with the workflow's `GITHUB_TOKEN`, so the GitHub repo must be allowed to read that package (the package's settings → "Manage Actions access"). To build the image locally, pass a GitHub user and a token that can read it:
+The image build restores `LogWrapper` with the workflow's `GITHUB_TOKEN`, so the GitHub repo must be allowed to read that package (the package's settings → "Manage Actions access"). The token is passed as a build secret (`nuget_pass`), never as a build argument, which the image's history would show. To build the image locally, pass a GitHub user, and a token that can read the package in an environment variable:
 ```powershell
-docker build --build-arg NUGET_USER=<github user> --build-arg NUGET_PASS=<token> -t notes .
+$env:NUGET_PASS = "<token>"; docker build --build-arg NUGET_USER=<github user> --secret id=nuget_pass,env=NUGET_PASS -t notes .
 ```
 
 ### Android releases

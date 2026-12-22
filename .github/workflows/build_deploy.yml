@@ -7,7 +7,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 jobs:
-  test:
+  test-server:
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -24,8 +24,15 @@ jobs:
           NUGET_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Test server
         run: dotnet test Notes.API.Tests/Notes.API.Tests.csproj
+  test-client:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
       - name: Setup bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: Install client packages
         working-directory: Notes.Client
         run: bun install --frozen-lockfile
@@ -39,7 +46,7 @@ jobs:
         working-directory: Notes.Client
         run: bun run test
   build-and-push-image:
-    needs: test
+    needs: [test-server, test-client]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -48,14 +55,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
       - name: Log in to the Container registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: latest=false
@@ -64,7 +71,7 @@ jobs:
             type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
             type=ref,event=branch
       - name: Build and push Docker image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
@@ -72,4 +79,5 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             NUGET_USER=${{ github.actor }}
-            NUGET_PASS=${{ secrets.GITHUB_TOKEN }}
+          secrets: |
+            nuget_pass=${{ secrets.GITHUB_TOKEN }}
