@@ -523,7 +523,7 @@ function balanceFormats(text: string, sources: readonly EntrySource[]): boolean 
   }
 
   for (const { item, start, end } of sources) {
-    if (item.text === "" || isSeparatorLine(item.text)) {
+    if (item.text.trim() === "" || isSeparatorLine(item.text)) {
       continue
     }
 

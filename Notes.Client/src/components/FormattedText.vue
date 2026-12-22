@@ -1,8 +1,13 @@
 <template>
   <!-- One span per run, set with v-text so the template adds no whitespace: the parent keeps the text's own line breaks (pre-wrap) -->
   <span class="formatted-text">
-    <template v-for="(run, i) in runs" :key="i">
-      <span v-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
+    <template v-for="{ run, index: i, link } in parts" :key="i">
+      <!-- A link's runs are one link -->
+      <NoteLink v-if="link" :address="run.link!" :mismatch="run.mismatch">
+        <span v-for="piece in link" :key="piece.index" :class="classOf(piece.run)" :style="styleOf(piece.run)"><HighlightedText v-if="matches?.[piece.index]?.length" :ranges="matches[piece.index]!" :text="piece.run.text" /><template v-else>{{ piece.run.text }}</template></span>
+      </NoteLink>
+
+      <span v-else-if="run.separator" class="formatted-text__separator format-separator" role="separator" />
 
       <!-- A later slider of the same name shows the first one's -->
       <NoteSlider
@@ -64,6 +69,30 @@
 
   const theme = useTheme()
   const runs = computed(() => parseFormatted(props.text))
+
+  interface Part {
+    run: FormatRun
+    // The run's place in `runs`
+    index: number
+    // The runs of a link, which follow each other
+    link?: { run: FormatRun, index: number }[]
+  }
+
+  // The runs, with those of one link together
+  const parts = computed(() => {
+    const result: Part[] = []
+    for (const [index, run] of runs.value.entries()) {
+      const last = result.at(-1)
+      if (run.link !== undefined && last?.link && last.run.link === run.link && !run.mismatch && !last.run.mismatch) {
+        last.link.push({ run, index })
+      } else {
+        result.push({ run, index, link: run.link === undefined ? undefined : [{ run, index }] })
+      }
+    }
+
+    return result
+  })
+
   const terms = useHighlight()
   // The note's sliders and variables, which the calculations use wherever they are in the note
   const { sliders, values, set } = useSliders(() => props.text)
@@ -98,8 +127,8 @@
     return {
       "formatted-text__bold": run.bold,
       "formatted-text__italic": run.italic,
-      "formatted-text__underline": run.underline,
-      "formatted-text__colored": run.color,
+      "formatted-text__underline": run.underline || run.link,
+      "formatted-text__colored": run.color || run.link,
       "formatted-text__script": run.scripts && run.code !== "block",
       "formatted-text__code format-code": run.code === "inline"
     }
@@ -107,7 +136,9 @@
 
   // A code block sizes its own lines and isn't raised or lowered
   function styleOf(run: FormatRun): StyleValue | undefined {
-    if (!run.color && run.size === undefined && !run.scripts && run.code !== "inline") {
+    // A link is blue unless it has a colour of its own
+    const color = run.color ?? (run.link === undefined ? undefined : "blue")
+    if (!color && run.size === undefined && !run.scripts && run.code !== "inline") {
       return undefined
     }
 
@@ -126,7 +157,7 @@
     }
 
     return {
-      color: run.color && FORMAT_COLORS[run.color][theme.current.value.dark ? "dark" : "light"],
+      color: color && FORMAT_COLORS[color][theme.current.value.dark ? "dark" : "light"],
       fontSize: size === 1 ? undefined : `${size}em`,
       top: shift === 0 ? undefined : `${shift / size}em`
     }

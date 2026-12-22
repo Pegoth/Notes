@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Links** (server and web app, Android app): web addresses in notes can be clicked, and `${l:address}text${/l}` shows another text for one. The editor's new Link button makes, changes and removes them. Links open in a new tab; in the Android app and its widgets they open in the phone's browser. Hovering over a link, or holding it on a phone, shows its address, and a widget shows its site. A text that names another site than the address is replaced by an error. AI apps are told about the tag.
+- **Fixed** (web app): on phones, a tooltip no longer opens when a scroll starts on its button.
+
 ## 1.14.1: server and web app (2026-12-22)
 
 - **Admins can't change themselves on the Admin page** (server and web app): their own user name and password change only in Settings, with the current password. Before, a two-factor code alone was enough to set a new password through the API.

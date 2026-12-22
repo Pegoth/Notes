@@ -36,11 +36,11 @@
           @click="toggleChecked(item.id)"
         />
 
-        <!-- Clicking the text ticks the entry too; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
+        <!-- Clicking the text ticks the entry too, except a link in it; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
         <span
           class="checklist-preview__text"
           :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': isWide(item.text) }"
-          @click="onTextClick(item.id)"
+          @click="onTextClick($event, item.id)"
         ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
     </div>
@@ -132,8 +132,8 @@
   }
 
   // A click that ends a text selection is for copying, not ticking
-  function onTextClick(id: string) {
-    if (!globalThis.getSelection()?.toString()) {
+  function onTextClick(event: MouseEvent, id: string) {
+    if (!(event.target as Element).closest("a") && !globalThis.getSelection()?.toString()) {
       toggleChecked(id)
     }
   }

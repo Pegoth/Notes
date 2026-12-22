@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A piece of a text with links: a line that opens its link, or lines without any. The click must be on a view inside the root: on the root of an added view it does nothing.
+     Without the font's own padding the pieces look like the lines of one text. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/piece"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:includeFontPadding="false"
+        android:paddingHorizontal="16dp"
+        android:textColor="@color/widget_text"
+        android:textSize="@dimen/widget_text_size" />
+</FrameLayout>

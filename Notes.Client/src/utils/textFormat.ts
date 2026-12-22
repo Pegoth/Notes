@@ -5,10 +5,14 @@
  * Code is raw: `${code}` pairs with the next `${/code}`, and the tags and separators between them are text. With both tags alone on their lines it is a block.
  * A slider (`${slider:name/min/default/max[/step]}`) and a calculation (`${calc:expression}`) need no closing tag. A closing tag on the same line, with no other tag of
  * the command before it, ends the slider's label or the text shown when the calculation fails; the tags between are text, as in code.
+ * A link (`${link:address}`) shows its text and opens its address. Its text may be formatted, but holds no slider, calculation, code block or other link. A plain address is a
+ * link too, except in code and in a link's text. A link whose text names another site than its address (see linkHost.ts) loses its text.
  * Notes.Droid/Formatting/TextFormat.cs is a port of this file: both are checked against textFormat.cases.json.
  */
 
-export type FormatCommand = "color" | "bold" | "italic" | "underline" | "size" | "power" | "subscript" | "code"
+import { findAddresses, findNamedSites, fitsHost, isBlank, mayHaveAddress, readAddressHost } from "@/utils/linkHost.ts"
+
+export type FormatCommand = "color" | "bold" | "italic" | "underline" | "size" | "power" | "subscript" | "code" | "link"
 // The tags that stand for something rather than give text a look: a slider of a note's variable and a calculation with them
 export type ValueCommand = "slider" | "calc"
 export type FormatScript = "power" | "subscript"
@@ -22,7 +26,8 @@ export const FORMAT_NAMES: Readonly<Record<FormatCommand, readonly [string, stri
   size: ["s", "size"],
   power: ["pow", "power"],
   subscript: ["sub", "subscript"],
-  code: ["code", "code"]
+  code: ["code", "code"],
+  link: ["l", "link"]
 }
 
 export const VALUE_NAMES: Readonly<Record<ValueCommand, readonly [string, string]>> = {
@@ -88,6 +93,10 @@ export interface FormatRun {
   calc?: string
   // The text a calculation shows when it fails, when its tag was closed
   fallback?: string
+  // The address the text opens
+  link?: string
+  // The link's text named another site than its address: a run of its own with empty text and no look, for a message
+  mismatch?: true
 }
 
 interface Range {
@@ -101,7 +110,7 @@ interface Range {
  */
 export interface FormatPair {
   command: FormatCommand | ValueCommand
-  // The colour name or the size level, in lower case
+  // The colour name or the size level, in lower case, or the link's address
   value?: string
   open: Range
   close: Range
@@ -118,6 +127,9 @@ interface Tag extends Range {
   slider?: SliderDefinition
   calc?: string
 }
+
+// The commands whose opening tags need a value
+const WITH_VALUE: ReadonlySet<FormatCommand | ValueCommand> = new Set<FormatCommand | ValueCommand>(["color", "size", "link", "slider", "calc"])
 
 // Anything shaped like a tag on one line; readTags drops the ones that aren't valid. Names are ASCII letters only, so the C# port matches the same tags.
 const TAG = /\$\{(\/?)([A-Z]+)(?:[:=]([^{}\n]*))?\}/gi
@@ -154,8 +166,13 @@ function readSlider(value: string): SliderDefinition | undefined {
   return { name: name!.toLowerCase(), min, value: initial, max, step }
 }
 
-// The value an opening tag of the command needs, in lower case; undefined when it isn't valid
+// The value an opening tag of the command needs, a name in lower case; undefined when it isn't valid
 function readValue(command: FormatCommand, value: string): string | undefined {
+  if (command === "link") {
+    const address = trimSpaces(value)
+    return readAddressHost(address) === undefined ? undefined : address
+  }
+
   const lower = value.toLowerCase()
   if (command === "color") {
     return Object.hasOwn(FORMAT_COLORS, lower) ? lower : undefined
@@ -175,7 +192,7 @@ function readTags(text: string): Tag[] {
     }
 
     const tag: Tag = { start: match.index, end: match.index + whole.length, command, closing: slash === "/" }
-    if (tag.closing || (command !== "color" && command !== "size" && command !== "slider" && command !== "calc")) {
+    if (tag.closing || !WITH_VALUE.has(command)) {
       // Closing tags and the other commands take no value
       if (value !== undefined) {
         continue
@@ -212,10 +229,10 @@ export function hasFormatTags(text: string): boolean {
 }
 
 /**
- * Whether the text may hold format tags or a separator line: false means parseFormatted would give it back as one plain run.
+ * Whether the text may hold format tags, a separator line or an address: false means parseFormatted would give it back as one plain run.
  */
 export function hasFormatting(text: string): boolean {
-  return hasFormatTags(text) || text.includes("---")
+  return hasFormatTags(text) || text.includes("---") || mayHaveAddress(text)
 }
 
 /**
@@ -328,7 +345,47 @@ export function findFormatPairs(text: string): FormatPair[] {
     }
   }
 
-  return pairs.toSorted((a, b) => a.open.start - b.open.start)
+  return dropInvalidLinks(text, pairs.toSorted((a, b) => a.open.start - b.open.start))
+}
+
+// Without the link pairs that show nothing, or that hold a slider, a calculation, a code block or another link: their tags stay as text
+function dropInvalidLinks(text: string, pairs: FormatPair[]): FormatPair[] {
+  const dropped = new Set<FormatPair>()
+  const tags = pairs
+    .flatMap(pair => [{ pair, opens: true, start: pair.open.start, end: pair.open.end }, { pair, opens: false, start: pair.close.start, end: pair.close.end }])
+    .toSorted((a, b) => a.start - b.start)
+
+  // Backwards, so the links inside a link are checked before it
+  for (let index = tags.length - 1; index >= 0; index--) {
+    const { pair, opens } = tags[index]!
+    if (pair.command !== "link" || !opens) {
+      continue
+    }
+
+    // The tags inside don't show. Formats closed inside the link may have been opened before it.
+    let position = pair.open.end
+    let shown = ""
+    for (let next = index + 1; tags[next]!.start < pair.close.start; next++) {
+      const tag = tags[next]!
+      if (dropped.has(tag.pair)) {
+        continue
+      }
+
+      if (tag.opens && (isValuePair(tag.pair) || tag.pair.command === "link" || tag.pair.block)) {
+        dropped.add(pair)
+        break
+      }
+
+      shown += text.slice(position, tag.start)
+      position = tag.end
+    }
+
+    if (!dropped.has(pair) && isBlank(shown + text.slice(position, pair.close.start))) {
+      dropped.add(pair)
+    }
+  }
+
+  return dropped.size === 0 ? pairs : pairs.filter(pair => !dropped.has(pair))
 }
 
 // The look of text inside the given pairs, in the order they were opened: a later colour or size wins
@@ -361,6 +418,10 @@ function styleOf(active: readonly FormatPair[]): Omit<FormatRun, "text"> {
         style.code = pair.block ? "block" : "inline"
         break
       }
+      case "link": {
+        style.link = pair.value
+        break
+      }
       case "power":
       case "subscript": {
         scripts.push(pair.command)
@@ -383,7 +444,12 @@ function styleOf(active: readonly FormatPair[]): Omit<FormatRun, "text"> {
 // Code blocks never join, even each other
 function sameStyle(a: Omit<FormatRun, "text">, b: Omit<FormatRun, "text">) {
   return a.code !== "block" && a.code === b.code && a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.color === b.color && a.size === b.size &&
-    (a.scripts ?? []).join(",") === (b.scripts ?? []).join(",")
+    a.link === b.link && (a.scripts ?? []).join(",") === (b.scripts ?? []).join(",")
+}
+
+// Whether text can join the run
+function isJoinable(run: FormatRun) {
+  return !run.separator && !run.slider && run.calc === undefined
 }
 
 // Where parseFormatted's sweep opens or closes a pair, or puts a slider or a calculation
@@ -408,7 +474,7 @@ export function parseFormatted(text: string): FormatRun[] {
   const codes = pairs.filter(pair => pair.command === "code")
   // Hyphens inside code are text
   const separators = findSeparators(text).filter(line => !codes.some(code => code.open.end <= line.start && line.end <= code.close.start))
-  if (pairs.length === 0 && separators.length === 0) {
+  if (pairs.length === 0 && separators.length === 0 && !mayHaveAddress(text)) {
     return text === "" ? [] : [{ text }]
   }
 
@@ -424,18 +490,41 @@ export function parseFormatted(text: string): FormatRun[] {
 
   const runs: FormatRun[] = []
   const active: FormatPair[] = []
-  function addText(part: string) {
+  // The link pair or the plain address that each link's run belongs to: runs of two links never join
+  const links = new Map<FormatRun, Range | FormatPair>()
+  function addRun(part: string, style: Omit<FormatRun, "text">, link?: Range | FormatPair) {
     if (part === "") {
       return
     }
 
-    const style = styleOf(active)
     const last = runs.at(-1)
-    if (last && !last.separator && !last.slider && last.calc === undefined && sameStyle(last, style)) {
+    if (last && isJoinable(last) && sameStyle(last, style) && links.get(last) === link) {
       last.text += part
-    } else {
-      runs.push({ text: part, ...style })
+      return
     }
+
+    const run: FormatRun = { text: part, ...style }
+    runs.push(run)
+    if (link) {
+      links.set(run, link)
+    }
+  }
+
+  // Plain addresses are links of their own, except in code and in a link's text
+  function addText(part: string) {
+    const style = styleOf(active)
+    const link = active.findLast(pair => pair.command === "link")
+    let start = 0
+    if (!link && !style.code) {
+      for (const address of findAddresses(part)) {
+        const url = part.slice(address.start, address.end)
+        addRun(part.slice(start, address.start), style)
+        addRun(url, { ...style, link: url }, address)
+        start = address.end
+      }
+    }
+
+    addRun(part.slice(start), style, link)
   }
 
   // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
@@ -482,7 +571,52 @@ export function parseFormatted(text: string): FormatRun[] {
   }
 
   add(position, text.length)
-  return runs
+  return pairs.some(pair => pair.command === "link") ? hideMismatches(runs, links) : runs
+}
+
+// The runs, with one empty run in place of a link whose text names another site than its address. A plain address always names its own.
+function hideMismatches(runs: readonly FormatRun[], links: ReadonlyMap<FormatRun, Range | FormatPair>): FormatRun[] {
+  // What the runs show together: a link's text may be only a part of an address. A calculation counts as a digit, whatever it shows.
+  const texts = runs.map(run => run.separator || run.slider ? "\n" : (run.calc === undefined ? run.text : "0"))
+  const sites = findNamedSites(texts.join(""))
+  const result: FormatRun[] = []
+  let position = 0
+  let site = 0
+  for (let index = 0; index < runs.length;) {
+    const run = runs[index]!
+    const link = links.get(run)
+    const isPair = link !== undefined && "command" in link
+    // The link's last run. A separator inside a link's text has no link of its own.
+    let last = index
+    for (let other = index + 1; isPair && other < runs.length && (links.get(runs[other]!) === link || runs[other]!.separator); other++) {
+      last = links.get(runs[other]!) === link ? other : last
+    }
+
+    const start = position
+    const next = last + 1
+    position += texts.slice(index, next).join("").length
+
+    // Every site the link touches must fit it, also one that only runs into it from the text around it. Those that end before it can't touch a later link either.
+    while (site < sites.length && sites[site]!.end <= start) {
+      site++
+    }
+
+    let mismatch = false
+    const host = isPair ? readAddressHost(run.link!)! : ""
+    for (let other = site; isPair && !mismatch && other < sites.length && sites[other]!.start < position; other++) {
+      mismatch = !fitsHost(sites[other]!.host, host)
+    }
+
+    if (mismatch) {
+      result.push({ text: "", link: run.link, mismatch: true })
+    } else {
+      result.push(...runs.slice(index, next))
+    }
+
+    index = next
+  }
+
+  return result
 }
 
 // Whether the text may hold a slider

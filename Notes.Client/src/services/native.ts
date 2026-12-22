@@ -32,6 +32,8 @@ export interface NativeInfo {
   hasDeviceToken: boolean
   // 0 is off
   widgetRefreshMinutes: number
+  // The app takes openLink (since 1.6.0)
+  opensLinks?: boolean
 }
 
 // Native → JS
@@ -47,6 +49,7 @@ type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "open
   { type: "theme", dark: boolean } |
   { type: "locale", locale: string } |
   { type: "setWidgetRefresh", minutes: number } |
+  { type: "openLink", address: string } |
   // While the note dialog is open, Back closes it
   { type: "noteDialog", open: boolean }
 
@@ -194,6 +197,19 @@ export function setWidgetRefresh(minutes: number) {
   if (nativeInfo.value) {
     nativeInfo.value = { ...nativeInfo.value, widgetRefreshMinutes: minutes }
   }
+}
+
+/**
+ * Opens a link of a note in the phone's browser, those to this server too.
+ * @returns False in a browser, and in an app that can't: the page then opens it itself.
+ */
+export function openNativeLink(address: string): boolean {
+  if (!nativeInfo.value?.opensLinks) {
+    return false
+  }
+
+  post({ type: "openLink", address })
+  return true
 }
 
 /**

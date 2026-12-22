@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest"
+import { FILE_TYPES } from "./linkHost.ts"
 import cases from "./textFormat.cases.json"
 import { closingTag, findFormatPairs, FORMAT_COLORS, FORMAT_SIZES, type FormatRun, hasFormatting, isSeparatorLine, openingTag, parseFormatted } from "./textFormat.ts"
 
 // The same file checks Notes.Droid's port (Notes.API.Tests/Droid/TextFormatTests.cs)
 describe("textFormat.cases.json", () => {
-  it("has the same colours and sizes", () => {
+  it("has the same colours, sizes and file types", () => {
     expect(FORMAT_COLORS).toEqual(cases.colors)
     expect(FORMAT_SIZES).toEqual(cases.sizes)
+    expect(FILE_TYPES).toEqual(cases.fileTypes)
   })
 
   it.each(cases.cases)("$name", ({ input, runs }) => {
     expect(parseFormatted(input)).toEqual(runs as FormatRun[])
+  })
+
+  it.each(cases.linkTexts)("a link to $link shows $text: $fits", ({ link, text, fits }) => {
+    expect(parseFormatted(`\${l:${link}}${text}\${/l}`)).toEqual([fits ? { text, link } : { text: "", link, mismatch: true }])
   })
 })
 
@@ -41,6 +47,11 @@ describe("separators", () => {
     expect(hasFormatting("${b}")).toBe(true)
     expect(hasFormatting("a -- b")).toBe(false)
   })
+
+  it("and addresses do too", () => {
+    expect(hasFormatting("see HTTP://a.hu")).toBe(true)
+    expect(hasFormatting("see www.a.hu")).toBe(false)
+  })
 })
 
 describe("openingTag and closingTag", () => {
@@ -49,6 +60,7 @@ describe("openingTag and closingTag", () => {
     expect(openingTag("color", "red")).toBe("${c:red}")
     expect(openingTag("size", "2")).toBe("${s:2}")
     expect(openingTag("power")).toBe("${pow}")
+    expect(openingTag("link", "https://a.hu")).toBe("${l:https://a.hu}")
     expect(closingTag("subscript")).toBe("${/sub}")
   })
 })

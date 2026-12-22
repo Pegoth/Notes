@@ -1,3 +1,4 @@
+import { findAddresses, isBlank, readAddressHost } from "@/utils/linkHost.ts"
 import { closingTag, findFormatPairs, type FormatCommand, type FormatPair, isValuePair, openingTag } from "@/utils/textFormat.ts"
 
 /**
@@ -73,6 +74,89 @@ export function insertLine(text: string, start: number, end: number, line: strin
   const after = end < text.length && text[end] !== "\n" ? "\n" : ""
   const caret = start + before.length + line.length
   return { from: start, to: end, insert: before + line + after, selectionStart: caret, selectionEnd: caret }
+}
+
+/**
+ * A link in a text, with its tags.
+ */
+export interface LinkPlace {
+  from: number
+  to: number
+  address: string
+  // What it shows, with its format tags; undefined for a plain address
+  text?: string
+}
+
+/**
+ * The link that holds the whole selection, or that the caret touches.
+ */
+export function findLink(text: string, start: number, end: number): LinkPlace | undefined {
+  const pairs = findFormatPairs(text)
+  const pair = pairs.find(pair => pair.command === "link" && pair.open.start <= start && end <= pair.close.end)
+  if (pair) {
+    return { from: pair.open.start, to: pair.close.end, address: pair.value!, text: text.slice(pair.open.end, pair.close.start) }
+  }
+
+  // Plain addresses are links between the tags, except in code, in a link's text and in a slider's or a calculation's tags
+  let position = 0
+  for (const tag of [...pairs.flatMap(pair => [pair.open, pair.close]).toSorted((a, b) => a.start - b.start), { start: text.length, end: text.length }]) {
+    const from = position
+    position = Math.max(position, tag.end)
+    if (tag.start < start || from > end || pairs.some(pair => holdsNoLink(pair) && pair.open.end <= from && tag.start <= pair.close.start)) {
+      continue
+    }
+
+    const address = findAddresses(text.slice(from, tag.start)).find(address => from + address.start <= start && end <= from + address.end)
+    if (address) {
+      return { from: from + address.start, to: from + address.end, address: text.slice(from + address.start, from + address.end) }
+    }
+  }
+
+  return undefined
+}
+
+// Whether a link can't be put into the pair's text
+function holdsNoLink(pair: FormatPair) {
+  return pair.command === "code" || pair.command === "link" || isValuePair(pair)
+}
+
+/**
+ * Puts a link in place of the selection, or of the link that holds it. The caret goes after it.
+ * @param label What it shows; the address itself when it is blank.
+ * @returns undefined where it wouldn't be a link: in code, in a slider's or a calculation's tags, across the end of another link, or with a label that can't be one.
+ */
+export function insertLink(text: string, start: number, end: number, address: string, label: string): FormatEdit | undefined {
+  const { from, to } = findLink(text, start, end) ?? { from: start, to: end }
+  if (!canHoldLink(text, from, to) || readAddressHost(address) === undefined) {
+    return undefined
+  }
+
+  const open = openingTag("link", address)
+  const close = closingTag("link")
+  // A plain address needs no tags, unless the text around it would run into it
+  for (const insert of isBlank(label) ? [address, open + address + close] : [open + label + close]) {
+    const link = findLink(text.slice(0, from) + insert + text.slice(to), from, from + insert.length)
+    if (link?.address === address && link.from === from && link.to === from + insert.length) {
+      return { from, to, insert, selectionStart: link.to, selectionEnd: link.to }
+    }
+  }
+
+  return undefined
+}
+
+/**
+ * Whether a link can go in place of the selection.
+ */
+export function canHoldLink(text: string, start: number, end: number): boolean {
+  return !findFormatPairs(text).some(pair => holdsNoLink(pair) && (isInside(pair, start) || isInside(pair, end)))
+}
+
+/**
+ * Takes a link's tags away and selects its text.
+ */
+export function removeLink({ from, to, address, text }: LinkPlace): FormatEdit {
+  const insert = text ?? address
+  return { from, to, insert, selectionStart: from, selectionEnd: from + insert.length }
 }
 
 // Whether the position is between a pair's first and last character

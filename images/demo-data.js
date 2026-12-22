@@ -162,7 +162,10 @@ await (async () => {
   });
 })();
 
-// Then, for the History page, from a second session with a phone user agent (a Playwright context with isMobile):
+// Then, for links.png, links-dialog.png and android-widget-links.png (the Note widget), a note that the images of the cards don't have:
+//   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Text", title: "Weekend in Lisbon", text: "${b}Sleep${/b}\n${l:https://hotel.example.com/booking/84213}Our booking${/l}, check-in from 3 PM\n---\n${b}See${/b}\nTram 28: ${l:https://www.example.org/tram-28/timetable}timetable${/l}\nhttps://example.com/alfama-walk\nTiles, near ${l:https://maps.example.net/?q=azulejo}the museum${/l}" })
+//   links.png is its preview with the mouse on "Our booking". For links-dialog.png "Tiles" is selected, with the address museum.example.org/tiles.
+// For the History page, from a second session with a phone user agent (a Playwright context with isMobile):
 //   Shopping list: tick "Apples" and "Greek yogurt", add "Eggs" after "Bread";
 //   Ideas: "…balcony railing in dark green", "Plant basil and mint on the window sill", add "Book a weekend in the mountains".
 // Back in the first session: delete "Parking", and change "Ideas": the title "Ideas for spring", pinned, in Home.

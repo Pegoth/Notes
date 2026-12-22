@@ -156,6 +156,9 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                 case MessageTypes.NoteDialog when incoming.Open is {} open:
                     activity.RunOnUiThread(() => activity.SetNoteDialogOpen(open));
                     break;
+                case MessageTypes.OpenLink when incoming.Address is {} address:
+                    activity.RunOnUiThread(() => LinkOpener.Open(activity, address));
+                    break;
                 default:
                     Log.Debug(MainActivity.LogTag, $"Unhandled bridge message: {incoming?.Type}");
                     break;
