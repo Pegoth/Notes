@@ -41,6 +41,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 ## Status
 
 - **Released:** server and web app 1.14.0 (`v1.14.0` on `4bbb9c8`, 2026-12-21); Android app 1.5.1 (`android-v1.5.1` on `a04bdbd`, 2026-12-18).
+- **In progress:** P23, security fixes, faster tests and a safer build (server and web app 1.14.1): the plan and its progress are in `docs/security-plan.md`. Keep its Progress section current after each sub-phase; at release, fold its decisions into the docs and delete it.
 - **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.14.0 image is up to the user (coming from 1.10.0 or older, copy `notes.db` first: the first start converts the history, which can't be undone), and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
@@ -111,6 +112,7 @@ Things learned while building it that the docs don't say.
 - `virtual:pwa-register` is a no-op stub in `bun dev` and vitest, so no service worker is registered there.
 
 **Checking in the browser** (Playwright MCP or the built-in browser)
+- Browsers run headless, so no window opens on the user's desktop: the Playwright MCP server is set up with `--headless` (user scope, for every project), and a script that starts a browser itself passes `headless: true`. Open a visible window only when the user asks to watch.
 - The Playwright MCP server can write only inside the repo; its output goes to the git-ignored `.playwright-mcp/`.
 - The dev database is the repo-root `dev.db`, and browser checks change it. `admin`/`admin` holds the test data of earlier checks: a few notes (one a conflict copy), a 17-entry checklist, the nested "P7 test"; the pinned "Shopping list", "P8 offline note", "Widget wrap test" (long, nested, collapsed, multi-line and ticked entries), "P16 code text" and "P16 code list"; "P11 focus test…", "P11 indent test", "P12 format test" and an untitled note with every format ("Plain, bold, …"), "P13 separator text" and "P13 separator list"; "P18 recipe" and "P18 slider list" (sliders and calculations); and the groups Bevásárlás, Utazás (hidden from the home page) and Munka, in that order.
 - Two profiles: open the second with `browser_tabs` and an `isolatedContext`, and go offline with `page.context().setOffline(true)` in `browser_run_code_unsafe`. In `bun dev`, `await import("/src/stores/notes.ts")` inside `browser_evaluate` returns the app's own store, so a check can create and edit notes directly.
