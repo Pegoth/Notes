@@ -18,18 +18,23 @@
 
         <v-divider />
 
-        <v-card-actions>
-          <v-btn
-            v-if="needsCode"
-            :disabled="loggingIn"
-            :text="t('back')"
-            variant="plain"
-            @click="goBack"
-          />
-
+        <v-card-actions v-if="needsCode">
+          <v-btn :disabled="loggingIn" :text="t('back')" variant="plain" @click="goBack" />
           <v-spacer />
 
           <v-btn
+            color="primary"
+            :loading="loggingIn"
+            prepend-icon="mdi-login"
+            :text="t('login')"
+            type="submit"
+            variant="tonal"
+          />
+        </v-card-actions>
+
+        <v-card-text v-else>
+          <v-btn
+            block
             color="primary"
             :disabled="askingPasskey"
             :loading="loggingIn"
@@ -38,15 +43,11 @@
             type="submit"
             variant="tonal"
           />
-        </v-card-actions>
-      </v-form>
 
-      <template v-if="!needsCode && appStore.passkeysEnabled && canUsePasskeys">
-        <v-divider />
-
-        <v-card-text>
           <v-btn
+            v-if="appStore.passkeysEnabled && canUsePasskeys"
             block
+            class="mt-3"
             color="primary"
             :disabled="loggingIn"
             :loading="askingPasskey"
@@ -56,7 +57,7 @@
             @click="loginWithPasskey"
           />
         </v-card-text>
-      </template>
+      </v-form>
     </v-card>
   </div>
 </template>
