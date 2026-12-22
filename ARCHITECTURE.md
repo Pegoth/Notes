@@ -40,7 +40,7 @@ How Notes works: the server, the web app, the text format and the Android app. [
 
 The middleware runs in this order:
 1. `UseForwardedHeaders` (For and Proto, from the configured known proxies and networks).
-2. Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'none'`.
+2. Security headers: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, and a `Content-Security-Policy` that allows only the app's own files (scripts, connections, images, fonts; inline styles and `data:` images and fonts too, which the bundle needs), no frames around it and no plugins. The web app must work without inline scripts, `eval` and other hosts. Only the Scalar page of Development, which has inline scripts, gets `frame-ancestors 'none'` alone.
 3. `UseStatusCodePages`: an `/api` 404, 405 or 415 that ASP.NET answers without a body gets an `ErrorResponse` (`NotFound`, otherwise `InvalidRequest`).
 4. Development only: OpenAPI and Scalar. Outside Development: HTTPS redirection.
 5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/mcp`, `/.well-known`, `/scalar` and `/openapi` falls back to `index.html`.

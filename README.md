@@ -94,7 +94,7 @@ docker run -d --name notes \
 - Proxy everything on the site to `http://<container>:8080`. The proxy should send `X-Forwarded-For`, `X-Forwarded-Proto` and `Host` (SWAG's standard `proxy.conf` does).
 - Tell the app which proxy to trust, so rate limits and the session list see the real client addresses instead of the proxy's: set `ForwardedHeaders__KnownIPNetworks__0` to the proxy's Docker network (for example `172.18.0.0/16`, from `docker network inspect <network>`) or `ForwardedHeaders__KnownProxies__0` to its address.
 - Don't put a single sign-on layer (Authelia, Authentik) in front of the site: the app has its own login, and an SSO redirect breaks the API, the offline app and the widgets.
-- Check with `curl -I https://notes.example.com/` that no security header is sent twice. The app sets `X-Content-Type-Options`, `Referrer-Policy` and `Content-Security-Policy: frame-ancestors 'none'`, and some proxy configurations add their own.
+- Check with `curl -I https://notes.example.com/` that no security header is sent twice. The app sets `X-Content-Type-Options`, `Referrer-Policy` and `Content-Security-Policy` (which allows only files of the app itself), and some proxy configurations add their own.
 
 ### Letting users connect AI apps
 
