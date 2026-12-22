@@ -26,6 +26,7 @@ public class AuthController
     ISessionService         sessions,
     PasswordService         passwords,
     TwoFactorService        twoFactor,
+    KnownDeviceService      devices,
     ILogger<AuthController> logger
 ) : ControllerWithUserBase
 {
@@ -50,7 +51,10 @@ public class AuthController
         var normalizedUserName = UserDbo.Normalize(request.UserName);
         var user               = await db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalizedUserName, cancellationToken);
 
-        var check = await passwords.Check(db, user, request.UserName, request.Password, cancellationToken);
+        // Strangers' failed logins don't lock out the devices that the user has logged in on
+        var isKnownDevice = user is not null && devices.IsKnown(Request, user.Id);
+
+        var check = await passwords.Check(db, user, request.UserName, request.Password, isKnownDevice, cancellationToken);
         if (check.Status is PasswordCheckStatus.LockedOut)
         {
             logger.LogWarning("Login refused for locked out user name {UserName}.", request.UserName);
@@ -64,7 +68,7 @@ public class AuthController
         }
 
         // Only after the right password, so nobody else learns that the user has it on
-        if (await twoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, cancellationToken) is {} codeError)
+        if (await twoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, isKnownDevice, cancellationToken) is {} codeError)
             return codeError;
 
         var session = await sessions.Create(user.Id,
@@ -76,6 +80,7 @@ public class AuthController
                                             cancellationToken);
 
         sessions.AppendCookie(Response, session.Token, session.ExpiresAt);
+        devices.Remember(Response, user.Id);
 
         logger.LogInformation("User {UserId} logged in with a {SessionKind} session {SessionId}.", user.Id, request.Kind, session.SessionId);
 
@@ -140,12 +145,12 @@ public class AuthController
 
         if (await twoFactor.IsEnabled(userId, cancellationToken))
         {
-            if (await CheckCode(userId, request.Code, cancellationToken) is {} codeError)
+            if (await CheckCode(userId, request.Code, true, cancellationToken) is {} codeError)
                 return codeError;
         }
         else
         {
-            var check = await passwords.Check(db, user, user.UserName, request.Password ?? "", cancellationToken);
+            var check = await passwords.Check(db, user, user.UserName, request.Password ?? "", true, cancellationToken);
             if (check.Status is PasswordCheckStatus.LockedOut)
                 return LockedOut(check.RetryAfter);
 
@@ -159,8 +164,8 @@ public class AuthController
     /// <summary>
     ///     The error for a missing or wrong two-factor code, or null when it was right.
     /// </summary>
-    private async Task<IActionResult?> CheckCode(uint userId, string? code, CancellationToken cancellationToken)
+    private async Task<IActionResult?> CheckCode(uint userId, string? code, bool isTrusted, CancellationToken cancellationToken)
         => string.IsNullOrWhiteSpace(code)
                ? Error(StatusCodes.Status403Forbidden, ErrorCodes.TwoFactorRequired, "A two-factor code is required.")
-               : CodeError(await twoFactor.Check(userId, code, cancellationToken));
+               : CodeError(await twoFactor.Check(userId, code, isTrusted, cancellationToken));
 }

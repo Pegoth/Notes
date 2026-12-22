@@ -60,18 +60,17 @@ As with P19–P22:
 
 | Attempt from | Counted per |
 |---|---|
-| a signed-in session (reauthentication, name, password, two-factor) | session |
-| a known device at login | user and device |
+| a signed-in session (reauthentication, name, password, two-factor), or a known device at login | user (one count for all of them) |
 | anything else at login | user name (codes: user), as today |
 
 The prefixes of the new keys are lower case, so they can't equal a normalized user name.
 
 **Known devices** (new singleton `Services/KnownDeviceService.cs`)
-- After a complete login (code included), the response sets a cookie holding a random device id and an HMAC-SHA256 over the user id and device id. It is compared with `CryptographicOperations.FixedTimeEquals`.
+- After a complete login (code included), the response sets a cookie holding an HMAC-SHA256 of the user id. It is compared with `CryptographicOperations.FixedTimeEquals`.
 - The key is created once and kept in `StateStorage` (new `StateKeys` entry), the way `ConnectorKeys.LoadAsync` does it, and is loaded at startup.
 - One cookie per user, its name derived from `ISessionService.CookieName`, so several users can share a browser and no new setting is needed. Same options as the session cookie, for 365 days.
 - `SessionAuthenticationHandler` also sets it when it renews a session, so devices already signed in become known after the update.
-- Logout keeps it. It grants nothing except its own count of failures.
+- Logout keeps it. It grants nothing except the count of failures that the user's own devices share.
 - **Accepted limit:** during an attack, a brand-new device can still be blocked.
 
 **IPv6** (`Utils/Extensions.cs`)
@@ -79,7 +78,7 @@ The prefixes of the new keys are lower case, so they can't equal a normalized us
 
 **Tests**
 - A stranger's 5 failures block neither a signed-in session nor a login from a known device.
-- A known device is locked out after its own 5 failures.
+- Known devices and sessions together are locked out after 5 failures.
 - A forged cookie, or another user's, counts as unknown.
 - The cookie survives logout, and an existing session gets one on renewal.
 - 10 parallel wrong logins: exactly 5 are checked.
@@ -143,10 +142,11 @@ The prefixes of the new keys are lower case, so they can't equal a normalized us
 
 ## Progress
 
-- **Done:** P23.0 to P23.2 (2026-12-22).
-- **Next:** P23.3.
-- **Commits:** 91f5db4 (P23.0), c3883ae (P23.1).
-- **Decisions made on the way:** none.
-- **Checked:** in a scratch copy before the plan: the test speed, the content security policy in the browser, `dotnet publish --no-build`, linting `<i18n>` blocks with `eslint-plugin-jsonc`, and headless Edge. The headless Playwright setting (2026-12-22): the configured command opened a page and took a screenshot without a window. P23.1: three runs of 504 tests in 15.6–17.4 s, all passing. P23.2: the new test failed on the old code.
+- **Done:** P23.0 to P23.3 (2026-12-22).
+- **Next:** P23.4.
+- **Commits:** 91f5db4 (P23.0), c3883ae (P23.1), 41f291a (P23.2).
+- **Decisions made on the way:**
+  - P23.3: known devices and signed-in sessions share one count per user, instead of one each. With a count each, someone who once knew the password could collect device cookies and multiply their guesses at a two-factor code. The cookie therefore needs no device id.
+- **Checked:** in a scratch copy before the plan: the test speed, the content security policy in the browser, `dotnet publish --no-build`, linting `<i18n>` blocks with `eslint-plugin-jsonc`, and headless Edge. The headless Playwright setting (2026-12-22): the configured command opened a page and took a screenshot without a window. P23.1: three runs of 504 tests in 15.6–17.4 s, all passing. P23.2: the new test failed on the old code. P23.3: the new tests failed on the old code.
 - **Not checked:** the policy in the Android app, the Docker image build, the CI jobs.
 - **Open items:** none.

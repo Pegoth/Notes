@@ -148,7 +148,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
 | `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code the admin pages stay open, AI apps can be connected and two-factor authentication can be turned on. |
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
-| `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. |
+| `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. The user's signed-in sessions and the devices they have logged in on before share a separate count, so someone guessing passwords can't lock them out there, only on new devices. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
 | `History:KeepVersions` | 1000 | How many versions (dots on the History page) are kept per user. Maintenance removes the ones beyond that, oldest first, whatever their age or size. `-1` keeps them all. A deleted note or group can be restored for as long as the version with its delete is kept. |
 | `History:MergeWithinMinutes` | 10 | Changes from the same session within this many minutes of each other make one version, whatever notes and groups they are in. 0 makes a version of every synced change. |
@@ -161,7 +161,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
 
-The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password or two-factor checks a minute per address.
+The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password or two-factor checks a minute per address. An IPv6 network (/64) counts as one address.
 
 ## The web app
 

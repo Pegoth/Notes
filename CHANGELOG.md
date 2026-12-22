@@ -7,6 +7,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 ## Unreleased
 
 - **Admins can't change themselves on the Admin page** (server and web app): their own user name and password change only in Settings, with the current password. Before, a two-factor code alone was enough to set a new password through the API.
+- **Nobody can lock you out by guessing passwords** (server): failed logins from strangers no longer block your signed-in sessions, or logins from devices where you have logged in before (the server recognizes them by a cookie; devices signed in now get it by themselves). Only a new device has to wait.
+- **Fixed** (server): login attempts sent at the same time could pass the limit of 5 failures, and one IPv6 connection could get around the limits per address by changing its address.
 
 ## 1.14.0: server and web app (2026-12-21)
 

@@ -10,4 +10,9 @@ public static class StateKeys
     public const string OAuthEncryptionKey = nameof(OAuthEncryptionKey);
 
     public const string OAuthSigningKey = nameof(OAuthSigningKey);
+
+    /// <summary>
+    ///     The secret key of the cookies that mark a user's known devices, base64-encoded.
+    /// </summary>
+    public const string KnownDeviceKey = nameof(KnownDeviceKey);
 }

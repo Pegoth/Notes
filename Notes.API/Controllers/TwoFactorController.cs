@@ -183,7 +183,7 @@ public class TwoFactorController
         if (!await twoFactor.IsEnabled(userId, cancellationToken))
             return Changed();
 
-        var check = await passwords.Check(db, user, user.UserName, request.Password, cancellationToken);
+        var check = await passwords.Check(db, user, user.UserName, request.Password, true, cancellationToken);
         if (check.Status is PasswordCheckStatus.LockedOut)
             return LockedOut(check.RetryAfter);
 
@@ -191,7 +191,7 @@ public class TwoFactorController
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidPassword, "The password is wrong.");
 
         // Last, because checking a code uses it up
-        return CodeError(await twoFactor.Check(userId, request.Code, cancellationToken));
+        return CodeError(await twoFactor.Check(userId, request.Code, true, cancellationToken));
     }
 
     private OkObjectResult RecoveryCodes(string[] codes)

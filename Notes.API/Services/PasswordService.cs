@@ -8,7 +8,7 @@ using Notes.Persistence.Models;
 namespace Notes.API.Services;
 
 /// <summary>
-///     Hashes and checks passwords. Every check goes through the per-user-name lockout of <see cref="LoginThrottleService" />.
+///     Hashes and checks passwords. Every check goes through the lockout of <see cref="LoginThrottleService" />.
 /// </summary>
 public class PasswordService
 {
@@ -42,29 +42,29 @@ public class PasswordService
     /// <param name="user">The user, or null when the user name doesn't exist.</param>
     /// <param name="userName">The user name that was entered. The lockout is counted on its normalized form.</param>
     /// <param name="password">The password that was entered.</param>
+    /// <param name="isTrusted">True for a session or a known device of the user, whose failures are counted apart from those of strangers.</param>
     /// <param name="cancellationToken">Cancels the rehash.</param>
-    public async Task<PasswordCheckResult> Check(NotesDbContext db, UserDbo? user, string userName, string password, CancellationToken cancellationToken)
+    public async Task<PasswordCheckResult> Check(NotesDbContext db, UserDbo? user, string userName, string password, bool isTrusted, CancellationToken cancellationToken)
     {
-        var normalizedUserName = UserDbo.Normalize(userName);
-        if (_throttle.IsLockedOut(normalizedUserName, out var retryAfter))
+        var key = isTrusted && user is not null
+                      ? $"trusted-login:{user.Id}"
+                      : UserDbo.Normalize(userName);
+
+        if (!_throttle.TryStart(key, out var retryAfter))
             return new(PasswordCheckStatus.LockedOut, retryAfter);
 
         if (user is null)
         {
             // Take as long as a real check
             _hasher.VerifyHashedPassword(DummyUser, _dummyHash, password);
-            _throttle.RecordFailure(normalizedUserName);
             return new(PasswordCheckStatus.Invalid);
         }
 
         var result = _hasher.VerifyHashedPassword(user, user.PasswordHash, password);
         if (result is PasswordVerificationResult.Failed)
-        {
-            _throttle.RecordFailure(normalizedUserName);
             return new(PasswordCheckStatus.Invalid);
-        }
 
-        _throttle.Reset(normalizedUserName);
+        _throttle.Reset(key);
 
         if (result is PasswordVerificationResult.SuccessRehashNeeded)
         {

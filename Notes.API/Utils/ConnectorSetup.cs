@@ -125,7 +125,7 @@ public static class ConnectorSetup
     }
 
     private static RateLimitPartition<string> GetOAuthPartition(HttpContext context)
-        => RateLimitPartition.GetFixedWindowLimiter(context.GetClientIpAddress() ?? "",
+        => RateLimitPartition.GetFixedWindowLimiter(context.GetRateLimitAddress() ?? "",
                                                     _ => new()
                                                     {
                                                         PermitLimit = 10,

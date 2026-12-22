@@ -128,6 +128,7 @@ builder.Services
        .AddSingleton<IPasswordHasher<UserDbo>, PasswordHasher<UserDbo>>()
        .AddSingleton<ISessionService, SessionService>()
        .AddSingleton<LoginThrottleService>()
+       .AddSingleton<KnownDeviceService>()
        .AddSingleton<PasswordService>()
        .AddScoped<TwoFactorService>()
        .AddScoped<ISyncService, SyncService>()
@@ -215,7 +216,7 @@ builder.Services.AddRateLimiter(options =>
                                                                   PermitLimit = 30,
                                                                   Window      = TimeSpan.FromSeconds(1)
                                                               })
-                   : RateLimitPartition.GetFixedWindowLimiter($"ip:{context.GetClientIpAddress()}",
+                   : RateLimitPartition.GetFixedWindowLimiter($"ip:{context.GetRateLimitAddress()}",
                                                               _ => new()
                                                               {
                                                                   PermitLimit = 10,
@@ -224,7 +225,7 @@ builder.Services.AddRateLimiter(options =>
     });
 
     options.AddPolicy(RateLimitPolicies.Login,
-                      context => RateLimitPartition.GetFixedWindowLimiter(context.GetClientIpAddress() ?? "",
+                      context => RateLimitPartition.GetFixedWindowLimiter(context.GetRateLimitAddress() ?? "",
                                                                           _ => new()
                                                                           {
                                                                               PermitLimit = 10,
@@ -400,6 +401,8 @@ try
     var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes);
     if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
         app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
+
+    await app.Services.GetRequiredService<KnownDeviceService>().LoadAsync(db);
 
     if (mcpEnabled)
     {

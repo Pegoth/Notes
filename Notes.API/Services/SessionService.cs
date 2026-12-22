@@ -245,7 +245,7 @@ public class SessionService
     public void DeleteCookie(HttpResponse response)
         => response.Cookies.Delete(CookieName, CreateCookieOptions(null));
 
-    private static CookieOptions CreateCookieOptions(TimeSpan? maxAge)
+    public static CookieOptions CreateCookieOptions(TimeSpan? maxAge)
         => new()
         {
             HttpOnly    = true,
