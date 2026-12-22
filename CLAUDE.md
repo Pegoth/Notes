@@ -40,8 +40,8 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Status
 
-- **Released:** server and web app 1.14.0 (`v1.14.0` on `4bbb9c8`, 2026-12-21); Android app 1.5.1 (`android-v1.5.1` on `a04bdbd`, 2026-12-18).
-- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.14.0 image is up to the user (coming from 1.10.0 or older, copy `notes.db` first: the first start converts the history, which can't be undone), and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
+- **Released:** server and web app 1.14.1 (`v1.14.1` on `a822605`, 2026-12-22); Android app 1.5.1 (`android-v1.5.1` on `a04bdbd`, 2026-12-18).
+- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.14.1 image is up to the user (coming from 1.10.0 or older, copy `notes.db` first: the first start converts the history, which can't be undone), and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
@@ -94,6 +94,7 @@ Things learned while building it that the docs don't say.
 - `Timeout.InfiniteTimeSpan` is −1 ms, so `delay <= TimeSpan.Zero` is true for it: `MaintenanceService` once treated "disabled" as "due" and ran in a tight loop (`MaintenanceTests.Disabled_NeverRuns`).
 - The file tools can write a `\u00A0` escape as a literal no-break space. Check new files with `grep -lP '\xC2\xA0'`.
 - A running API locks its DLLs; `dotnet test Notes.API.Tests/Notes.API.Tests.csproj --artifacts-path <a scratch folder>` builds elsewhere, so the tests can run meanwhile.
+- `git merge` can't read its message from stdin (`-F -` works only for `git commit`): use a file. Check that `master` is at the merge commit before tagging it: `v1.14.1` was first pushed on the old `master` by mistake; its run was cancelled and the tag moved.
 - Settled with the user (P23), so don't propose them again: `DEFAULT_PASS` stays as it is, `LogWrapper` stays on GitHub Packages, the Dockerfile keeps its separate build and publish stages, the type-check keeps `--force`, and there is no lint cache.
 - The MCP SDK's `WithTools<T>()` can't take schema options, so `McpSetup.WithToolsOf` registers the tools itself.
 - A connection of a cloud app can be made in a test browser without leaving for its site: approve with `fetch`, then `fetch` the Authorize address with the ticket and `redirect: "manual"`.
