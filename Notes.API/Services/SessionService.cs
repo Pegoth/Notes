@@ -292,6 +292,18 @@ public class SessionService
                 .Where(s => s.ParentSessionId == sessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresAt, expiresAt), cancellationToken);
 
+        // The passkeys that it added are lost with it
+        var device = await db.Sessions
+                             .Where(s => s.Id == sessionId)
+                             .Select(s => new
+                              {
+                                  s.DeviceKnownSince,
+                                  s.CreatedAt
+                              })
+                             .FirstAsync(cancellationToken);
+
+        await db.DeletePasskeys(userId, SessionDbo.GetDeviceTime(device.DeviceKnownSince, device.CreatedAt), cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
         InvalidateCache();
 

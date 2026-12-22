@@ -53,6 +53,8 @@ public class UserDbo
 
     public virtual ICollection<NoticeDbo> Notices { get; set; } = [];
 
+    public virtual ICollection<PasskeyDbo> Passkeys { get; set; } = [];
+
     public static string Normalize(string userName)
         => userName.Trim().ToUpperInvariant();
 }

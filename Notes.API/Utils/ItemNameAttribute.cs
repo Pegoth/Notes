@@ -3,10 +3,10 @@ using System.ComponentModel.DataAnnotations;
 namespace Notes.API.Utils;
 
 /// <summary>
-///     A connection's name: 1 to 100 characters after trimming, without control characters. Null passes, so combine it with required.
+///     The name of a connection or a passkey: 1 to 100 characters after trimming, without control characters. Null passes, so combine it with required.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Parameter)]
-public sealed class ConnectionNameAttribute() : ValidationAttribute("The name must be 1 to 100 characters long and must not contain control characters.")
+public sealed class ItemNameAttribute() : ValidationAttribute("The name must be 1 to 100 characters long and must not contain control characters.")
 {
     public const int MaxLength = 100;
 

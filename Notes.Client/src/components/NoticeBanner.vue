@@ -26,6 +26,11 @@
         />
       </template>
 
+      <template v-else-if="notice?.kind === 'PasskeyAdded'">
+        <v-btn color="primary" :loading="answering" :text="t('ok')" @click="answer(false)" />
+        <v-btn color="primary" :text="t('showPasskeys')" to="/settings/account" variant="tonal" />
+      </template>
+
       <v-btn
         v-else
         color="primary"
@@ -44,17 +49,19 @@
   import { addAlert } from "@/services/alert.ts"
   import { useApi } from "@/services/api.ts"
   import { ApiError } from "@/services/apiError.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
   import { describeUserAgent } from "@/utils/userAgent.ts"
 
   const { t, d } = useI18n()
   const { accountApi } = useApi()
+  const appStore = useAppStore()
   const sessionStore = useSessionStore()
   const syncStore = useSyncStore()
   const answering = ref(false)
   const passwordVisible = ref(false)
-  // The device that was just logged out: whoever used it knows the password
+  // The device that was just logged out: whoever used it knows the password, or can use a passkey
   const loggedOut = ref<string>()
 
   // One at a time, the oldest first
@@ -62,7 +69,7 @@
 
   const view = computed(() => {
     if (loggedOut.value) {
-      return { color: "error", icon: "mdi-lock-alert-outline", text: t("loggedOut", { name: loggedOut.value }) }
+      return { color: "error", icon: "mdi-lock-alert-outline", text: t(appStore.passkeysEnabled ? "loggedOutPasskeys" : "loggedOut", { name: loggedOut.value }) }
     }
 
     if (!notice.value) {
@@ -71,9 +78,14 @@
 
     const name = getName(notice.value)
     const date = d(new Date(notice.value.at), "shortDateTime")
-    return notice.value.kind === "DeviceErased"
-      ? { color: "success", icon: "mdi-cellphone-remove", text: t("erased", { name, date }) }
-      : { color: "warning", icon: "mdi-shield-alert-outline", text: t("newLogin", { device: [name, notice.value.ipAddress, date].filter(Boolean).join(", ") }) }
+    if (notice.value.kind === "DeviceErased") {
+      return { color: "success", icon: "mdi-cellphone-remove", text: t("erased", { name, date }) }
+    }
+
+    const device = [name, notice.value.ipAddress, date].filter(Boolean).join(", ")
+    return notice.value.kind === "PasskeyAdded"
+      ? { color: "warning", icon: "mdi-fingerprint", text: t("passkeyAdded", { device }) }
+      : { color: "warning", icon: "mdi-shield-alert-outline", text: t("newLogin", { device }) }
   })
 
   function getName(data: NoticeData) {
@@ -127,9 +139,12 @@
 <i18n lang="json" locale="en">
 {
   "newLogin": "New login: {device}. Was this you?",
+  "passkeyAdded": "New passkey: {device}. If you didn't add it, delete it and change your password.",
+  "showPasskeys": "Show passkeys",
   "itWasMe": "It was me",
   "logOut": "Log it out",
   "loggedOut": "{name} was logged out. If it wasn't you, someone knows your password, so change it now.",
+  "loggedOutPasskeys": "{name} was logged out. If it wasn't you, someone knows your password or can use one of your passkeys. Change the password now, and check your passkeys in Settings, Account.",
   "changePassword": "Change password",
   "later": "Later",
   "erased": "{name} was erased: the notes on it were deleted ({date}).",
@@ -142,9 +157,12 @@
 <i18n lang="json" locale="hu">
 {
   "newLogin": "Új bejelentkezés: {device}. Ön volt az?",
+  "passkeyAdded": "Új azonosítókulcs: {device}. Ha nem Ön adta hozzá, törölje, és módosítsa a jelszavát.",
+  "showPasskeys": "Azonosítókulcsok",
   "itWasMe": "Én voltam",
   "logOut": "Kijelentkeztetés",
   "loggedOut": "{name} kijelentkeztetve. Ha nem Ön volt az, valaki tudja a jelszavát, ezért módosítsa most.",
+  "loggedOutPasskeys": "{name} kijelentkeztetve. Ha nem Ön volt az, valaki tudja a jelszavát, vagy használni tudja az egyik azonosítókulcsát. Módosítsa most a jelszavát, és ellenőrizze az azonosítókulcsait a Beállítások Fiók részében.",
   "changePassword": "Jelszó módosítása",
   "later": "Később",
   "erased": "{name} törölve: a rajta tárolt jegyzetek törlődtek ({date}).",

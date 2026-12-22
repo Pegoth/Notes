@@ -69,6 +69,12 @@ Then open http://localhost:9853 and log in as `admin` / `admin`.
 
 `dev.db` is a plain (unencrypted) SQLite file in WAL mode. To copy it, use `sqlite3 dev.db ".backup 'copy.db'"`: a plain file copy misses what is still in `dev.db-wal`.
 
+### Passkeys locally
+
+Passkeys work in a browser on `http://localhost:9853` and `:9851`; one made on `localhost` works on every port. For checks without a prompt, Chromium has a virtual authenticator (CDP `WebAuthn.enable` and `WebAuthn.addVirtualAuthenticator` with `hasResidentKey`, `hasUserVerification`, `isUserVerified` and `automaticPresenceSimulation`; with `setUserVerified` false it answers like a closed prompt).
+
+In the Android app they can't succeed with a local server, because Google can't read its `assetlinks.json`: the emulator shows only the button, the card and the error. A real check needs a phone, and a server on the internet that names the certificate of the installed build. The released APKs are always named; add the SHA-256 fingerprint of a debug or own keystore to that server's `Passkeys:AndroidCertificates` (`keytool -list -v -keystore <file>`).
+
 ### The production-like build
 
 `bun run publish:local` (in `Notes.Client`) builds the web app into `Notes.API/wwwroot`, where the API serves it on http://localhost:9851 as in production, service worker included. That is the way to test offline behaviour and updates; the dev server registers no service worker.
@@ -114,10 +120,10 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 - Each test creates its own `NotesApiFactory`: the API on a temporary SQLite file, with the Development settings (so `admin` / `admin` exists) and a `TestClock` in place of `TimeProvider`, so expiry, freshness and lockout windows are tested without waiting.
   - Starting it is most of a test's time, so it is kept cheap: a plain database starts as a copy of one migrated and seeded once per test run (a database with a key, or a file the test made, starts as it is), and passwords are hashed with one iteration instead of 100,000.
   - All tests run in parallel, those of one class too (`parallelMode` in `xunit.runner.json`), so a test shares nothing with another: no static state, and no clearing of every SQLite connection pool.
-- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), `TwoFactorExtensions` turns two-factor authentication on and plays the authenticator app, and `McpSession` calls the tools through the SDK's own client.
+- `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), `TwoFactorExtensions` turns two-factor authentication on and plays the authenticator app, `PasskeyExtensions` adds and uses passkeys, with `TestPasskey` as the phone that makes and answers them (its properties make wrong answers), and `McpSession` calls the tools through the SDK's own client.
 - `Droid/` compiles four files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the check of links (`LinkHost.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
 - The tests use `xunit.v3.mtp-off`: plain `xunit.v3` 4.x brings Microsoft Testing Platform v2, and `dotnet test` then fails with "Testing with VSTest target is no longer supported".
-- Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins; turning two-factor authentication on or off and reauthenticating count too.
+- Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins; turning two-factor authentication on or off, reauthenticating, and everything that asks for a password or a passkey count too (`factory.StoreTwoFactor()` turns two-factor authentication on without any).
 - `Guid.CreateVersion7()` ids made in the same millisecond aren't ordered: sort both sides before comparing lists of ids.
 
 **Client** (vitest, in the `node` environment)

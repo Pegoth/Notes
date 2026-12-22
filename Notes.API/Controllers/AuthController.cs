@@ -8,7 +8,9 @@ using Notes.API.Controllers.Base;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
 using Notes.API.Models.Auth.Enums;
+using Notes.API.Models.Passkeys.Enums;
 using Notes.API.Models.Requests.Auth;
+using Notes.API.Models.Requests.Auth.Sub;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Auth;
 using Notes.API.Services;
@@ -27,9 +29,10 @@ public class AuthController
     ISessionService         sessions,
     PasswordService         passwords,
     TwoFactorService        twoFactor,
+    PasskeyService          passkeys,
     KnownDeviceService      devices,
     ILogger<AuthController> logger
-) : ControllerWithUserBase
+) : ControllerWithPasswordBase(db, passwords, twoFactor)
 {
     /// <summary>
     ///     Checks the credentials, creates a web or app session and sets the session cookie.
@@ -50,7 +53,7 @@ public class AuthController
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Kind must be Web or App.");
 
         var normalizedUserName = UserDbo.Normalize(request.UserName);
-        var user               = await db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalizedUserName, cancellationToken);
+        var user               = await DB.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalizedUserName, cancellationToken);
 
         // Logged instead of the name as typed, which can hold line breaks, or a password typed into the wrong field
         var ipAddress = HttpContext.GetClientIpAddress();
@@ -62,7 +65,7 @@ public class AuthController
 
         var isKnownDevice = deviceKnownSince is not null;
 
-        var check = await passwords.Check(db,
+        var check = await Passwords.Check(DB,
                                           user,
                                           request.UserName,
                                           request.Password,
@@ -90,21 +93,95 @@ public class AuthController
         }
 
         // Only after the right password, so nobody else learns that the user has it on
-        if (await twoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, isKnownDevice, cancellationToken) is {} codeError)
+        if (await TwoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, isKnownDevice, cancellationToken) is {} codeError)
             return codeError;
 
+        return await CreateLogin(user,
+                                 request.Kind,
+                                 request.DeviceName,
+                                 deviceKnownSince,
+                                 "the password",
+                                 cancellationToken);
+    }
+
+    /// <summary>
+    ///     Starts a login with a passkey: returns what the browser asks for one with. The passkey tells whose it is, so no user name is needed.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("Passkey/Options")]
+    [PasskeysOnly]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [ProducesResponseType<PasskeyOptionsResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> PasskeyOptions(CancellationToken cancellationToken = default)
+        => Ok(await passkeys.StartLogin(HttpContext));
+
+    /// <summary>
+    ///     Checks the passkey, creates a web or app session and sets the session cookie, like the login with a password. A user with two-factor authentication also needs
+    ///     a code, unless they turned that off for passkeys.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("Passkey")]
+    [PasskeysOnly]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType<MeResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> PasskeyLogin([FromBody] PasskeyLoginRequest request, CancellationToken cancellationToken = default)
+    {
+        using var activity = Telemetry.StartActivity("auth.login_passkey");
+
+        if (request.Kind is not (SessionKind.Web or SessionKind.App))
+            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidRequest, "Kind must be Web or App.");
+
+        var check = await passkeys.Check(PasskeyPurpose.Login, null, request.Passkey, HttpContext, cancellationToken);
+        if (check.User is not {} user)
+            return PasskeyError(check.ErrorCode);
+
+        var deviceKnownSince = devices.GetKnownSince(Request, user.Id);
+        if (await TwoFactor.AsksAfterPasskey(user.Id, cancellationToken) is true
+         && await CheckCode(user.Id, request.Code, deviceKnownSince is not null, cancellationToken) is {} codeError)
+            return codeError;
+
+        // Only now, so the same answer can come again with the code
+        if (!await passkeys.Use(check, cancellationToken))
+            return PasskeyError(ErrorCodes.PasskeyExpired);
+
+        return await CreateLogin(user,
+                                 request.Kind,
+                                 request.DeviceName,
+                                 deviceKnownSince,
+                                 "a passkey",
+                                 cancellationToken);
+    }
+
+    /// <summary>
+    ///     Creates the session of a login that was checked, and sets the cookies.
+    /// </summary>
+    private async Task<IActionResult> CreateLogin
+    (
+        UserDbo           user,
+        SessionKind       kind,
+        string?           deviceName,
+        DateTime?         deviceKnownSince,
+        string            method,
+        CancellationToken cancellationToken
+    )
+    {
         var session = await sessions.CreateLogin(user.Id,
-                                                 request.Kind,
-                                                 request.DeviceName,
+                                                 kind,
+                                                 deviceName,
                                                  Request.Headers.UserAgent.ToString(),
-                                                 ipAddress,
+                                                 HttpContext.GetClientIpAddress(),
                                                  deviceKnownSince,
                                                  cancellationToken);
 
         sessions.AppendCookie(Response, session.Token, session.ExpiresAt);
         devices.Remember(Response, user.Id, session.DeviceKnownSince);
 
-        logger.LogInformation("User {UserId} logged in with a {SessionKind} session {SessionId}.", user.Id, request.Kind, session.SessionId);
+        logger.LogInformation("User {UserId} logged in with {LoginMethod}: {SessionKind} session {SessionId}.", user.Id, method, kind, session.SessionId);
 
         return Ok(new MeResponse
         {
@@ -112,7 +189,7 @@ public class AuthController
             UserName    = user.UserName,
             IsAdmin     = user.IsAdmin,
             SessionId   = session.SessionId,
-            SessionKind = request.Kind,
+            SessionKind = kind,
             FreshUntil  = sessions.GetFreshUntil(session.ReauthenticatedAt)
         });
     }
@@ -179,7 +256,20 @@ public class AuthController
         }));
 
     /// <summary>
-    ///     Confirms the password, or a code when two-factor authentication is on, so admin actions are allowed for <c>Auth:ReauthenticationMinutes</c>.
+    ///     Starts confirming with a passkey: returns what the browser asks for one of the user's passkeys with.
+    /// </summary>
+    [HttpPost("Reauthenticate/Options")]
+    [PasskeysOnly]
+    [ProducesResponseType<PasskeyOptionsResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> ReauthenticateOptions(CancellationToken cancellationToken = default)
+        => await GetUser(cancellationToken) is {} user
+               ? Ok(await passkeys.StartReauthentication(user, SessionId, HttpContext))
+               : Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
+
+    /// <summary>
+    ///     Confirms the password, a code when two-factor authentication is on, or a passkey instead of both, so admin actions are allowed for
+    ///     <c>Auth:ReauthenticationMinutes</c>.
     /// </summary>
     [HttpPost("Reauthenticate")]
     [EnableRateLimiting(RateLimitPolicies.Login)]
@@ -189,40 +279,29 @@ public class AuthController
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Reauthenticate([FromBody] ReauthenticateRequest request, CancellationToken cancellationToken = default)
     {
-        var userId = UserId;
-        var user   = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-        if (user is null)
+        if (await GetUser(cancellationToken) is not {} user)
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
-        if (await twoFactor.IsEnabled(userId, cancellationToken))
-        {
-            if (await CheckCode(userId, request.Code, true, cancellationToken) is {} codeError)
-                return codeError;
-        }
-        else
-        {
-            var check = await passwords.Check(db,
-                                              user,
-                                              user.UserName,
-                                              request.Password ?? "",
-                                              true,
-                                              cancellationToken);
+        var error = request.Passkey is not null
+                        ? await CheckPasskey(user, request.Passkey, cancellationToken)
+                        : await TwoFactor.IsEnabled(user.Id, cancellationToken)
+                            ? await CheckCode(user.Id, request.Code, true, cancellationToken)
+                            : await CheckPassword(user, request.Password ?? "", cancellationToken);
 
-            if (check.Status is PasswordCheckStatus.LockedOut)
-                return LockedOut(check.RetryAfter);
-
-            if (check.Status is not PasswordCheckStatus.Valid)
-                return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidPassword, "The password is wrong.");
-        }
-
-        return Ok(new ReauthenticateResponse { ValidUntil = await sessions.Reauthenticate(SessionId, cancellationToken) });
+        return error ?? Ok(new ReauthenticateResponse { ValidUntil = await sessions.Reauthenticate(SessionId, cancellationToken) });
     }
 
     /// <summary>
-    ///     The error for a missing or wrong two-factor code, or null when it was right.
+    ///     The error for a passkey that doesn't confirm the current user, or null when it does.
     /// </summary>
-    private async Task<IActionResult?> CheckCode(uint userId, string? code, bool isTrusted, CancellationToken cancellationToken)
-        => string.IsNullOrWhiteSpace(code)
-               ? Error(StatusCodes.Status403Forbidden, ErrorCodes.TwoFactorRequired, "A two-factor code is required.")
-               : CodeError(await twoFactor.Check(userId, code, isTrusted, cancellationToken));
+    private async Task<IActionResult?> CheckPasskey(UserDbo user, PasskeyAnswerData answer, CancellationToken cancellationToken)
+    {
+        var check = await passkeys.Check(PasskeyPurpose.Reauthenticate, SessionId, answer, HttpContext, cancellationToken);
+        if (check.ErrorCode is not null || check.User?.Id != user.Id)
+            return PasskeyError(check.ErrorCode);
+
+        return await passkeys.Use(check, cancellationToken)
+                   ? null
+                   : PasskeyError(ErrorCodes.PasskeyExpired);
+    }
 }

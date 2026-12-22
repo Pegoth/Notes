@@ -3,7 +3,7 @@
     <v-card prepend-icon="mdi-lock-outline" :title="t('title')">
       <v-form :key="formKey" @submit.prevent="save">
         <v-card-text>
-          <p class="mb-4">{{ t("message") }}</p>
+          <p class="mb-4">{{ t("message") }} <template v-if="appStore.passkeysEnabled">{{ t("passkeys") }}</template></p>
 
           <!-- Lets password managers match the new password to the account -->
           <input autocomplete="username" class="d-none" readonly :value="sessionStore.userName">
@@ -36,6 +36,7 @@
   import type { SubmitEventPromise } from "vuetify"
   import { addAlert } from "@/services/alert.ts"
   import { useApi } from "@/services/api.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { useSessionStore } from "@/stores/session.ts"
 
   const visible = defineModel<boolean>({ required: true })
@@ -46,6 +47,7 @@
 
   const { t } = useI18n()
   const { accountApi } = useApi()
+  const appStore = useAppStore()
   const sessionStore = useSessionStore()
   const formKey = ref(0)
   const currentPassword = ref("")
@@ -89,6 +91,7 @@
 {
   "title": "Change password",
   "message": "Logs out your other sessions and disconnects the connected apps.",
+  "passkeys": "Your passkeys keep working, so check their list too if someone else knew the password.",
   "currentPassword": "Current password",
   "new": "New password",
   "confirmNew": "New password again",
@@ -100,6 +103,7 @@
 {
   "title": "Jelszó módosítása",
   "message": "Kijelentkezteti a többi munkamenetét, és bontja a csatlakoztatott alkalmazások kapcsolatát.",
+  "passkeys": "Az azonosítókulcsai tovább működnek, ezért ha más is tudta a jelszót, nézze át a listájukat is.",
   "currentPassword": "Jelenlegi jelszó",
   "new": "Új jelszó",
   "confirmNew": "Új jelszó még egyszer",

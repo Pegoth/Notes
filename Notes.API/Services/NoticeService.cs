@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Notes.API.Interfaces;
 using Notes.API.Models.Responses.Sync.Sub;
+using Notes.API.Utils;
 using Notes.Persistence;
 using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
@@ -8,9 +9,10 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.API.Services;
 
 /// <summary>
-///     The notices about new logins and erased devices: who sees them, and who may answer them. <see cref="ISessionService" /> writes them.
-///     Someone who got in with the user's password must not be able to hide it. So a device never sees the notice of its own first login, also after logging in again,
-///     and only devices that were known before a notice can answer it for all devices. For a newer one the client hides it on that device alone.
+///     The notices about new logins, erased devices and new passkeys: who sees them, and who may answer them. <see cref="ISessionService" /> and
+///     <see cref="PasskeyService" /> write them.
+///     Someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login and passkeys, also after logging in
+///     again, and only devices that were known before a notice can answer it for all devices. For a newer one the client hides it on that device alone.
 /// </summary>
 public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProvider time, ILogger<NoticeService> logger)
 {
@@ -47,7 +49,7 @@ public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProv
     }
 
     /// <summary>
-    ///     Answers a notice, and logs the new device out when <paramref name="logOut" /> is set.
+    ///     Answers a notice. When <paramref name="logOut" /> is set, it also logs the new device out and deletes the passkeys that it added.
     /// </summary>
     /// <returns>False when the session's device has no such notice.</returns>
     public async Task<bool> Answer(uint userId, uint sessionId, uint noticeId, bool logOut, CancellationToken cancellationToken)
@@ -61,7 +63,12 @@ public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProv
 
         // Every session of the device, because it can have logged in more than once. One that waits for the device to be erased is logged out already, and must stay
         if (logOut)
+        {
             await sessions.Revoke(s => s.UserId == userId && s.DeviceKnownSince == notice.CreatedAt && s.EraseRequestedAt == null, cancellationToken);
+
+            // After the sessions, which could add another one
+            await db.DeletePasskeys(userId, notice.CreatedAt, cancellationToken);
+        }
 
         if (device.KnownSince is null || device.KnownSince < notice.CreatedAt)
         {
@@ -82,7 +89,10 @@ public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProv
     }
 
     private IQueryable<NoticeDbo> GetVisible(uint userId, Device device)
-        => db.Notices.Where(n => n.UserId == userId && n.RejectedAt == null && (device.KnownSince == null || n.CreatedAt != device.KnownSince));
+    {
+        var deviceTime = SessionDbo.GetDeviceTime(device.KnownSince, device.CreatedAt);
+        return db.Notices.Where(n => n.UserId == userId && n.RejectedAt == null && n.CreatedAt != deviceTime);
+    }
 
     /// <summary>
     ///     The device of the session, or null when the session was revoked during the request.
@@ -90,9 +100,10 @@ public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProv
     private Task<Device?> GetDevice(uint sessionId, CancellationToken cancellationToken)
         => db.Sessions
              .Where(s => s.Id == sessionId)
-             .Select(s => new Device(s.DeviceKnownSince))
+             .Select(s => new Device(s.DeviceKnownSince, s.CreatedAt))
              .FirstOrDefaultAsync(cancellationToken);
 
     /// <param name="KnownSince">When the user first logged in on it. Null for sessions from before there were notices.</param>
-    private sealed record Device(DateTime? KnownSince);
+    /// <param name="CreatedAt">When its session began.</param>
+    private sealed record Device(DateTime? KnownSince, DateTime CreatedAt);
 }

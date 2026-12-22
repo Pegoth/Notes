@@ -6,7 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **A way back in after a forgotten password** (server): an only admin sets the new environment variable `RESET_PASSWORD` to their user name, and the next start sets their password to `DEFAULT_PASS` and logs them out everywhere. It works once, so a variable that was left there doesn't undo a later password change.
+- **Passkeys** (server, web app and Android app): log in with a fingerprint, face or screen lock instead of the password, in browsers and in the Android app, and use the same on the Admin page and for connecting AI apps. Passkeys are added in Settings, Account, with the password. With two-factor authentication on, the login still asks for a code, unless you turn that off there. Your other devices show a notice about a new passkey. In the Android app they need a server that can be reached from the internet, because Google reads the new file `/.well-known/assetlinks.json` from it.
+- **Passkeys can be turned off** (server) for everyone with the environment variable `DISABLE_PASSKEYS=true`. `Passkeys:AndroidCertificates` accepts your own builds of the Android app.
+- **Changed** (server and web app): turning on two-factor authentication always asks for the password, also right after a login. "Log it out" on a login notice, erasing a lost device and a password reset by an admin also delete passkeys.
+- **A way back in after a forgotten password** (server): an only admin sets the new environment variable `RESET_PASSWORD` to their user name, and the next start sets their password to `DEFAULT_PASS`, logs them out everywhere and deletes their passkeys. It works once, so a variable that was left there doesn't undo a later password change.
 
 ## 1.15.0: server and web app (2026-12-22)
 

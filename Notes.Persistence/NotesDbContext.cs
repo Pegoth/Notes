@@ -44,6 +44,8 @@ public class NotesDbContext : DbContext
 
     public DbSet<NoticeDbo> Notices { get; set; } = null!;
 
+    public DbSet<PasskeyDbo> Passkeys { get; set; } = null!;
+
     public DbSet<TwoFactorDbo> TwoFactors { get; set; } = null!;
 
     public DbSet<RecoveryCodeDbo> RecoveryCodes { get; set; } = null!;

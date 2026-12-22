@@ -3,7 +3,7 @@
     <v-card prepend-icon="mdi-lock-reset" :subtitle="user?.userName" :title="t('title')">
       <v-form :key="formKey" @submit.prevent="save">
         <v-card-text>
-          <p class="mb-4">{{ t("message") }}</p>
+          <p class="mb-4">{{ t("message") }} <template v-if="appStore.passkeysEnabled">{{ t("passkeys") }}</template></p>
 
           <PasswordField
             v-model="password"
@@ -40,6 +40,7 @@
   import type { SubmitEventPromise } from "vuetify"
   import { addAlert } from "@/services/alert.ts"
   import { useApi } from "@/services/api.ts"
+  import { useAppStore } from "@/stores/app.ts"
 
   const visible = defineModel<boolean>({ required: true })
 
@@ -49,6 +50,7 @@
 
   const { t } = useI18n()
   const { adminApi } = useApi()
+  const appStore = useAppStore()
   const formKey = ref(0)
   const password = ref("")
   const confirmPassword = ref("")
@@ -82,6 +84,7 @@
 {
   "title": "Reset password",
   "message": "Sets a new password and logs the user out everywhere.",
+  "passkeys": "Their passkeys are deleted.",
   "newPassword": "New password",
   "confirmPassword": "New password again",
   "saved": "The password of {name} was reset."
@@ -92,6 +95,7 @@
 {
   "title": "Jelszó visszaállítása",
   "message": "Új jelszót állít be, és a felhasználót mindenhol kijelentkezteti.",
+  "passkeys": "Az azonosítókulcsai törlődnek.",
   "newPassword": "Új jelszó",
   "confirmPassword": "Új jelszó még egyszer",
   "saved": "{name} jelszava visszaállítva."

@@ -36,6 +36,8 @@ export interface NativeInfo {
   opensLinks?: boolean
   // The app takes eraseDevice (since 1.6.0)
   erasesDevice?: boolean
+  // Pages of the app can use passkeys (since 1.7.0, with a WebView that knows them)
+  supportsPasskeys?: boolean
 }
 
 // Native → JS

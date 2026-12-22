@@ -9,30 +9,27 @@
     <v-btn
       v-else
       color="primary"
-      :loading="starting"
       :text="t('turnOn')"
       variant="tonal"
-      @click="startSetup"
+      @click="setupVisible = true"
     />
 
-    <TwoFactorSetupDialog v-model="setupVisible" :setup="setup" @enabled="onEnabled" />
+    <TwoFactorSetupDialog v-model="setupVisible" @enabled="onEnabled" />
     <TwoFactorConfirmDialog v-model="confirmVisible" :action="action" />
   </SettingsRow>
 </template>
 
 <script setup lang="ts">
-  import type { TwoFactorResponse, TwoFactorSetupResponse } from "@/models/api.ts"
+  import type { TwoFactorResponse } from "@/models/api.ts"
   import { useApi } from "@/services/api.ts"
 
   const emits = defineEmits<{
-    (e: "sessions-changed"): void
+    (e: "changed" | "sessions-changed"): void
   }>()
 
   const { t, d } = useI18n()
   const { accountApi } = useApi()
   const status = ref<TwoFactorResponse>()
-  const starting = ref(false)
-  const setup = ref<TwoFactorSetupResponse>()
   const setupVisible = ref(false)
   const action = ref<"disable" | "replace">("disable")
   const confirmVisible = ref(false)
@@ -40,20 +37,6 @@
   const details = computed(() => status.value?.enabled && status.value.enabledAt
     ? t("on", { date: d(new Date(status.value.enabledAt), "shortDateTime"), count: status.value.recoveryCodesLeft })
     : t("off"))
-
-  // Asks for the password first when it wasn't entered recently
-  async function startSetup() {
-    starting.value = true
-    try {
-      setup.value = await accountApi.setupTwoFactor()
-      setupVisible.value = true
-    } catch {
-      // Already reported, or cancelled. It may have been turned on elsewhere.
-      await load()
-    } finally {
-      starting.value = false
-    }
-  }
 
   function startConfirm(newAction: "disable" | "replace") {
     action.value = newAction
@@ -67,8 +50,12 @@
   }
 
   async function load() {
+    const wasEnabled = status.value?.enabled
     try {
       status.value = await accountApi.twoFactor()
+      if (wasEnabled !== undefined && wasEnabled !== status.value.enabled) {
+        emits("changed")
+      }
     } catch {
       // Offline, or already reported
     }

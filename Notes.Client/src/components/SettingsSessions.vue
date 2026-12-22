@@ -115,6 +115,10 @@
   import { endSession, useApi } from "@/services/api.ts"
   import { describeUserAgent } from "@/utils/userAgent.ts"
 
+  const emits = defineEmits<{
+    (e: "passkeys-changed"): void
+  }>()
+
   const { t, d } = useI18n()
   const { accountApi } = useApi()
   const sessions = ref<SessionData[]>()
@@ -177,6 +181,7 @@
 
     if (erase) {
       addAlert({ type: "success", message: t("eraseRequested", { name: getName(session) }) })
+      emits("passkeys-changed")
       await load()
       return
     }

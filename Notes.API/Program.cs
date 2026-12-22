@@ -58,6 +58,11 @@ var mcpEnabled = mcpConfig.Enabled is true;
 mcpConfig.Validate();
 builder.Services.AddSingleton(mcpConfig);
 
+// Passkeys are on unless the environment variable turns them off
+var passkeysConfig = builder.Configuration.GetSection("Passkeys").Get<PasskeysConfig>() ?? new();
+passkeysConfig.ReadDisabled(builder.Configuration.GetValue<string?>("DISABLE_PASSKEYS"));
+passkeysConfig.Validate();
+
 // Setup DB connection
 var dbLocation = builder.Configuration.GetValue<string?>("Database");
 if (string.IsNullOrEmpty(dbLocation))
@@ -140,6 +145,8 @@ builder.Services
        .AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())
        .AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>()
        .AddSingleton<IAuthorizationHandler, FreshSessionHandler>();
+
+builder.Services.AddPasskeys(passkeysConfig);
 
 // Setup authentication, one handler for cookie sessions (SPA and app) and device tokens (widget), another for AI apps
 builder.Services
@@ -391,6 +398,9 @@ app.UseAuthorization();
 app.MapControllers();
 if (mcpEnabled)
     app.MapMcpTools();
+
+if (passkeysConfig.Enabled)
+    app.MapAssetLinks(passkeysConfig);
 
 // Validate configurations
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();

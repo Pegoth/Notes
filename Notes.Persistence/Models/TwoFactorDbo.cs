@@ -25,6 +25,11 @@ public class TwoFactorDbo
 
     public DateTime EnabledAt { get; set; }
 
+    /// <summary>
+    ///     True when the user turned off the code after a login with a passkey. In this row, so the question is back when two-factor authentication is turned on again.
+    /// </summary>
+    public bool PasskeysSkipCode { get; set; }
+
     public virtual UserDbo? User { get; set; }
 
     public virtual ICollection<RecoveryCodeDbo> RecoveryCodes { get; set; } = [];

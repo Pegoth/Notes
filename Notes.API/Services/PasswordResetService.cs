@@ -22,7 +22,7 @@ public class PasswordResetService
 )
 {
     /// <summary>
-    ///     Sets the password and ends all of the user's sessions. Two-factor authentication stays as it is.
+    ///     Sets the password, ends all of the user's sessions and deletes their passkeys, so nobody else can still log in. Two-factor authentication stays as it is.
     /// </summary>
     /// <param name="user">The user, tracked.</param>
     /// <param name="newPassword">The new password, already checked.</param>
@@ -34,7 +34,11 @@ public class PasswordResetService
         user.PasswordChangedAt = time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(cancellationToken);
 
-        return await sessions.RevokeAll(user.Id, null, cancellationToken);
+        // The sessions first: one of them could add another passkey otherwise
+        var ended = await sessions.RevokeAll(user.Id, null, cancellationToken);
+        await db.DeletePasskeys(user.Id, null, cancellationToken);
+
+        return ended;
     }
 
     /// <summary>

@@ -10,5 +10,10 @@ public enum NoticeKind
     /// <summary>
     ///     A device reported that it deleted its notes.
     /// </summary>
-    DeviceErased
+    DeviceErased,
+
+    /// <summary>
+    ///     A device added a passkey, which can log in from then on.
+    /// </summary>
+    PasskeyAdded
 }

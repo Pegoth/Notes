@@ -28,6 +28,18 @@ public class TwoFactorService(NotesDbContext db, LoginThrottleService throttle, 
     public Task<bool> IsEnabled(uint userId, CancellationToken cancellationToken)
         => db.TwoFactors.AnyAsync(t => t.UserId == userId, cancellationToken);
 
+    /// <summary>
+    ///     Whether a login with a passkey needs a code too, which it does unless the user turned that off. Null while two-factor authentication is off.
+    /// </summary>
+    public Task<bool?> AsksAfterPasskey(uint userId, CancellationToken cancellationToken)
+        => db.TwoFactors.Where(t => t.UserId == userId).Select(t => (bool?) !t.PasskeysSkipCode).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>
+    ///     Sets <see cref="AsksAfterPasskey" />. False when two-factor authentication is off.
+    /// </summary>
+    public async Task<bool> SetAskAfterPasskey(uint userId, bool ask, CancellationToken cancellationToken)
+        => await db.TwoFactors.Where(t => t.UserId == userId).ExecuteUpdateAsync(s => s.SetProperty(t => t.PasskeysSkipCode, !ask), cancellationToken) > 0;
+
     #region Turning on and off
     /// <summary>
     ///     Starts a setup with a new secret, in place of the session's earlier one. The database changes only in <see cref="Enable" />.

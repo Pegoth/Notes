@@ -44,7 +44,7 @@ The middleware runs in this order:
 3. `UseStatusCodePages`: an `/api` 404, 405 or 415 that ASP.NET answers without a body gets an `ErrorResponse` (`NotFound`, otherwise `InvalidRequest`).
 4. Development only: OpenAPI and Scalar. Outside Development: HTTPS redirection.
 5. Static files and the SPA: `/assets/*` is cached for a year and immutable, everything else (`index.html`, `sw.js`, the manifest, icons) is `no-cache`. Any extensionless path outside `/api`, `/mcp`, `/.well-known`, `/scalar` and `/openapi` falls back to `index.html`.
-6. `ClientHeaderMiddleware`, the OAuth endpoints' rate limiter (before the authentication, which answers most of them itself), `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers, `/mcp`.
+6. `ClientHeaderMiddleware`, the OAuth endpoints' rate limiter (before the authentication, which answers most of them itself), `UseAuthentication`, `UseRateLimiter`, `UseAuthorization`, the controllers, `/mcp`, `/.well-known/assetlinks.json` (unless passkeys are off).
 
 With `Mcp:Enabled`, `UsePublicAddress` first gives requests to `/mcp`, `/.well-known` and `/api/OAuth` the scheme and host of `Mcp:PublicUrl`.
 
@@ -56,8 +56,9 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 |---|---|---|
 | Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt?, DeviceKnownSince?, EraseRequestedAt? | unique TokenHash; UserId and ParentSessionId cascade |
-| Notices | Id (uint), UserId, Kind (NewLogin, DeviceErased), DeviceName?, UserAgent?, IpAddress? (copies of the session's), CreatedAt, UpdatedAt, RejectedAt? | UserId cascades |
-| TwoFactors | UserId, Secret (20 bytes), LastStep, EnabledAt; a row exists only while two-factor authentication is on | UserId; cascades with the user |
+| Notices | Id (uint), UserId, Kind (NewLogin, DeviceErased, PasskeyAdded), DeviceName?, UserAgent?, IpAddress? (copies of the session's), CreatedAt, UpdatedAt, RejectedAt? | UserId cascades |
+| Passkeys | Id (uint), UserId, CredentialId, PublicKey (COSE), SignCount, Transports (a list), IsBackupEligible, Name (1–100), CreatedAt, LastUsedAt?, DeviceTime (the device that added it) | unique CredentialId; UserId cascades |
+| TwoFactors | UserId, Secret (20 bytes), LastStep, EnabledAt, PasskeysSkipCode; a row exists only while two-factor authentication is on | UserId; cascades with the user |
 | RecoveryCodes | UserId, CodeHash (32 bytes); only unused ones | (UserId, CodeHash); cascades with the TwoFactors row |
 | Groups | Id (Guid), UserId, Name (1–100), SortKey, HiddenFromHome, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision); UserId cascades |
 | Notes | Id (Guid), UserId, GroupId?, Type (Text, Checklist), Title (≤500), Text? (≤100 000; null for checklists), SortKey, Pinned, Revision, CreatedAt, UpdatedAt, DeletedAt? | (UserId, Revision), GroupId; UserId cascades, GroupId is set null |
@@ -87,7 +88,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 - **Cookie:** `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, no `Domain`, and always a `Max-Age` (the remaining lifetime), because the WebView drops session cookies when its process dies.
 - **Schemes:** one `SessionAuthenticationHandler` registered as `Session` (the cookie) and `Device` (`Authorization: Device <token>`), and `ConnectorAuthenticationHandler` as `Connector` (`Authorization: Bearer <token>`). The default scheme, `SessionOrDevice`, picks `Connector` for `/mcp` and one of the others by the header elsewhere, so the rate limiter knows the user of widget and AI app requests too. It grants nothing: each policy authenticates again with its own scheme. The policies are `Session` (the default), `Fresh` (a recently entered password), `Admin` (the same, for admins), `Device` and `Connector`.
 - **Validation cache:** validated sessions are cached for 60 s, keyed by token hash. Entries carry a generation number, and every revoke, reauthentication or user change bumps it, so cached entries are read again on their next use. Anything cached (the user's name, `IsAdmin`, `ReauthenticatedAt`, the session itself) must change through `ISessionService` (`Revoke`, `RevokeAll`, `RequestErase`, `Reauthenticate`) or be followed by `InvalidateCache()`.
-- **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. The log has the user's id and the address of a failed login, never the name as typed, which may be a password in the wrong field. Every password check (login, reauthentication, changing the name or password) goes through `PasswordService.Check`, which applies the lockout below. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
+- **Login:** passwords use ASP.NET's `PasswordHasher` (rehashed when it asks for it); an unknown user is checked against a dummy hash, so the timing doesn't reveal which names exist. The log has the user's id and the address of a failed login, never the name as typed, which may be a password in the wrong field. Every password check (login, reauthentication, changing the name or password, adding a passkey, two-factor settings) goes through `PasswordService.Check`, which applies the lockout below. The `login` rate limit adds 10 requests a minute per address. User names are 1–64 characters after trimming, without control characters; new passwords are 8–256 characters.
 - **Lockout** (`LoginThrottleService`): 5 failures in 15 minutes, reset by a success. An attempt counts as failed before it is checked (`TryStart`), so parallel guesses can't pass the limit together. There are two counts, so that strangers can't lock the user out:
   - logins from unknown devices share one per normalized name entered, whether the user exists or not. While it is used up, a new device can't log in, even with the right password;
   - the user's sessions (reauthentication, changing the name or password) and known devices share one per user. It is one count for all of them on purpose: otherwise collecting sessions or device cookies would multiply the guesses.
@@ -95,22 +96,32 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 - **Login notices** (`NoticeService`; `SessionService.CreateLogin` writes them): a login without that cookie leaves a `NewLogin` notice whose `CreatedAt` is the new device's `DeviceKnownSince`, which is what ties the two together. An account's first login (no session and no revision yet) leaves none, and neither do AI apps. The sync pull brings the open notices, so there is no other request for them. Someone who got in with the password must not be able to hide theirs, so:
   - a device never gets its own notice, also after logging in again;
   - only devices known before the notice close it for everyone. From a newer one an answer is accepted and changes nothing, and the client hides the notice on that device alone (`hiddenNotices` in the session store). A thief who clears the cookies between two logins therefore can't close the first notice with the second;
-  - "Log it out" ends every session with that `DeviceKnownSince` and sets `RejectedAt`, which hides the notice. The next login with the device's cookie finds the notice and shows it again, until someone answers "It was me", which deletes the row.
+  - "Log it out" ends every session with that `DeviceKnownSince`, deletes the passkeys that the device added, and sets `RejectedAt`, which hides the notice. The next login with the device's cookie finds the notice and shows it again, until someone answers "It was me", which deletes the row.
 - **Erasing a lost device:** `DELETE /api/Account/Sessions/{id}?erase=true` sets `EraseRequestedAt` on a Web or App session and keeps it and its widget session for a year.
+  - It deletes the passkeys that the device added, in the same transaction.
   - `Validate` doesn't accept these sessions. Only after it refused a token does the handler ask `IsEraseRequested`, so a mistake there can't let anyone in. The answer is a 401 `DeviceErased`, which leaves the cookie in place, because the device confirms with it.
   - `POST /api/Auth/Erased` (the cookie or the widgets' token) deletes the sessions, leaves a `DeviceErased` notice and clears both cookies. It answers 204 also when nothing was waiting.
   - Everything that logs out many sessions uses `RevokeAll`, which leaves the waiting ones; without its session a device could never learn it. Revoking one by itself ends the wait.
   - A page from before this gets a 426 first, which is checked before the authentication, so it updates itself and is then erased by the new one.
 - **Two-factor authentication** (`TwoFactorService`, `Utils/Totp.cs`): TOTP with the values every authenticator app supports (SHA-1, 6 digits, 30 seconds), per user and off by default.
-  - **Turning on:** `Setup` makes a new secret and keeps it in memory for 30 minutes, bound to the session; its response is the only one that ever holds the secret. The first valid code stores it. Both need a recent password (the `Fresh` policy).
+  - **Turning on:** `Setup` takes the password (a recent login isn't enough, because it may have been one with a passkey), makes a new secret and keeps it in memory for 30 minutes, bound to the session; its response is the only one that ever holds the secret. The first valid code of that session stores it.
   - **Login:** the password is checked first, and only a right one without a code is answered with 403 `TwoFactorRequired`, so nobody else learns who uses it. The login page then sends the same request again with the code; the server keeps nothing in between.
   - **Codes** are accepted one step before and after the current one. Each works once: `LastStep` is raised by an update that requires a lower one, so of two requests with the same code one fails, and codes older than the last used one fail too. The code that turned it on counts as used.
   - **Recovery codes:** ten of 80 random bits in base32, stored as SHA-256 hashes (enough for random values of this length). Using one deletes its row. They work wherever a code does.
   - **Lockout:** wrong codes have their own two counts, split like those of the passwords, under keys in lower case, which can't equal a normalized user name. A right password must not reset them, or someone who knows the password could guess codes without end.
   - **Turning off** and replacing the recovery codes need the password and a code in the same request, because with two-factor authentication a recent confirmation may have been only a code.
   - **The secret** is stored as it is, because checking a code needs it, and a key kept next to it in the same database would add nothing: `DATABASE_KEY` is what protects it.
-- **Reauthentication** (`POST /api/Auth/Reauthenticate`) takes the password, or only a code while two-factor authentication is on. Changing the user name or password always takes the current password, so that an unlocked phone with both the app and the authenticator isn't enough to take over the account.
-- **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password (or code) entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
+- **Passkeys** (`PasskeyService`, `Utils/PasskeySetup.cs`): .NET's `PasskeyHandler<UserDbo>` does the cryptography. It needs `AddIdentityCore` and a store (`PasskeyStore`, which only reads), and nothing else of ASP.NET Identity is used.
+  - **Rules:** the screen lock is required (user verification), and so is a passkey that knows its user (`notes-user-<id>`, which must never change). It belongs to the host name of the request (`Host`). An answer must come from a page on that host over https (localhost: also http), on any port, not in a frame of another site, or from an app signed with an accepted certificate (`android:apk-key-hash:…`): the release certificate, a constant in `PasskeysConfig`, and `Passkeys:AndroidCertificates`.
+  - **Requests:** a `PasskeyTicket` keeps the challenge in memory for 10 minutes, for one purpose (login, reauthentication, adding) and one session. Only a success uses it up, so the login page can send the same answer again with the two-factor code. The options and the browser's answer travel as JSON texts, because only the handler reads them.
+  - **Login** gives the same session as a password. With two-factor authentication on it answers 403 `TwoFactorRequired` until a code comes, unless `PasskeysSkipCode` is set (which needs the password and a code). There is no lockout for wrong answers, since they can't be guessed.
+  - **Adding** needs the password, and a code with two-factor authentication on. It leaves a `PasskeyAdded` notice, under the rules of login notices.
+  - **The device:** `DeviceTime` ties a passkey to the device that added it, like `DeviceKnownSince` ties the notices; a session without that time (from before the notices) counts as a device of its own (`SessionDbo.GetDeviceTime`).
+  - **Deleting** (`DeletePasskeys`) comes after the sessions are revoked, and `Add` checks its session inside an immediate transaction, so a device that is being logged out can't add another one.
+  - **`UnknownPasskey`** means that nobody on the server has the passkey, and the browser then tells the password manager to forget it. In doubt the answer is `InvalidPasskey`. The log has the reason of every refusal.
+  - **Off** (`DISABLE_PASSKEYS`, read once at startup): `PasskeysOnlyAttribute` answers 404, the asset links file isn't mapped, `GET /api/Info` says so, and the rows stay.
+- **Reauthentication** (`POST /api/Auth/Reauthenticate`) takes the password, or only a code while two-factor authentication is on, or a passkey instead of either. Changing the user name or password always takes the current password, so that an unlocked phone with the app, the authenticator and a passkey isn't enough to take over the account. Adding a passkey and turning two-factor authentication on take it for the same reason.
+- **Admin freshness:** the `Admin` policy needs `IsAdmin` and a password (or a code or passkey) entered within the last 10 minutes (`ReauthenticatedAt`; a login counts). Otherwise it answers 403 `ReauthenticationRequired`, and the web app asks for the password (`POST /api/Auth/Reauthenticate`) and retries. `MeResponse.freshUntil` tells the client when the window ends, so it can colour the Admin menu item without a request; `ISessionService.GetFreshUntil` is the one place that adds the window.
 - **Revocation:**
 
   | Action | Sessions revoked |
@@ -118,13 +129,13 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | Logout | the current session and its device sessions |
   | Disconnecting an AI app | that connection's session |
   | Password change | every session except the current one and its device sessions |
-  | "Log it out" on a login notice | the sessions of that device |
-  | Password reset by an admin or with `RESET_PASSWORD` | all of the user's sessions |
+  | "Log it out" on a login notice | the sessions of that device, and the passkeys it added |
+  | Password reset by an admin or with `RESET_PASSWORD` | all of the user's sessions, and all passkeys |
   | Turning on two-factor authentication | as for a password change, only when the user asks for it; turning it off revokes none |
   | User deleted | everything, by cascade |
 
 - **Device sessions** are created from an App session only (`POST /api/Account/DeviceSession`), replace that session's earlier ones (one widget token per install), and work only for `GET /api/Widget`, which accepts nothing else. `WidgetController` doesn't derive from `ControllerWithUserBase`, whose `[Authorize]` (the `Session` policy) would be combined with `Device`.
-- **Admin guards:** an admin can't change themselves through the admin API (`Self`): not the user name, password, admin flag or two-factor authentication, and no deleting. Settings does what is allowed, with the current password, which a session opened with only a code doesn't prove. The last admin can't be demoted or deleted (`LastAdmin`, checked before `Self`), in one immediate transaction. Changing other admins needs nothing more than the fresh session.
+- **Admin guards:** an admin can't change themselves through the admin API (`Self`): not the user name, password, admin flag or two-factor authentication, and no deleting. Settings does what is allowed, with the current password, which a session opened with only a code or a passkey doesn't prove. The last admin can't be demoted or deleted (`LastAdmin`, checked before `Self`), in one immediate transaction. Changing other admins needs nothing more than the fresh session.
 - **Rate limits:** 30 requests a second per signed-in user (cookie or device token), 10 a second per connected AI app, 10 a second per address for anonymous requests and for the OAuth endpoints, and the `login` policy. An IPv6 address counts as its /64 network (`GetRateLimitAddress`), because one device can use all of it. A rejection is 429 `RateLimited` with `Retry-After`.
 
 ### Client version and protocol
@@ -138,23 +149,26 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 
 | Status | Meaning |
 |---|---|
-| 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `InvalidTwoFactorCode`, `TwoFactorSetupExpired`, `Self`/`LastAdmin` |
+| 400 | `InvalidRequest` (validation, with the messages), `MissingClientHeader`, `InvalidPassword` (a wrong current password), `InvalidTwoFactorCode`, `TwoFactorSetupExpired`, `InvalidPasskey`, `UnknownPasskey`, `PasskeyExpired`, `Self`/`LastAdmin` |
 | 401 | Only "the session is invalid" (`Unauthorized`), and `InvalidCredentials` for a wrong login. The web app goes to the login page and keeps its local data. With `DeviceErased` it deletes them (see [Sessions and authentication](#sessions-and-authentication)). |
-| 403 | `ReauthenticationRequired` (ask for the password or a code), `TwoFactorRequired` (ask for a code), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
+| 403 | `ReauthenticationRequired` (ask for the password, a code or a passkey), `TwoFactorRequired` (ask for a code), `AppSessionRequired`, `Forbidden`. The web app never logs out on a 403. |
 | 409, 413, 426, 429 | `UserNameTaken`, `TwoFactorChanged` (turned on or off elsewhere meanwhile); `TooManyChanges`; `ClientOutdated`; `RateLimited` or `TooManyFailedLogins`, with `Retry-After` |
 
 ### API
 
 | Route | Auth | What it does |
 |---|---|---|
-| `GET /api/Info` | anonymous | the server version and protocols |
+| `GET /api/Info` | anonymous | the server version and protocols, and whether passkeys are on |
 | `POST /api/Auth/Login`, `Logout`, `Reauthenticate`; `GET /api/Auth/Me` | anonymous / session | sessions; login and reauthentication use the `login` limit |
+| `POST /api/Auth/Passkey/Options`, `Passkey`; `POST /api/Auth/Reauthenticate/Options` | anonymous / session | asking for a passkey, and the login with its answer (`Reauthenticate` takes the answer itself) |
 | `POST /api/Auth/Erased` | anonymous (reads the cookie or the device token) | a device that was asked to delete its notes has done it |
 | `PUT /api/Account/UserName`, `Password` | session | changing the name and password (the current password is required) |
 | `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session; `?erase=true` also erases the device |
 | `POST /api/Account/Notices/{id}/Seen`, `…/LogOut` | session | answering a notice of the pull |
 | `GET /api/Account/TwoFactor`; `POST …/Disable`, `…/RecoveryCodes` | session | whether it is on and how many recovery codes are left; turning it off, new recovery codes |
-| `POST /api/Account/TwoFactor/Setup`, `POST /api/Account/TwoFactor` | session (fresh) | a new key, and turning it on with a code |
+| `POST /api/Account/TwoFactor/Setup`, `POST /api/Account/TwoFactor` | session | a new key (with the password), and turning it on with a code |
+| `GET /api/Account/Passkeys`, `DELETE …/{id}`; `POST …/Options`, `POST /api/Account/Passkeys`; `PUT …/AskForCode` | session | the passkeys; adding one (`Options` takes the password and a code); the two-factor question after a login with one |
+| `GET /.well-known/assetlinks.json` | anonymous | the Android app that may use the site's passkeys, read by Google |
 | `POST /api/Account/DeviceSession` | App session | a widget token |
 | `GET /api/Sync?since=`, `POST /api/Sync` | session | pull and push |
 | `GET /api/History?since=` or `?before=` | session | the versions of notes and groups (see [History](#history)) |
@@ -267,8 +281,8 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
 ### Structure
 
 - `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
-- `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`.
-- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode (card, continuous or dashboard), card size, `dashboardId` (the dashboard this device shows; a missing one falls back to the first), `openWithEditOnly`; and `connectionsEnabled`, the server's last answer), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
+- `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`, `passkeys.ts`, `erase.ts`.
+- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode (card, continuous or dashboard), card size, `dashboardId` (the dashboard this device shows; a missing one falls back to the first), `openWithEditOnly`; and `connectionsEnabled` and `passkeysEnabled`, the server's last answers), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
 - `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions, history grouping, diffs and restores).
 - The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
 
@@ -280,12 +294,16 @@ Off unless `Mcp:Enabled` is set: the endpoints then answer 404 (`McpOnlyAttribut
   - a code becomes a localized alert;
   - a 401 (other than a wrong login) clears the session store once and goes to `/login?redirect=…`;
   - a 401 `DeviceErased` starts `eraseDevice()` (`services/erase.ts`) without waiting for it, because the erase waits for the running sync, which may be waiting for that request. It deletes the local database, opens the login page, confirms to the server and tells the Android app, in this order. A confirmation that failed is kept in `localStorage` and sent at the next start or before the next login;
-  - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert. The dialog first asks the server whether the user has two-factor authentication, and then asks for a code instead of the password;
+  - 403 `ReauthenticationRequired` opens `ReauthDialog` (shared by concurrent requests) and retries once; Cancel rejects without an alert. The dialog first asks the server whether the user has two-factor authentication, and then asks for a code instead of the password. When the user has a passkey, it also has a button for it;
   - 403 `TwoFactorRequired` raises no alert: the login page and `ReauthDialog` ask for the code;
   - 426 updates the service worker (see [PWA](#pwa));
   - requests marked `{ background: true }` (the startup `Auth/Me`, `Info`, sync) raise no alert for network errors, 5xx or 429.
 - `ApiError` lives in `services/apiError.ts`, so the sync code and its tests don't load axios; the engine calls the server through `useApi().syncApi`.
 - **Two-factor authentication** is one row of the Account card in Settings (`SettingsTwoFactor`), hidden offline. `TwoFactorSetupDialog` turns it on, `TwoFactorConfirmDialog` turns it off or replaces the recovery codes, and `TwoFactorCodeField` is the code input everywhere, with its switch to a recovery code. `QrCode` draws the QR code from `uqr`'s matrix in the page, so the key goes nowhere else.
+- **Passkeys** (`services/passkeys.ts`): `canUsePasskeys` says whether they can work here: https (or localhost) and a host name, a browser with `parseCreationOptionsFromJSON`, and in the Android app only when it said `supportsPasskeys`. `createPasskey` and `askForPasskey` call the browser and write its answer as JSON by hand, because password managers that replace the browser's functions may not have `toJSON`.
+  - **Failures** become a `PasskeyError` with a text of its own in `errors.<code>`. A browser doesn't tell a closed prompt from a missing passkey (`NotAllowedError`), and on Android both a prompt closed in a password manager and a failed check of `assetlinks.json` are a `NotReadableError`, so those texts name both.
+  - `pages/login.vue` asks `GET /api/Info` whether the server has passkeys and keeps the answer for the next start (`passkeysEnabled`). After a 403 `TwoFactorRequired` it keeps the answer of the passkey and sends it again with the code.
+  - `SettingsPasskeys` is a card of its own in Settings → Account, and `PasskeyAddDialog` adds one: after a closed prompt "Try again" uses the same options, so the password isn't asked for twice. The two-factor question is a third action of `TwoFactorConfirmDialog`. `SettingsSection` reloads the card when two-factor authentication changes or a device is erased.
 - `PasswordField` and `UserNameField` hold the input rules shared with the server (lengths, control characters). Forms are cleared by bumping their `:key`, because Vuetify validates asynchronously and emptied fields show "required" again.
 
 ### Local database

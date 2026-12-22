@@ -18,7 +18,7 @@ public class ConnectionApproveRequest
     [MaxLength(128)]
     public required string CodeChallenge { get; set; }
 
-    [ConnectionName]
+    [ItemName]
     public required string Name { get; set; }
 
     [ConnectionPermissions]
