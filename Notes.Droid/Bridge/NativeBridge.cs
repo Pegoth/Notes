@@ -98,7 +98,8 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                         AppVersion           = activity.AppVersion,
                         DeviceName           = activity.DeviceName,
                         HasDeviceToken       = settings.HasDeviceToken,
-                        WidgetRefreshMinutes = settings.WidgetRefreshMinutes
+                        WidgetRefreshMinutes = settings.WidgetRefreshMinutes,
+                        SupportsPasskeys     = activity.SupportsPasskeys
                     };
 
                     activity.RunOnUiThread(() =>

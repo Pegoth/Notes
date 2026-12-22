@@ -85,6 +85,9 @@ public sealed class HelloMessage
 
     // The app takes eraseDevice (since 1.6.0). Without it the SPA only signs the widgets out.
     public bool ErasesDevice { get; set; } = true;
+
+    // The page can use passkeys (since 1.7.0): false when the WebView is too old. Without it the SPA doesn't offer them.
+    public required bool SupportsPasskeys { get; set; }
 }
 
 /// <summary>
