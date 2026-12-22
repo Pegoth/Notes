@@ -13,7 +13,7 @@ The plan the user approved on 2026-12-22 ("you" is the user, "I" is Claude Code)
 | P26.3 Android app | done |
 | P26.4 finish | done: docs, images, security review, formatting pass, all tests |
 
-Left for the user: the release (server and web app 1.16.0, Android app 1.7.0), and trying the real app on the phone.
+Released on 2026-12-22 as server and web app 1.16.0 and Android app 1.7.0. Left for the user: updating the container, and trying the real app on the phone.
 
 **Known so far:**
 - The phone check: Android 17, Pixel 7 Pro, WebView 159. Google's checker linked the test app to the server, and creating and using a passkey worked in an app that learned the server's address at run time. Bitwarden kept the passkey. The answers named the app's certificate as the origin, and the screen lock was checked.
