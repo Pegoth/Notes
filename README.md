@@ -26,6 +26,10 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/text-formatting-editor.png"><img src="images/text-formatting-editor.png" alt="The editor with the format bar and the tags" height="160"></a> <a href="images/text-formatting-preview.png"><img src="images/text-formatting-preview.png" alt="The editor's preview of the same note" height="160"></a> <a href="images/text-formatting-help.png"><img src="images/text-formatting-help.png" alt="The formatting help" height="160"></a></p>
 
+- **Links:** web addresses in notes can be clicked, and link tags show another text for an address (see [Links](#links)). They open in a new tab, or in the phone's browser from the Android app and the widgets. Hovering over a link, or holding it on a phone, shows where it goes, and a text that names another site than the address isn't shown at all.
+
+  <p><a href="images/links.png"><img src="images/links.png" alt="A note with links, one of them showing its address" height="160"></a> <a href="images/links-dialog.png"><img src="images/links-dialog.png" alt="Making a link" height="160"></a> <a href="images/android-widget-links.png"><img src="images/android-widget-links.png" alt="Links in a widget, with the sites they open" height="160"></a></p>
+
 - **Sliders and calculations:** a slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](#sliders-and-calculations)). Each device keeps its own slider values.
 
   <p><a href="images/sliders-calculations.png"><img src="images/sliders-calculations.png" alt="A recipe scaled by a slider" height="160"></a> <a href="images/sliders-dialog.png"><img src="images/sliders-dialog.png" alt="The slider creator" height="160"></a></p>
@@ -61,11 +65,15 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/two-factor-setup.png"><img src="images/two-factor-setup.png" alt="Turning on two-factor authentication with a QR code" height="160"></a> <a href="images/two-factor-login-phone.png"><img src="images/two-factor-login-phone.png" alt="The login asking for a code on a phone" height="160"></a></p>
 
+- **Lost devices and new logins:** logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out (see [Lost devices and new logins](#lost-devices-and-new-logins)).
+
+  <p><a href="images/login-notice.png"><img src="images/login-notice.png" alt="A notice about a login on a new device" height="160"></a> <a href="images/erase-device.png"><img src="images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="160"></a></p>
+
 - **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a two-factor code) again after 10 minutes.
 
   <p><a href="images/admin-reauthentication.png"><img src="images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="160"></a></p>
 
-- **Android widgets:** all notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app.
+- **Android widgets:** all notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app, and tapping a link the browser.
 
   <p><a href="images/android-widget-all-notes.png"><img src="images/android-widget-all-notes.png" alt="The All notes widget" height="160"></a> <a href="images/android-widgets.png"><img src="images/android-widgets.png" alt="A Group widget and a Note widget" height="160"></a> <a href="images/android-widget-configure.png"><img src="images/android-widget-configure.png" alt="Choosing the note of a Note widget" height="160"></a></p>
 
@@ -155,7 +163,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Mcp:Enabled` | false | Lets users connect AI apps (see above). |
 | `Mcp:PublicUrl` | – | The server's public address, such as `https://notes.example.com`. Required when `Mcp:Enabled` is set. |
 | `Mcp:Clients:<client ID>:Name`, `RedirectUris`, `Secret` | – | More AI apps that may sign in with OAuth. `RedirectUris` is a list; `Secret` is optional. |
-| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
+| `Maintenance:IntervalInMinutes` | 60 | How often expired sessions, old notices, old deleted notes and groups, and the history versions beyond `History:KeepVersions` are removed. |
 | `Maintenance:KeepDeletedForDays` | 90 | How long deleted notes and groups are remembered for devices that haven't synced yet. A device that syncs later downloads everything again. A deleted note or group that still has history is remembered longer, until `History:KeepVersions` removes its last version. |
 | `Maintenance:Disable` | false | Turns maintenance off. |
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
@@ -180,7 +188,7 @@ Settings has a section for each topic, listed beside the open one, or on phones 
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
 - **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
 - **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
-- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions.
+- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions, where a [lost device](#lost-devices-and-new-logins) is logged out.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
 - **Sync:** the sync status, and the space the notes use on the device.
 - **About:** the versions of the server and the app.
@@ -205,6 +213,21 @@ From then on:
 If you lose the authenticator app, log in with a recovery code, turn two-factor authentication off with another one, and turn it on again with the new app. Without recovery codes, an admin can turn it off for you on the Admin page (the shield with a key in your row). An only admin who lost both sets `RESET_TWO_FACTOR` to their user name in the container's environment, recreates the container, logs in with the password alone, and removes the variable again.
 
 How the key is stored, and why encrypting the database matters for it, is in [Encrypting the database](#encrypting-the-database).
+
+### Lost devices and new logins
+
+**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it.
+- **A browser** deletes its notes the next time Notes is opened there with a connection.
+- **The Android app** does it also without being opened, when a widget refreshes in the background. It resets itself completely, the server's address included, and its widgets show that they are signed out. This needs version 1.6.0 of the app, with a widget placed and the refresh turned on.
+- **It can't reach everything:** a device that never goes online keeps its notes, and so does a browser where Notes wasn't opened for 30 days (`Auth:WebSessionDays`), because it has forgotten its login by then. The server waits for a year. Changes that the device hadn't synced are lost.
+
+A password change logs out all other devices too, but doesn't delete anything on them.
+
+**When someone logs in on a new device,** your other devices show a notice with the browser or the phone's name, its address and the time, within about a minute while Notes is open.
+- **It was me** closes the notice on all your devices.
+- **Log it out** ends that device's sessions and offers to change your password. If the device logs in again, the notice comes back.
+- The new device never sees the notice about itself, and can't close it for the others.
+- A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notice.
 
 ### Connecting an AI app
 
@@ -250,6 +273,7 @@ Formats are tags in a note's text or in a checklist entry: `${name}` opens one a
 | `pow` | `power` | | superscript |
 | `sub` | `subscript` | | subscript |
 | `code` | | | code, shown as typed |
+| `l` | `link` | a web address | a link (see [Links](#links)) |
 
 - A value follows a colon or an equals sign: `${c:red}warning${/c}`, `${size=3}Title${/size}`. Short and full names can be mixed (`${color:red}…${/c}`), and case doesn't matter.
 - The colours are red, orange, yellow, green, teal, blue, purple, pink, brown and grey, each with a shade for the light and the dark theme.
@@ -257,6 +281,23 @@ Formats are tags in a note's text or in a checklist entry: `${name}` opens one a
 - `${code}` shows everything up to the next `${/code}` as typed, tags included. With both tags alone on their lines it is a code block, with a Copy button.
 - A line of three or more hyphens and nothing else (`---`) is drawn as a separator line.
 - A tag that has no partner or isn't valid is shown as typed. Titles are never formatted.
+
+#### Links
+
+```
+https://example.com/test?key=value
+${l:https://example.com/a/very/long/address}the shop's ${b}opening hours${/b}${/l}
+```
+
+- An address that starts with `http://` or `https://` is a link by itself. The punctuation after it isn't part of it, nor is a closing bracket that it didn't open.
+- `${l:address}text${/l}` (or `${link:…}`) shows the text, and opens the address. The text may hold formats and span lines, but no slider, calculation, code block or other link.
+- The editor's **Link** button makes one from the selected text, and changes or removes the one the caret is in. It adds a missing `https://`.
+- Links work on the cards, in the editor's preview and in the labels of sliders. The editor's text fields, titles, code and the History page show them as text.
+- A click always opens a new tab, never the page you are on. The Android app and its widgets open the phone's browser, or the app you gave a site to, also for links to your own Notes server.
+- **Where a link goes** is shown by hovering over it, or by holding it on a phone. The widgets show the site after the text instead: "My bank (example.com)".
+- **A text that names another site** is replaced by "the link's text names another site", and can't be clicked. For `https://shop.example.com/…` the text may name `shop.example.com` or the domain above it, `example.com`, but not `example.org` or `other.example.com`. File names such as `report.pdf` are fine, but `readme.md` and `backup.zip` count as sites, because `.md` and `.zip` are real domain endings.
+- Only plain web addresses are links: no other schemes (`javascript:`, `file:`…), and no addresses with a user name, such as `https://bank.com@example.org`, which look like another site.
+- The opened site gets nothing from Notes: not your login (browsers send that only to your Notes server), and not the address of the page the link was on.
 
 #### Sliders and calculations
 
@@ -288,7 +329,7 @@ The app needs Android 15 or later. Each `android-v*` release tag builds a signed
 
 - **Server:** on its first start the app asks for the address of your Notes server, and checks that a Notes server answers there. To use another one later, open the app's Settings (Settings → This device → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`. A build can set a server to open without asking (`NotesServerUrl`, see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)).
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
-- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note. They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → This device changes it or turns it off). The refresh button on a widget refreshes it now.
+- **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note, or the link in the tapped line (a line with several links has a row for each under it). They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → This device changes it or turns it off). The refresh button on a widget refreshes it now.
 - **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
 
 ## Versions

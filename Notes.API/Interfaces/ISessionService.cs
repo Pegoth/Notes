@@ -17,13 +17,34 @@ public interface ISessionService
     string CookieName { get; }
 
     /// <summary>
-    ///     Creates a session with a new random token. Web and app sessions count as reauthenticated now.
+    ///     Creates the session of a login, with a new random token. It counts as reauthenticated now. A login on a device that the user hasn't used before leaves a
+    ///     notice for the user's other devices, and so does another login on a device whose notice wasn't answered with "it was me". An account's first login leaves none.
     /// </summary>
-    Task<SessionCreateResult> Create
+    /// <param name="userId">Who logged in.</param>
+    /// <param name="kind">Web or App.</param>
+    /// <param name="deviceName">The name that the app sends.</param>
+    /// <param name="userAgent">The browser's user agent.</param>
+    /// <param name="ipAddress">The client's address.</param>
+    /// <param name="deviceKnownSince">What the device's cookie says (<see cref="Services.KnownDeviceService.GetKnownSince" />), null for a new device.</param>
+    /// <param name="cancellationToken">Cancels the database access.</param>
+    Task<SessionCreateResult> CreateLogin
     (
         uint              userId,
         SessionKind       kind,
-        uint?             parentSessionId,
+        string?           deviceName,
+        string?           userAgent,
+        string?           ipAddress,
+        DateTime?         deviceKnownSince,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
+    ///     Creates the read-only session of an app's widgets, as a child of the app's session.
+    /// </summary>
+    Task<SessionCreateResult> CreateDevice
+    (
+        uint              userId,
+        uint              parentSessionId,
         string?           deviceName,
         string?           userAgent,
         string?           ipAddress,
@@ -41,7 +62,7 @@ public interface ISessionService
     /// <param name="token">The token from the cookie or the Authorization header.</param>
     /// <param name="type">Where the token came from. Sessions of other kinds aren't accepted.</param>
     /// <param name="cancellationToken">Cancels the database access.</param>
-    /// <returns>Null when the token is malformed, unknown, expired or of the wrong kind.</returns>
+    /// <returns>Null when the token is malformed, unknown, expired or of the wrong kind, and while its device is waiting to be erased.</returns>
     Task<SessionValidationResult?> Validate(string token, SessionTokenType type, CancellationToken cancellationToken);
 
     /// <summary>
@@ -55,6 +76,33 @@ public interface ISessionService
     /// </summary>
     /// <returns>The number of sessions matched (children not included).</returns>
     Task<int> Revoke(Expression<Func<SessionDbo, bool>> predicate, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Revokes all of the user's sessions, connected AI apps included, except those of devices that are waiting to be erased: without its session a device can't
+    ///     learn that it should delete its notes.
+    /// </summary>
+    /// <param name="userId">Whose sessions.</param>
+    /// <param name="exceptSessionId">Kept, with its child sessions.</param>
+    /// <param name="cancellationToken">Cancels the database access.</param>
+    /// <returns>The number of sessions revoked.</returns>
+    Task<int> RevokeAll(uint userId, uint? exceptSessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     Logs out a web or app session of the user, and keeps it for a year to tell its device to delete its notes. <see cref="Revoke" /> ends the wait.
+    /// </summary>
+    /// <returns>False when the user has no such session.</returns>
+    Task<bool> RequestErase(uint userId, uint sessionId, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     True when the token belongs to a device that is waiting to be erased. Only for tokens that <see cref="Validate" /> refused.
+    /// </summary>
+    Task<bool> IsEraseRequested(string token, SessionTokenType type, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     A device that was waiting to be erased deleted its notes: removes its sessions, and leaves a notice for the user's other devices.
+    /// </summary>
+    /// <returns>Whose device it was, or null when the token's device wasn't waiting (any more).</returns>
+    Task<uint?> ConfirmErase(string token, SessionTokenType type, CancellationToken cancellationToken);
 
     /// <summary>
     ///     Marks the session as reauthenticated now.

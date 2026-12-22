@@ -18,6 +18,7 @@ namespace Notes.API.Services;
 public class SyncService
 (
     NotesDbContext                 db,
+    NoticeService                  notices,
     TimeProvider                   time,
     IOptionsMonitor<HistoryConfig> historyConfig,
     ILogger<SyncService>           logger
@@ -25,7 +26,7 @@ public class SyncService
 {
     public const int DefaultMergeWithinMinutes = 10;
 
-    public async Task<SyncPullResponse?> Pull(uint userId, long since, CancellationToken cancellationToken)
+    public async Task<SyncPullResponse?> Pull(uint userId, uint sessionId, long since, CancellationToken cancellationToken)
     {
         using var activity = Telemetry.StartActivity("sync.pull");
 
@@ -73,7 +74,8 @@ public class SyncService
             Full       = full,
             Groups     = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
             Notes      = noteRows.Select(SyncMaps.ToData).ToArray(),
-            Dashboards = dashboardRows.Select(SyncMaps.ToData).ToArray()
+            Dashboards = dashboardRows.Select(SyncMaps.ToData).ToArray(),
+            Notices    = await notices.Get(userId, sessionId, cancellationToken)
         };
 
         activity?.SetTag("user.id", userId);

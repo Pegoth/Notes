@@ -51,6 +51,8 @@ public class UserDbo
 
     public virtual ICollection<DashboardDbo> Dashboards { get; set; } = [];
 
+    public virtual ICollection<NoticeDbo> Notices { get; set; } = [];
+
     public static string Normalize(string userName)
         => userName.Trim().ToUpperInvariant();
 }

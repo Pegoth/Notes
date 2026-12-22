@@ -117,7 +117,13 @@
         </template>
       </v-toolbar>
 
-      <NoteFormatBar v-model:preview="preview" :movable="movable" @format="applyFormat" @slider="openSliderDialog" />
+      <NoteFormatBar
+        v-model:preview="preview"
+        :movable="movable"
+        @format="applyFormat"
+        @link="openLinkDialog"
+        @slider="openSliderDialog"
+      />
 
       <v-divider />
 
@@ -155,6 +161,16 @@
     </v-card>
 
     <GroupNameDialog v-model="groupDialog" @save="addGroup" />
+
+    <LinkDialog
+      v-model="linkDialog"
+      :existing="linkInitial.existing"
+      :initial-address="linkInitial.address"
+      :initial-text="linkInitial.text"
+      @remove="removeLinkTags"
+      @save="saveLink"
+    />
+
     <SliderDialog v-model="sliderDialog" :initial-label="sliderLabel" :used-names="sliderNames" @insert="insertSlider" />
   </v-dialog>
 </template>
@@ -174,7 +190,7 @@
   import { useSyncStore } from "@/stores/sync.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
-  import { applyEdit, editedLength, insertLine, toggleFormat } from "@/utils/formatEdit.ts"
+  import { applyEdit, canHoldLink, editedLength, findLink, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
   import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
 
@@ -242,6 +258,11 @@
   const movable = computed(() => xs.value && model.value?.type === "Checklist")
   // The text field the format bar acts on: the text or a checklist entry, whichever had the focus last
   let formatTarget: HTMLTextAreaElement | undefined
+  // The link dialog, with what it starts from and the selection it is for
+  const linkDialog = ref(false)
+  const linkInitial = ref<{ existing: boolean, address: string, text?: string }>({ existing: false, address: "" })
+  let linkTarget: { textarea: HTMLTextAreaElement, start: number, end: number } | undefined
+
   // The slider creator, with the label it starts from, the names the note's sliders have, and where the slider goes
   const sliderDialog = ref(false)
   const sliderLabel = ref("")
@@ -586,6 +607,65 @@
     const edit = textarea && toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
     if (textarea && edit) {
       applyFormatEdit(textarea, edit)
+    }
+  }
+
+  // The link button: opens the link dialog for the link at the caret, or for a new one with the selection as its text
+  function openLinkDialog() {
+    const textarea = formatTextarea()
+    if (!textarea) {
+      return
+    }
+
+    const { value } = textarea
+    let { selectionStart: start, selectionEnd: end } = textarea
+    const link = findLink(value, start, end)
+    if (link) {
+      start = link.from
+      end = link.to
+      linkInitial.value = { existing: true, address: link.address, text: link.text }
+    } else {
+      // The spaces around the selection stay outside the link
+      const selected = value.slice(start, end)
+      start += selected.length - selected.trimStart().length
+      end = Math.max(start, end - (selected.length - selected.trimEnd().length))
+      if (!canHoldLink(value, start, end)) {
+        return
+      }
+
+      linkInitial.value = { existing: false, address: "", text: selected.trim() }
+    }
+
+    linkTarget = { textarea, start, end }
+    linkDialog.value = true
+  }
+
+  // The text field and the selection the link dialog was opened for; undefined when the field is gone
+  function takeLinkTarget() {
+    const target = linkTarget
+    linkTarget = undefined
+    if (!target?.textarea.isConnected || preview.value) {
+      return undefined
+    }
+
+    const { textarea } = target
+    const end = Math.min(target.end, textarea.value.length)
+    return { textarea, start: Math.min(target.start, end), end }
+  }
+
+  function saveLink(address: string, text: string) {
+    const target = takeLinkTarget()
+    const edit = target && insertLink(target.textarea.value, target.start, target.end, address, text)
+    if (edit) {
+      applyFormatEdit(target.textarea, edit)
+    }
+  }
+
+  function removeLinkTags() {
+    const target = takeLinkTarget()
+    const link = target && findLink(target.textarea.value, target.start, target.end)
+    if (link) {
+      applyFormatEdit(target.textarea, removeLink(link))
     }
   }
 

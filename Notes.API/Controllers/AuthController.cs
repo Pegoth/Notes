@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Notes.API.Authentication;
 using Notes.API.Controllers.Base;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
@@ -55,7 +56,11 @@ public class AuthController
         var ipAddress = HttpContext.GetClientIpAddress();
 
         // Strangers' failed logins don't lock out the devices that the user has logged in on
-        var isKnownDevice = user is not null && devices.IsKnown(Request, user.Id);
+        var deviceKnownSince = user is null
+                                   ? null
+                                   : devices.GetKnownSince(Request, user.Id);
+
+        var isKnownDevice = deviceKnownSince is not null;
 
         var check = await passwords.Check(db,
                                           user,
@@ -88,16 +93,16 @@ public class AuthController
         if (await twoFactor.IsEnabled(user.Id, cancellationToken) && await CheckCode(user.Id, request.Code, isKnownDevice, cancellationToken) is {} codeError)
             return codeError;
 
-        var session = await sessions.Create(user.Id,
-                                            request.Kind,
-                                            null,
-                                            request.DeviceName,
-                                            Request.Headers.UserAgent.ToString(),
-                                            ipAddress,
-                                            cancellationToken);
+        var session = await sessions.CreateLogin(user.Id,
+                                                 request.Kind,
+                                                 request.DeviceName,
+                                                 Request.Headers.UserAgent.ToString(),
+                                                 ipAddress,
+                                                 deviceKnownSince,
+                                                 cancellationToken);
 
         sessions.AppendCookie(Response, session.Token, session.ExpiresAt);
-        devices.Remember(Response, user.Id);
+        devices.Remember(Response, user.Id, session.DeviceKnownSince);
 
         logger.LogInformation("User {UserId} logged in with a {SessionKind} session {SessionId}.", user.Id, request.Kind, session.SessionId);
 
@@ -124,6 +129,35 @@ public class AuthController
         sessions.DeleteCookie(Response);
 
         logger.LogInformation("User {UserId} logged out of session {SessionId}.", UserId, sessionId);
+
+        return NoContent();
+    }
+
+    /// <summary>
+    ///     A device that got a 401 <c>DeviceErased</c> confirms that it deleted its notes, with its cookie or its widget's token. Ends its session, and tells the user's
+    ///     other devices. The answer is the same when there was nothing to confirm.
+    /// </summary>
+    [AllowAnonymous]
+    [HttpPost("Erased")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Erased(CancellationToken cancellationToken = default)
+    {
+        var deviceToken = SessionAuthenticationHandler.GetDeviceToken(Request);
+        var token       = deviceToken ?? Request.Cookies[sessions.CookieName];
+        var type = deviceToken is null
+                       ? SessionTokenType.Cookie
+                       : SessionTokenType.Device;
+
+        if (string.IsNullOrEmpty(token) || await sessions.ConfirmErase(token, type, cancellationToken) is not {} userId)
+            return NoContent();
+
+        if (deviceToken is null)
+        {
+            sessions.DeleteCookie(Response);
+            devices.Forget(Response, userId);
+        }
+
+        logger.LogInformation("A device of user {UserId} was erased.", userId);
 
         return NoContent();
     }

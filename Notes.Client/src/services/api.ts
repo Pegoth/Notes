@@ -38,12 +38,13 @@ import i18n from "@/plugins/i18n.ts"
 import router from "@/router"
 import { addAlert } from "@/services/alert.ts"
 import { ApiError } from "@/services/apiError.ts"
+import { eraseDevice } from "@/services/erase.ts"
 import { updateOutdatedClient } from "@/services/pwa.ts"
 import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 5
+export const PROTOCOL_VERSION = 6
 
 export { ApiError } from "@/services/apiError.ts"
 
@@ -51,6 +52,8 @@ declare module "axios" {
   interface AxiosRequestConfig {
     // Network errors, 5xx and 429 raise no alert (startup and background requests)
     background?: boolean
+    // An error code that raises no alert, because the caller handles it
+    expectedCode?: string
     // Set on the retry after a password prompt, so it is retried only once
     reauthenticated?: boolean
   }
@@ -88,6 +91,12 @@ async function handleError(error: unknown): Promise<AxiosResponse> {
 
   switch (response.status) {
     case 401: {
+      // Not awaited: the erase waits for the running sync, which may be waiting for this request
+      if (code === "DeviceErased") {
+        void eraseDevice()
+        throw apiError
+      }
+
       // Only a wrong login means something else than an ended session
       if (code !== "InvalidCredentials") {
         await onUnauthorized()
@@ -122,7 +131,10 @@ async function handleError(error: unknown): Promise<AxiosResponse> {
     throw apiError
   }
 
-  showError(code, response)
+  if (code === undefined || code !== config?.expectedCode) {
+    showError(code, response)
+  }
+
   throw apiError
 }
 
@@ -188,6 +200,10 @@ const authApi = {
   async logout() {
     await client.post("Auth/Logout")
   },
+  // By the cookie of the session that is waiting to be erased
+  async erased() {
+    await client.post("Auth/Erased", undefined, { background: true })
+  },
   async me() {
     const resp = await client.get<MeResponse>("Auth/Me", { background: true })
     return resp.data
@@ -209,8 +225,16 @@ const accountApi = {
     const resp = await client.get<SessionData[]>("Account/Sessions")
     return resp.data
   },
-  async revokeSession(id: number) {
-    await client.delete(`Account/Sessions/${id}`)
+  // erase: also deletes the notes stored on the device, the next time it is online
+  async revokeSession(id: number, erase = false) {
+    await client.delete(`Account/Sessions/${id}`, { params: erase ? { erase } : undefined })
+  },
+  // NotFound: it was answered on another device meanwhile
+  async noticeSeen(id: number) {
+    await client.post(`Account/Notices/${id}/Seen`, undefined, { expectedCode: "NotFound" })
+  },
+  async noticeLogOut(id: number) {
+    await client.post(`Account/Notices/${id}/LogOut`, undefined, { expectedCode: "NotFound" })
   },
   async logoutEverywhere() {
     await client.post("Account/LogoutEverywhere")

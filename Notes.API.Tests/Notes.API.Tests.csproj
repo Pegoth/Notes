@@ -31,6 +31,7 @@
     <ItemGroup>
         <Compile Include="..\Notes.Droid\Formatting\TextFormat.cs" Link="Droid\TextFormat.cs" />
         <Compile Include="..\Notes.Droid\Formatting\Calc.cs" Link="Droid\Calc.cs" />
+        <Compile Include="..\Notes.Droid\Formatting\LinkHost.cs" Link="Droid\LinkHost.cs" />
         <None Include="..\Notes.Client\src\utils\textFormat.cases.json" Link="Droid\textFormat.cases.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
     <!-- The sort key cases the SPA's keys are tested against -->

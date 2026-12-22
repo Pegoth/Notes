@@ -32,6 +32,10 @@ export interface NativeInfo {
   hasDeviceToken: boolean
   // 0 is off
   widgetRefreshMinutes: number
+  // The app takes openLink (since 1.6.0)
+  opensLinks?: boolean
+  // The app takes eraseDevice (since 1.6.0)
+  erasesDevice?: boolean
 }
 
 // Native → JS
@@ -40,13 +44,14 @@ type IncomingMessage = ({ type: "hello" } & NativeInfo) |
   { type: "openNote" | "openGroup", id: string }
 
 // JS → native
-type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "openNativeSettings" } |
+type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "eraseDevice" | "openNativeSettings" } |
   // The local data for the widgets; pending: the server doesn't have every local change yet
   { type: "snapshot", pending: boolean, data: WidgetResponse } |
   { type: "setDeviceToken", sessionId: number, token: string } |
   { type: "theme", dark: boolean } |
   { type: "locale", locale: string } |
   { type: "setWidgetRefresh", minutes: number } |
+  { type: "openLink", address: string } |
   // While the note dialog is open, Back closes it
   { type: "noteDialog", open: boolean }
 
@@ -189,11 +194,37 @@ export function clearNativeDeviceToken() {
   setHasDeviceToken(false)
 }
 
+/**
+ * The notes of this page were deleted because the user erased the device: the app forgets everything too, the server address included. One that can't yet
+ * forgets the widgets' data.
+ */
+export async function eraseNativeApp() {
+  const info = await getNativeInfo()
+  if (info?.erasesDevice) {
+    post({ type: "eraseDevice" })
+  } else {
+    clearNativeDeviceToken()
+  }
+}
+
 export function setWidgetRefresh(minutes: number) {
   post({ type: "setWidgetRefresh", minutes })
   if (nativeInfo.value) {
     nativeInfo.value = { ...nativeInfo.value, widgetRefreshMinutes: minutes }
   }
+}
+
+/**
+ * Opens a link of a note in the phone's browser, those to this server too.
+ * @returns False in a browser, and in an app that can't: the page then opens it itself.
+ */
+export function openNativeLink(address: string): boolean {
+  if (!nativeInfo.value?.opensLinks) {
+    return false
+  }
+
+  post({ type: "openLink", address })
+  return true
 }
 
 /**

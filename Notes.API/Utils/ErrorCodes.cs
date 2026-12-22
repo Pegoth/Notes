@@ -11,9 +11,14 @@ public static class ErrorCodes
     public const string InvalidRequest = nameof(InvalidRequest);
 
     /// <summary>
-    ///     The session is missing, expired or revoked. The only meaning of a 401.
+    ///     The session is missing, expired or revoked. With <see cref="DeviceErased" /> the only meaning of a 401.
     /// </summary>
     public const string Unauthorized = nameof(Unauthorized);
+
+    /// <summary>
+    ///     The session was logged out, and its device should delete its notes and confirm it (<c>POST /api/Auth/Erased</c>).
+    /// </summary>
+    public const string DeviceErased = nameof(DeviceErased);
 
     /// <summary>
     ///     The session is valid but not allowed to do this.

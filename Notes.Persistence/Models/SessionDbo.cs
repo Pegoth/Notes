@@ -42,6 +42,18 @@ public class SessionDbo
 
     public DateTime? ReauthenticatedAt { get; set; }
 
+    /// <summary>
+    ///     When the user first logged in on this session's device, as far as its cookie tells. Null for sessions from before login notices, which count as older.
+    ///     The device's <see cref="NoticeDbo" /> has the same time.
+    /// </summary>
+    public DateTime? DeviceKnownSince { get; set; }
+
+    /// <summary>
+    ///     Set while the device is waiting to be erased: the session no longer works, it only tells the device to delete its notes. The widget session of an app
+    ///     session waits with it.
+    /// </summary>
+    public DateTime? EraseRequestedAt { get; set; }
+
     public virtual UserDbo? User { get; set; }
 
     public virtual SessionDbo? ParentSession { get; set; }

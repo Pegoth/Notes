@@ -441,15 +441,7 @@ public sealed class MainActivity : Activity
             if (url is null || !request!.IsForMainFrame || activity.IsAppUrl(url))
                 return false;
 
-            try
-            {
-                activity.StartActivity(new Intent(Intent.ActionView, request!.Url));
-            }
-            catch (ActivityNotFoundException)
-            {
-                Log.Warn(LogTag, $"Nothing can open {url}");
-            }
-
+            LinkOpener.Open(activity, url);
             return true;
         }
 

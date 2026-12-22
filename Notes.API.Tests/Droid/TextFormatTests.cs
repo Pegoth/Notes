@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Notes.Droid.Formatting;
 
@@ -23,6 +24,21 @@ public class TextFormatTests
 
         Assert.Equal(expected, actual);
     }
+
+    public static TheoryData<string, string, bool> LinkTexts => new(Cases.GetProperty("linkTexts").EnumerateArray().Select(c => (c.GetProperty("link").GetString()!, c.GetProperty("text").GetString()!, c.GetProperty("fits").GetBoolean())));
+
+    [Theory]
+    [MemberData(nameof(LinkTexts))]
+    public void Parse_HidesTheTextThatNamesAnotherSite(string link, string text, bool fits)
+        => Assert.Equal(new()
+                        {
+                            Text = fits
+                                       ? text
+                                       : "",
+                            Link     = link,
+                            Mismatch = !fits
+                        },
+                        Assert.Single(TextFormat.Parse($"${{l:{link}}}{text}${{/l}}")) with { Scripts = [] });
 
     private static JsonElement LoadCases()
     {
@@ -90,6 +106,12 @@ public class TextFormatTests
         if (run.Fallback is {} fallback)
             properties["fallback"] = fallback;
 
+        if (run.Link is {} link)
+            properties["link"] = link;
+
+        if (run.Mismatch)
+            properties["mismatch"] = "True";
+
         return JsonSerializer.Serialize(properties);
     }
 
@@ -117,7 +139,7 @@ public class TextFormatTests
     [InlineData("${calc:1/0}${/calc}!", "!")]
     public void Resolve_HidesSlidersAndCalculates(string text, string expected)
     {
-        var runs = TextFormat.Resolve(TextFormat.Parse(text), new Dictionary<string, double> { ["x"] = 5 }, ",", "ERR");
+        var runs = TextFormat.Resolve(TextFormat.Parse(text), new Dictionary<string, double> { ["x"] = 5 }, ",", "ERR", "LINK");
 
         Assert.Equal(expected, string.Concat(runs.Select(run => run.Text)));
         Assert.All(runs, run => Assert.True(run is { Slider: null, Calc: null, Fallback: null }));
@@ -134,6 +156,46 @@ public class TextFormatTests
     public void IsSliderOnly_TakesASliderAlone(string text, bool expected)
         => Assert.Equal(expected, TextFormat.IsSliderOnly(text));
 
+    // Links in [ ], the site after one in < >
+    [Theory]
+    [InlineData("a", "a")]
+    [InlineData("see https://a.hu/x.", "see [https://a.hu/x].")]
+    [InlineData("${l:https://a.hu/x}My bank${/l}!", "[My bank< (a.hu)>]!")]
+    [InlineData("${l:https://a.hu/x}My bank ${/l}!", "[My bank <(a.hu)>]!")]
+    [InlineData("${l:https://www.a.hu:81/x}A.hu page${/l}", "[A.hu page]")]
+    [InlineData("${l:https://shop.a.hu}a.hu${/l}", "[a.hu< (shop.a.hu)>]")]
+    [InlineData("${l:https://a.hu}My ${b}ba${/b}nk${/l}", "[My bank< (a.hu)>]")]
+    [InlineData("${l:https://a.hu}${b}a.${/b}hu${/l}", "[a.hu]")]
+    [InlineData("${l:https://a.hu}My\n\n \nbank${/l}\n", "[My< (a.hu)>]\n\n \n[bank< (a.hu)>]\n")]
+    [InlineData("${l:https://a.hu}x\n---\ny${/l}", "[x< (a.hu)>]\n---\n[y< (a.hu)>]")]
+    [InlineData("${l:https://a.hu}x${/l}${l:https://b.hu}y${/l}", "[x< (a.hu)>][y< (b.hu)>]")]
+    public void AddHosts_NamesTheSiteOfEachLink(string text, string expected)
+    {
+        var     shown = new StringBuilder();
+        string? link  = null;
+        foreach (var run in TextFormat.AddHosts(TextFormat.Parse(text)))
+        {
+            if (run.Link != link)
+                shown.Append(link is null
+                                 ? ""
+                                 : "]")
+                     .Append(run.Link is null
+                                 ? ""
+                                 : "[");
+
+            link = run.Link;
+            shown.Append(run.Host
+                             ? $"<{run.Text}>"
+                             : run.Text);
+        }
+
+        Assert.Equal(expected,
+                     shown.Append(link is null
+                                      ? ""
+                                      : "]")
+                          .ToString());
+    }
+
     [Fact]
     public void Colors_And_Sizes_MatchTheSpa()
     {
@@ -142,6 +204,7 @@ public class TextFormatTests
                           .ToDictionary(p => p.Name, p => (p.Value.GetProperty("light").GetString()!, p.Value.GetProperty("dark").GetString()!));
 
         Assert.Equal(colors, TextFormat.Colors);
+        Assert.Equal(Cases.GetProperty("fileTypes").EnumerateArray().Select(t => t.GetString()!).Order(), LinkHost.FileTypes.Order());
         Assert.Equal(Cases.GetProperty("sizes").EnumerateArray().Select(s => s.GetSingle()), TextFormat.Sizes);
     }
 
@@ -161,7 +224,8 @@ public class TextFormatTests
         var lines = TextFormat.SplitLines(TextFormat.Resolve(TextFormat.Parse("${slider:x/1/5/10}\n${code}\n${calc:x}\n${/code}"),
                                                              new Dictionary<string, double> { ["x"] = 5 },
                                                              ".",
-                                                             "ERR"));
+                                                             "ERR",
+                                                             "LINK"));
 
         Assert.Equal(["${calc:x}"], lines.Select(line => string.Join("|", line.Select(run => run.Text))));
         Assert.Equal(FormatCode.Block, Assert.Single(lines[0]).Code);
@@ -170,10 +234,21 @@ public class TextFormatTests
     [Fact]
     public void Resolve_KeepsTheStyleOfACalculation()
     {
-        var run = Assert.Single(TextFormat.Resolve(TextFormat.Parse("${b}${calc:2*3}${/b}"), new Dictionary<string, double>(), ".", "ERR"));
+        var run = Assert.Single(TextFormat.Resolve(TextFormat.Parse("${b}${calc:2*3}${/b}"), new Dictionary<string, double>(), ".", "ERR", "LINK"));
 
         Assert.Equal("6", run.Text);
         Assert.True(run.Bold);
+    }
+
+    [Fact]
+    public void Resolve_ShowsAnErrorForALinkThatNamesAnotherSite()
+    {
+        var runs = TextFormat.Resolve(TextFormat.Parse("a ${l:https://a.hu}b.hu${/l} ${l:https://a.hu}c${/l}"), new Dictionary<string, double>(), ".", "ERR", "LINK");
+
+        Assert.Equal(["a ", "LINK", " ", "c"], runs.Select(run => run.Text));
+        Assert.Equal([null, null, null, "https://a.hu"], runs.Select(run => run.Link));
+        Assert.Equal([false, true, false, false], runs.Select(run => run.Mismatch));
+        Assert.Equal(runs, TextFormat.AddHosts(runs).Where(run => !run.Host));
     }
 
     [Fact]

@@ -126,6 +126,9 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                     await WidgetCache.ClearAsync(activity);
                     await WidgetRenderer.UpdateAllAsync(activity);
                     break;
+                case MessageTypes.EraseDevice:
+                    await DeviceEraser.EraseAsync(activity);
+                    break;
                 case MessageTypes.Theme when incoming.Dark is {} dark:
                     var themeChanged = settings.IsDarkTheme != dark;
                     settings.IsDarkTheme = dark;
@@ -155,6 +158,9 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                     break;
                 case MessageTypes.NoteDialog when incoming.Open is {} open:
                     activity.RunOnUiThread(() => activity.SetNoteDialogOpen(open));
+                    break;
+                case MessageTypes.OpenLink when incoming.Address is {} address:
+                    activity.RunOnUiThread(() => LinkOpener.Open(activity, address));
                     break;
                 default:
                     Log.Debug(MainActivity.LogTag, $"Unhandled bridge message: {incoming?.Type}");

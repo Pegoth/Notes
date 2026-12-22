@@ -115,7 +115,7 @@ public class TwoFactorController
             return Changed();
 
         var revoked = request.LogOutOtherSessions
-                          ? await sessions.Revoke(s => s.UserId == userId && s.Id != sessionId && s.ParentSessionId != sessionId, cancellationToken)
+                          ? await sessions.RevokeAll(userId, sessionId, cancellationToken)
                           : 0;
 
         logger.LogInformation("User {UserId} turned on two-factor authentication. Revoked {Count} other sessions.", userId, revoked);

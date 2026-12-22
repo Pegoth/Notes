@@ -115,7 +115,7 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
   - Starting it is most of a test's time, so it is kept cheap: a plain database starts as a copy of one migrated and seeded once per test run (a database with a key, or a file the test made, starts as it is), and passwords are hashed with one iteration instead of 100,000.
   - All tests run in parallel, those of one class too (`parallelMode` in `xunit.runner.json`), so a test shares nothing with another: no static state, and no clearing of every SQLite connection pool.
 - `Infrastructure/` has the helpers: `Changes` builds sync change bodies, `TestExtensions` has `Push`, `Pull` and `CreateUser`, `ConnectorExtensions` signs AI apps in (`Connect`, `CreateAccessToken`), `TwoFactorExtensions` turns two-factor authentication on and plays the authenticator app, and `McpSession` calls the tools through the SDK's own client.
-- `Droid/` compiles three files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
+- `Droid/` compiles four files of the Android app in as links, because a `net11.0` project can't reference an Android one: the text format parser (`TextFormat.cs`), the check of links (`LinkHost.cs`), the calculator (`Calc.cs`) and the update choice (`UpdateSelection.cs`).
 - The tests use `xunit.v3.mtp-off`: plain `xunit.v3` 4.x brings Microsoft Testing Platform v2, and `dotnet test` then fails with "Testing with VSTest target is no longer supported".
 - Test requests have no remote address, so all anonymous requests of one test share one rate-limit partition (10 a second, 10 logins a minute). Keep a test under 10 logins; turning two-factor authentication on or off and reauthenticating count too.
 - `Guid.CreateVersion7()` ids made in the same millisecond aren't ordered: sort both sides before comparing lists of ids.
@@ -124,7 +124,7 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 - `fake-indexeddb` stands in for IndexedDB, so the Dexie code runs as is.
 - The merge, key and tree logic is pure and tested with tables. The sync engine runs against `src/test/fakeSyncServer.ts`, an in-memory copy of the server's sync rules: keep it in step when those rules change.
 - There is no `window`: code that adds global listeners must be safe to construct and stop without them.
-- `src/utils/textFormat.cases.json` holds the cases both text format parsers and both calculators (TypeScript and C#) are tested against. Add a case there for any rule change, not to either test. `src/sync/keys.cases.json` does the same for the sort keys of `sync/keys.ts` and the server's `SortKeys.cs`.
+- `src/utils/textFormat.cases.json` holds the cases both text format parsers, link checks and calculators (TypeScript and C#) are tested against. Add a case there for any rule change, not to either test. `src/sync/keys.cases.json` does the same for the sort keys of `sync/keys.ts` and the server's `SortKeys.cs`.
 
 **CI** (`build_deploy.yml`) runs the server tests and the client's lint, type-check and tests before it builds the image.
 
@@ -202,6 +202,7 @@ Install it with the Visual Studio Installer (Visual Studio 2026 → Modify → "
 - Logs: `adb logcat -s Notes:V WebConsole:V AndroidRuntime:E` (task `android: logcat`). The page's JavaScript: `chrome://inspect` (Debug builds only; the app must be in the foreground).
 - Widgets: `adb shell dumpsys appwidget` lists the placed ones, and `adb shell dumpsys jobscheduler link.pegoth.notes` shows job 1 (the periodic refresh) and job 2 (the refresh button). `adb shell cmd jobscheduler run -f link.pegoth.notes 1` runs the refresh now.
 - `-t:Install` and `-t:Run` force-stop the app after installing, which cancels its jobs until a widget updates. To test what an update does, install a Release APK with `adb install -r` instead (a Debug APK keeps its assemblies outside the APK and crashes when installed that way).
+- Erasing the device (Settings → Sessions on another device) also deletes the assemblies of a Debug build, which live outside its APK, so the app no longer starts: install it again. A Release build starts as after a fresh install.
 - An APK signed with another key can't update the installed one: Android uninstalls first, which removes the login and the placed widgets. Debug builds are signed with the machine's debug keystore, CI builds with the release keystore.
 - Release builds (`dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android`, with the signing properties of `android.yml` for a signed APK) are trimmed and not debuggable: use logcat and screenshots. They have no server unless built with `-p:NotesServerUrl=...`, so a fresh install asks for one.
 - Airplane mode doesn't cut an emulator off from the PC, because `adb reverse` runs over adb. To make the server unreachable, remove the reverse (`adb reverse --remove tcp:9851`).
@@ -276,6 +277,7 @@ $env:NUGET_PASS = "<token>"; docker build --build-arg NUGET_USER=<github user> -
 - **A fresh clone's `bun run build` fails type-check once:** type-check runs in parallel with the build that generates the `.d.ts` files. The generated files are committed, so this only happens when they are missing; run it again.
 - **The dev server reloads the page, or logs "504 (Outdated Optimize Dep)":** Vite is optimizing a newly used dependency. A click in flight can be lost; the reloaded page may log `onScopeDispose()` or "Missing ref owner context" once. A clean reload doesn't.
 - **"Property X was accessed during render but is not defined"** for a function that exists: hot reload compiled the template against the old script. Restart `bun dev`.
+- **The Android app crashes in `MainActivity.OnCreate` with a `NullReferenceException`:** after an incremental build the compiled resource ids can differ from the installed ones, so `FindViewById` finds nothing. Run `dotnet build Notes.Droid/Notes.Droid.csproj -t:Clean -f net11.0-android`, then install again.
 - **Chromium logs "Failed to load resource"** for every 4xx and 5xx response. Those are expected when testing error paths.
 - **Git Bash** turns MSBuild's `/p:Name=value` into a path: write `-p:Name=value`. It also rewrites `/sdcard/...` arguments for `adb`: set `MSYS_NO_PATHCONV=1`.
 - **Windows PowerShell 5.1** wraps arrays parsed by `ConvertFrom-Json` as `{"value": [...], "Count": n}` when they are serialized again; run `Remove-TypeData System.Array` first when comparing JSON.

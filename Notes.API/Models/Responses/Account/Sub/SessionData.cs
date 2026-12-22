@@ -29,4 +29,9 @@ public class SessionData
     ///     The app session that created this device session.
     /// </summary>
     public uint? ParentSessionId { get; set; }
+
+    /// <summary>
+    ///     Set while the device is waiting to be erased. It is logged out already.
+    /// </summary>
+    public DateTime? EraseRequestedAt { get; set; }
 }

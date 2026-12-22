@@ -16,7 +16,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221185914_DashboardDrawer";
+    public override string LastMigrationId => "20261222152214_Notices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -280,6 +280,48 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("NoteEntries");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.NoticeDbo", b =>
+            {
+                b.Property<uint>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DeviceName")
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IpAddress")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RejectedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UpdatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("UserAgent")
+                    .HasMaxLength(512)
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("Notices");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
             {
                 b.Property<uint>("UserId")
@@ -304,8 +346,14 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("DeviceKnownSince")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("DeviceName")
                     .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("EraseRequestedAt")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("ExpiresAt")
@@ -935,6 +983,17 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Note");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.NoticeDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithMany("Notices")
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.TwoFactorDbo", "TwoFactor")
@@ -1094,6 +1153,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Groups");
 
                 b.Navigation("Notes");
+
+                b.Navigation("Notices");
 
                 b.Navigation("Sessions");
 

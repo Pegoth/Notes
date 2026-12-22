@@ -82,6 +82,11 @@
           <code class="format-help__code format-help__lines d-block mb-2">{{ codeExample }}</code>
           <div class="format-help__lines"><FormattedText :text="codeExample" /></div>
 
+          <h3 class="text-title-medium mt-4">{{ t("link") }}</h3>
+
+          <p class="mb-2">{{ t("linkText") }}</p>
+          <p>{{ t("linkSite") }}</p>
+
           <h3 class="text-title-medium mt-4">{{ t("slider") }}</h3>
 
           <p class="mb-2">{{ t("sliderText") }}</p>
@@ -141,7 +146,8 @@
     size: { value: "2", example: "${s:2}size 2${/s}" },
     power: { example: "a${pow}2${/pow}" },
     subscript: { example: "H${sub}2${/sub}O" },
-    code: { example: "${code}x = 1${/code}" }
+    code: { example: "${code}x = 1${/code}" },
+    link: { value: "https://example.com", example: "${l:https://example.com}link${/l}" }
   }
 
   const rows = (Object.keys(examples) as FormatCommand[]).map(command => {
@@ -207,7 +213,8 @@
     "size": "Size (0–4, 1 is normal)",
     "power": "Superscript",
     "subscript": "Subscript",
-    "code": "Code"
+    "code": "Code",
+    "link": "Link"
   },
   "colors": "Colors",
   "sizes": "Sizes",
@@ -217,6 +224,9 @@
   "below": "Below",
   "code": "Code",
   "codeText": "Code is shown as typed, in a font whose characters are all equally wide: tags and hyphens inside it stay text. When its two tags are alone on their lines, it is a box of its own with a Copy button.",
+  "link": "Links",
+  "linkText": "An address that starts with http:// or https:// is a link by itself. The link tags show another text for an address; the text may be formatted, but can't hold a slider, a calculation, a code box or another link. Links open in a new tab, or in the browser from the Android app. Hover over a link, or hold it on a phone, to see its address. The Link button creates one, and changes the one the cursor is in.",
+  "linkSite": "When the text of a link names another site than its address, a message is shown instead of the text. The text may name the same site or the one above it: example.com for https://shop.example.com. File names such as readme.md may count as a site.",
   "slider": "Sliders and calculations",
   "sliderText": "A slider sets a number of the note. Its tag holds the number's name (letters, digits and _, starting with a letter), the smallest, the default and the largest value, and the step, which is 1 when left out, separated by slashes. Numbers take a decimal point. Text up to a closing tag on the same line is its label, which may hold formats and calculations. The slider takes a line of its own. The Slider button of the format bar creates one.",
   "calcText": "A calculation shows the result of a formula, which can use the sliders of the note by name: numbers, + - * / ^, parentheses, and round, floor, ceil, min, max and abs, with commas between arguments (round's second argument is the number of decimals). The result shows at most 2 decimals. Text up to a closing tag on the same line is shown instead when the formula fails, such as when it divides by zero.",
@@ -259,7 +269,8 @@
     "size": "Méret (0–4, az 1 a normál)",
     "power": "Felső index",
     "subscript": "Alsó index",
-    "code": "Kód"
+    "code": "Kód",
+    "link": "Link"
   },
   "colors": "Színek",
   "sizes": "Méretek",
@@ -269,6 +280,9 @@
   "below": "Lent",
   "code": "Kód",
   "codeText": "A kód úgy jelenik meg, ahogy begépelte, egyforma szélességű betűkkel: a benne lévő címkék és kötőjelek szövegek maradnak. Ha a két címkéje külön sorban áll, saját keretet kap Másolás gombbal.",
+  "link": "Linkek",
+  "linkText": "A http:// vagy https:// kezdetű cím magától is link. A link címkéivel más szöveg jeleníthető meg egy címhez; a szöveg formázható, de nem lehet benne csúszka, számítás, keretes kód vagy másik link. A linkek új lapon nyílnak meg, az Android-alkalmazásból pedig a böngészőben. A link címe akkor látszik, ha fölé viszi az egeret, vagy telefonon nyomva tartja. A Link gomb létrehoz egyet, vagy módosítja azt, amelyikben a kurzor áll.",
+  "linkSite": "Ha a link szövege más oldalt nevez meg, mint a címe, a szöveg helyett egy üzenet jelenik meg. A szöveg megnevezheti ugyanazt az oldalt vagy a felette állót: https://shop.example.com esetén example.com. Az olyan fájlnevek, mint a readme.md, oldalnak számíthatnak.",
   "slider": "Csúszkák és számítások",
   "sliderText": "A csúszka a jegyzet egy számát állítja. A címkéjében perjelekkel elválasztva áll a szám neve (betűk, számjegyek és _, betűvel kezdve), a legkisebb, az alap- és a legnagyobb érték, valamint a lépésköz, amely elhagyva 1. A számokban tizedespont áll. Az ugyanabban a sorban lévő záró címkéig tartó szöveg a felirata, amelyben formázás és számítás is lehet. A csúszka saját sort kap. A formázósáv Csúszka gombjával is létrehozható.",
   "calcText": "A számítás egy képlet eredményét mutatja, amely név szerint használhatja a jegyzet csúszkáit: számok, + - * / ^, zárójelek, valamint round, floor, ceil, min, max és abs, az argumentumok között vesszővel (a round második argumentuma a tizedesjegyek száma). Az eredmény legfeljebb 2 tizedesjegyet mutat. Az ugyanabban a sorban lévő záró címkéig tartó szöveg jelenik meg helyette, ha a képlet hibás, például ha nullával oszt.",

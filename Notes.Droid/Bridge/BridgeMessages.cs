@@ -20,12 +20,14 @@ public static class MessageTypes
     public const string Snapshot           = "snapshot";
     public const string SetDeviceToken     = "setDeviceToken";
     public const string ClearDeviceToken   = "clearDeviceToken";
+    public const string EraseDevice        = "eraseDevice";
     public const string Theme              = "theme";
     public const string Locale             = "locale";
     public const string SetWidgetRefresh   = "setWidgetRefresh";
     public const string LoggedIn           = "loggedIn";
     public const string OpenNativeSettings = "openNativeSettings";
     public const string NoteDialog         = "noteDialog";
+    public const string OpenLink           = "openLink";
     #endregion
 }
 
@@ -57,6 +59,9 @@ public sealed class IncomingMessage
 
     // noteDialog
     public bool? Open { get; set; }
+
+    // openLink
+    public string? Address { get; set; }
 }
 
 /// <summary>
@@ -74,6 +79,12 @@ public sealed class HelloMessage
     public required bool HasDeviceToken { get; set; }
 
     public required int WidgetRefreshMinutes { get; set; }
+
+    // The app takes openLink (since 1.6.0). Without it the SPA leaves its links to the WebView, which keeps those of the server inside the app.
+    public bool OpensLinks { get; set; } = true;
+
+    // The app takes eraseDevice (since 1.6.0). Without it the SPA only signs the widgets out.
+    public bool ErasesDevice { get; set; } = true;
 }
 
 /// <summary>

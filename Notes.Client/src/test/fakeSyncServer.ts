@@ -11,6 +11,7 @@ import type {
   NoteData,
   NoteSnapshotData,
   NoteSyncResultData,
+  NoticeData,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -33,6 +34,8 @@ export class FakeSyncServer {
   readonly groups = new Map<string, GroupData>()
   readonly notes = new Map<string, NoteData>()
   readonly dashboards = new Map<string, DashboardData>()
+  // Sent with every pull
+  notices: NoticeData[] = []
   // Every push received, in order
   readonly pushes: SyncPushRequest[] = []
   // Returns an error code to reject a note change
@@ -58,7 +61,7 @@ export class FakeSyncServer {
     const rows = <T extends { revision: number, deleted: boolean }>(values: Iterable<T>) =>
       [...values].filter(row => full ? !row.deleted : row.revision > since).toSorted((a, b) => a.revision - b.revision)
 
-    return structuredClone({ cursor: this.revision, full, groups: rows(this.groups.values()), notes: rows(this.notes.values()), dashboards: rows(this.dashboards.values()) })
+    return structuredClone({ cursor: this.revision, full, groups: rows(this.groups.values()), notes: rows(this.notes.values()), dashboards: rows(this.dashboards.values()), notices: this.notices })
   }
 
   push(request: SyncPushRequest, sessionId = 1): SyncPushResponse {

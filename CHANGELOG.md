@@ -6,6 +6,19 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.15.0: server and web app (2026-12-22)
+
+- **Links** (server and web app): web addresses in notes can be clicked, and `${l:address}text${/l}` shows another text for one. The editor's new Link button makes, changes and removes them. Links open in a new tab. Hovering over a link, or holding it on a phone, shows its address. A text that names another site than the address is replaced by an error. AI apps are told about the tag.
+- **Erase a lost device** (server and web app): logging out another device in Settings, Account can also delete the notes stored on it. A browser does it the next time Notes is opened there online; the Android app (from 1.6.0) also in the background, when a widget refreshes, and resets itself. Until then the device is listed as waiting to be erased.
+- **Notices about new logins** (server and web app): when someone logs in on a device you haven't used before, your other devices show its name, address and time. "It was me" closes the notice, and "Log it out" ends that device's sessions and offers to change your password. The new device can't hide the notice.
+- **Before updating:** open pages update themselves (the sync protocol is now 6).
+- **Fixed** (web app): on phones, a tooltip no longer opens when a scroll starts on its button.
+
+## Android app 1.6.0 (2026-12-22)
+
+- **Links:** links in notes open in the phone's default browser, those to your own server included. In the widgets a tap on a line with a link opens it, and a line with several links has a row for each under it. A widget shows the site after a link whose text doesn't name it.
+- **Erase a lost device:** a phone logged out with "Also delete the notes stored on it" deletes its notes and its login, and forgets the server's address, also without being opened when a widget is placed and refreshes in the background. The widgets then show that they are signed out. Needs server 1.15.0.
+
 ## 1.14.1: server and web app (2026-12-22)
 
 - **Admins can't change themselves on the Admin page** (server and web app): their own user name and password change only in Settings, with the current password. Before, a two-factor code alone was enough to set a new password through the API.

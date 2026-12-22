@@ -125,6 +125,9 @@ public sealed class WidgetRefreshJob : JobService
                         await WidgetRenderer.UpdateAllAsync(context);
 
                     return false;
+                case HttpStatusCode.Unauthorized when await IsDeviceErasedAsync(response, cancellationToken):
+                    await DeviceEraser.EraseAsync(context);
+                    return false;
                 case HttpStatusCode.Unauthorized:
                     // The device session was revoked or expired: the widgets show the signed-out state until the app mints a new token
                     if (settings.ClearDeviceToken(token))
@@ -137,6 +140,19 @@ public sealed class WidgetRefreshJob : JobService
                 default:
                     return (int) response.StatusCode >= 500;
             }
+        }
+    }
+
+    private static async Task<bool> IsDeviceErasedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var error = await response.Content.ReadFromJsonAsync(NotesJsonContext.Default.ErrorResponse, cancellationToken);
+            return error?.Code == ErrorResponse.DeviceErased;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 }

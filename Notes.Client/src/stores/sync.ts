@@ -1,9 +1,11 @@
 /* eslint-disable unicorn/no-this-outside-of-class */
+import type { NoticeData } from "@/models/api.ts"
 import { defineStore } from "pinia"
 import { closeDatabase, countUnsynced, currentDatabase, deleteDatabase, openDatabase } from "@/db/database.ts"
 import i18n, { type SupportedLanguages } from "@/plugins/i18n.ts"
 import { useApi } from "@/services/api.ts"
 import { useNotesStore } from "@/stores/notes.ts"
+import { useSessionStore } from "@/stores/session.ts"
 import { useSlidersStore } from "@/stores/sliders.ts"
 import { SyncEngine, type SyncStatus } from "@/sync/engine.ts"
 
@@ -17,6 +19,11 @@ const conflictSuffixes: Record<SupportedLanguages, string> = {
 let engine: SyncEngine | undefined
 let firstRun: Promise<boolean> | undefined
 
+// A notice comes back with a new time when its device logs in again
+function isSameNotice(a: Pick<NoticeData, "id" | "at">, b: Pick<NoticeData, "id" | "at">) {
+  return a.id === b.id && a.at === b.at
+}
+
 /**
  * Runs the sync engine for the signed-in user and publishes its state.
  */
@@ -26,8 +33,19 @@ export const useSyncStore = defineStore("sync", {
     userId: undefined as number | undefined,
     status: "idle" as SyncStatus,
     // The error code of the last failed run, when the server sent one
-    errorCode: undefined as string | undefined
+    errorCode: undefined as string | undefined,
+    // As of the last pull
+    notices: [] as NoticeData[]
   }),
+  getters: {
+    /**
+     * The notices that weren't answered on this device yet, oldest first.
+     */
+    openNotices(): NoticeData[] {
+      const { hiddenNotices } = useSessionStore()
+      return this.notices.filter(notice => !hiddenNotices.some(hidden => isSameNotice(hidden, notice)))
+    }
+  },
   actions: {
     /**
      * Opens the user's local data and starts syncing it.
@@ -53,6 +71,11 @@ export const useSyncStore = defineStore("sync", {
         onState: state => {
           this.status = state.status
           this.errorCode = state.errorCode
+        },
+        onNotices: notices => {
+          const session = useSessionStore()
+          this.notices = notices
+          session.hiddenNotices = session.hiddenNotices.filter(hidden => notices.some(notice => isSameNotice(hidden, notice)))
         }
       })
 
@@ -101,10 +124,11 @@ export const useSyncStore = defineStore("sync", {
       return countUnsynced(currentDatabase())
     },
     /**
-     * Deletes the signed-in user's local data (logout).
+     * Deletes the signed-in user's local data (logout, or the device is erased).
+     * @param ofUser Whose data, when it may be closed already.
      */
-    async deleteLocalData() {
-      const userId = this.userId
+    async deleteLocalData(ofUser?: number) {
+      const userId = ofUser ?? this.userId
       await engine?.dispose()
       this.stop()
       if (userId !== undefined) {

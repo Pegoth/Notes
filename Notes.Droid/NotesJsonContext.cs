@@ -12,6 +12,7 @@ namespace Notes.Droid;
 [JsonSerializable(typeof(OpenMessage))]
 [JsonSerializable(typeof(SignalMessage))]
 [JsonSerializable(typeof(InfoResponse))]
+[JsonSerializable(typeof(ErrorResponse))]
 [JsonSerializable(typeof(WidgetResponse))]
 [JsonSerializable(typeof(WidgetCacheData))]
 [JsonSerializable(typeof(List<GitHubRelease>))]

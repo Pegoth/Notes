@@ -1,6 +1,7 @@
 import type { FormatCommand } from "./textFormat.ts"
 import { describe, expect, it } from "vitest"
-import { editedLength, type FormatEdit, insertLine, toggleFormat } from "./formatEdit.ts"
+import { canHoldLink, editedLength, findLink, type FormatEdit, insertLine, insertLink, removeLink, toggleFormat } from "./formatEdit.ts"
+import { toAddress } from "./linkHost.ts"
 
 // The text after the edit, with the new selection marked by [ and ]
 function apply(text: string, edit: FormatEdit): string {
@@ -123,5 +124,102 @@ describe("insertLine", () => {
     expect(insertLine("${calc:1+2}", 3, 3, slider)).toBeUndefined()
     expect(insertLine("${slider:x/1/5/10}label${/slider}", 20, 20, slider)).toBeUndefined()
     expect(insertLine("${code}ab${/code}", 0, 0, slider)).toBeDefined()
+  })
+})
+
+// The place of the selection marked by [ and ], and the text without the marks
+function unmark(marked: string) {
+  return { start: marked.indexOf("["), end: marked.indexOf("]") - 1, text: marked.replace("[", "").replace("]", "") }
+}
+
+describe("findLink", () => {
+  function find(marked: string) {
+    const { text, start, end } = unmark(marked)
+    return findLink(text, start, end)
+  }
+
+  it("finds the link pair around the caret or the selection", () => {
+    const link = { from: 2, to: 27, address: "https://a.hu", text: "bcd" }
+    expect(find("a ${l:https://a.hu}b[]cd${/l} e")).toEqual(link)
+    expect(find("a ${l:https://a.hu}[bcd]${/l} e")).toEqual(link)
+    expect(find("a []${l:https://a.hu}bcd${/l} e")).toEqual(link)
+    expect(find("a [${l:https://a.hu}bcd${/l}] e")).toEqual(link)
+    expect(find("[]a ${l:https://a.hu}bcd${/l} e")).toBeUndefined()
+    expect(find("[a ${l:https://a.hu}b]cd${/l} e")).toBeUndefined()
+  })
+
+  it("finds a plain address", () => {
+    expect(find("a https://a[].hu, b")).toEqual({ from: 2, to: 14, address: "https://a.hu" })
+    expect(find("a https://a.hu[], b")).toEqual({ from: 2, to: 14, address: "https://a.hu" })
+    expect(find("a https://a.hu,[] b")).toBeUndefined()
+    expect(find("${b}https://a[].hu${/b}")).toEqual({ from: 4, to: 16, address: "https://a.hu" })
+    expect(find("x${b}y${/b} https://a[].hu${i}z${/i}")).toEqual({ from: 12, to: 24, address: "https://a.hu" })
+  })
+
+  it("finds nothing in code and in a slider's tags", () => {
+    expect(find("${code}https://a[].hu${/code}")).toBeUndefined()
+    expect(find("${slider:x/1/2/3}https://a[].hu${/slider}")).toBeUndefined()
+  })
+})
+
+describe("insertLink", () => {
+  function insert(marked: string, address: string, label: string) {
+    const { text, start, end } = unmark(marked)
+    const result = insertLink(text, start, end, address, label)
+    return result && apply(text, result)
+  }
+
+  it("puts a link in place of the selection", () => {
+    expect(insert("a [b] c", "https://a.hu", "x")).toBe("a ${l:https://a.hu}x${/l}[] c")
+    expect(insert("a [] c", "https://a.hu", "${b}x${/b} y")).toBe("a ${l:https://a.hu}${b}x${/b} y${/l}[] c")
+  })
+
+  it("needs no tags for a plain address", () => {
+    expect(insert("a []", "https://a.hu", " ")).toBe("a https://a.hu[]")
+    expect(insert("a[]", "https://a.hu", "")).toBe("a${l:https://a.hu}https://a.hu${/l}[]")
+    expect(insert("[]b", "https://a.hu", "")).toBe("${l:https://a.hu}https://a.hu${/l}[]b")
+    expect(insert("[]", "https://a.hu/x.", "")).toBe("${l:https://a.hu/x.}https://a.hu/x.${/l}[]")
+  })
+
+  it("replaces the link around the selection", () => {
+    expect(insert("a ${link:https://a.hu}b[]c${/l} d", "https://b.hu", "x")).toBe("a ${l:https://b.hu}x${/l}[] d")
+    expect(insert("a https://a[].hu d", "https://a.hu", "x")).toBe("a ${l:https://a.hu}x${/l}[] d")
+  })
+
+  it("does nothing where it wouldn't be a link", () => {
+    expect(insert("${code}a[]b${/code}", "https://a.hu", "x")).toBeUndefined()
+    expect(insert("${calc:1}a[]b${/calc}", "https://a.hu", "x")).toBeUndefined()
+    expect(insert("[a ${l:https://a.hu}b]c${/l}", "https://a.hu", "x")).toBeUndefined()
+    expect(insert("[]", "javascript:alert(1)", "x")).toBeUndefined()
+    expect(insert("[]", "https://a.hu", "${calc:1}")).toBeUndefined()
+    expect(insert("[]", "https://a.hu", "a${/l}b")).toBeUndefined()
+    expect(canHoldLink("a", 0, 1)).toBe(true)
+  })
+})
+
+describe("removeLink", () => {
+  it("leaves the text, with its formats", () => {
+    const text = "a ${l:https://a.hu}${b}b${/b}${/l} c"
+    expect(apply(text, removeLink(findLink(text, 20, 20)!))).toBe("a [${b}b${/b}] c")
+  })
+})
+
+describe("toAddress", () => {
+  it.each([
+    ["https://a.hu/x", "https://a.hu/x"],
+    [" a.hu ", "https://a.hu"],
+    ["localhost:9853/x", "https://localhost:9853/x"],
+    ["HTTP://a.hu", "HTTP://a.hu"],
+    ["a.hu/x y{z}\\", "https://a.hu/x%20y%7Bz%7D%5C"],
+    ["a.hu/\u200Bx", "https://a.hu/x"],
+    ["", undefined],
+    ["https://", undefined],
+    ["a b", undefined],
+    ["javascript:alert(1)", undefined],
+    ["mailto:me@a.hu", undefined],
+    ["ftp://a.hu", undefined],
+    ["https://bank.com@evil.com", undefined]
+  ])("%j", (input, expected) => {
+    expect(toAddress(input)).toBe(expected)
   })
 })

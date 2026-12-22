@@ -178,7 +178,7 @@ public class AdminController
         user.PasswordChangedAt = time.GetUtcNow().UtcDateTime;
         await db.SaveChangesAsync(cancellationToken);
 
-        var revoked = await sessions.Revoke(s => s.UserId == id, cancellationToken);
+        var revoked = await sessions.RevokeAll(id, null, cancellationToken);
 
         logger.LogInformation("Admin {AdminId} reset the password of user {UserId}. Revoked {Count} sessions.", UserId, id, revoked);
 

@@ -5,6 +5,7 @@ using Notes.API.Interfaces;
 using Notes.API.Models.Configs;
 using Notes.Persistence;
 using Notes.Persistence.Constants;
+using Notes.Persistence.Models.Enums;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -74,6 +75,7 @@ public class MaintenanceService
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
+        await DeleteOldNotices(db, cancellationToken);
         await DeleteOldOAuthTokens(db, cancellationToken);
 
         // First, because a note's tombstone goes only once its versions are gone
@@ -120,6 +122,28 @@ public class MaintenanceService
 
         activity?.SetTag("deleted", deleted);
         logger.LogInformation("Deleted {Count} expired sessions.", deleted);
+    }
+
+    /// <summary>
+    ///     Deletes notices of new logins when the device's cookie ends too: without its notice the device would count as the user's own. Others go after
+    ///     <c>Maintenance:KeepDeletedForDays</c>.
+    /// </summary>
+    private async Task DeleteOldNotices(NotesDbContext db, CancellationToken cancellationToken)
+    {
+        using var activity = Telemetry.StartActivity("maintenance.delete_old_notices");
+
+        var now         = time.GetUtcNow().UtcDateTime;
+        var loginCutoff = now - KnownDeviceService.Lifetime;
+        var cutoff      = now - TimeSpan.FromDays(config.CurrentValue.KeepDeletedForDays ?? DefaultKeepDeletedForDays);
+        var deleted = await db.Notices
+                              .Where(n => n.UpdatedAt
+                                        < (n.Kind == NoticeKind.NewLogin
+                                               ? loginCutoff
+                                               : cutoff))
+                              .ExecuteDeleteAsync(cancellationToken);
+
+        activity?.SetTag("deleted", deleted);
+        logger.LogInformation("Deleted {Count} old notices.", deleted);
     }
 
     /// <summary>

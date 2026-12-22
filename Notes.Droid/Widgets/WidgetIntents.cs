@@ -13,11 +13,17 @@ public static class WidgetIntents
     public const string NoteIdExtra  = "noteId";
     public const string GroupIdExtra = "groupId";
 
+    // WidgetClickActivity opens the address this holds
+    public const string LinkExtra = "link";
+
     /// <summary>
-    ///     The list's click template; each row adds its note or group with a fill-in intent.
+    ///     The list's click template; each row adds its note, group or link with a fill-in intent.
     /// </summary>
     public static PendingIntent RowTemplate(Context context, int widgetId)
-        => PendingIntent.GetActivity(context, GetRequestCode(widgetId, Use.RowTemplate), CreateMainIntent(context), PendingIntentFlags.Mutable | PendingIntentFlags.UpdateCurrent)!;
+        => PendingIntent.GetActivity(context,
+                                     GetRequestCode(widgetId, Use.RowTemplate),
+                                     new Intent(context, typeof(WidgetClickActivity)).AddFlags(ActivityFlags.NewTask)!,
+                                     PendingIntentFlags.Mutable | PendingIntentFlags.UpdateCurrent)!;
 
     public static PendingIntent OpenApp(Context context, int widgetId)
         => Open(context, widgetId, CreateMainIntent(context));
@@ -60,6 +66,22 @@ public static class WidgetIntents
         => groupId is {} id
                ? new Intent().PutExtra(GroupIdExtra, id.ToString())!
                : new();
+
+    public static Intent FillInLink(string address)
+        => new Intent().PutExtra(LinkExtra, address)!;
+
+    /// <summary>
+    ///     Opens the app at the note or group that a row's click named.
+    /// </summary>
+    public static Intent CreateMainIntent(Context context, Intent? click)
+    {
+        var intent = CreateMainIntent(context);
+        foreach (var name in new[] { NoteIdExtra, GroupIdExtra })
+            if (click?.GetStringExtra(name) is {} id)
+                intent.PutExtra(name, id);
+
+        return intent;
+    }
 
     private static PendingIntent Open(Context context, int widgetId, Intent intent)
         => PendingIntent.GetActivity(context, GetRequestCode(widgetId, Use.Open), intent, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)!;

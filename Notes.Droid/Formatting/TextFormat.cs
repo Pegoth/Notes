@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Notes.Droid.Formatting;
@@ -66,10 +67,23 @@ public sealed record FormatRun
     // The text a calculation shows when it fails, when its tag was closed
     public string? Fallback { get; init; }
 
-    // Separators, code blocks, sliders and calculations never join their neighbours
+    // The address the text opens
+    public string? Link { get; init; }
+
+    // The link's text named another site than its address: a run of its own with empty text and no look, for a message
+    public bool Mismatch { get; init; }
+
+    // The site a link opens, which AddHosts puts after its text
+    public bool Host { get; init; }
+
+    // Separators, code blocks, sliders, calculations and mismatched links never join their neighbours
     public bool HasSameStyle(FormatRun other)
         => !Separator
         && !other.Separator
+        && !Mismatch
+        && !other.Mismatch
+        && Host == other.Host
+        && Link == other.Link
         && Slider is null
         && other.Slider is null
         && Calc is null
@@ -91,6 +105,8 @@ public sealed record FormatRun
 ///     Code is raw: <c>${code}</c> pairs with the next <c>${/code}</c>, and the tags and separators between them are text. With both tags alone on their lines it is a block.
 ///     A slider (<c>${slider:name/min/default/max[/step]}</c>) and a calculation (<c>${calc:expression}</c>) need no closing tag. A closing tag on the same line, with no other tag of
 ///     the command before it, ends the slider's label or the text shown when the calculation fails; the tags between are text, as in code.
+///     A link (<c>${link:address}</c>) shows its text and opens its address. Its text may be formatted, but holds no slider, calculation, code block or other link. A plain
+///     address is a link too, except in code and in a link's text. A link whose text names another site than its address (<see cref="LinkHost" />) loses its text.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat
@@ -117,6 +133,8 @@ public static partial class TextFormat
         ["sub"]       = Command.Subscript,
         ["subscript"] = Command.Subscript,
         ["code"]      = Command.Code,
+        ["l"]         = Command.Link,
+        ["link"]      = Command.Link,
         ["slider"]    = Command.Slider,
         ["calc"]      = Command.Calc,
         ["calculate"] = Command.Calc
@@ -164,7 +182,7 @@ public static partial class TextFormat
 
         // Hyphens inside code are text
         var separators = FindSeparators(text).Where(line => !codes.Any(code => code.OpenEnd <= line.Start && line.End <= code.CloseStart)).ToList();
-        if (pairs.Count == 0 && separators.Count == 0)
+        if (pairs.Count == 0 && separators.Count == 0 && !LinkHost.MayHaveAddress(text))
             return text.Length == 0
                        ? []
                        : [new() { Text = text }];
@@ -187,16 +205,50 @@ public static partial class TextFormat
         var runs   = new List<FormatRun>();
         var active = new List<Pair>();
 
-        void AddText(int start, int end)
+        // The link pair of each run, or an object of its own for a plain address: runs of two links never join
+        var links = new List<object?>();
+
+        void AddRun(FormatRun run, object? link)
         {
-            if (start == end)
+            if (run.Text.Length == 0 && run.Calc is null && run.Slider is null)
                 return;
 
-            var run = StyleOf(active, text[start..end]);
-            if (runs.Count > 0 && runs[^1].HasSameStyle(run))
+            if (runs.Count > 0 && links[^1] == link && runs[^1].HasSameStyle(run))
+            {
                 runs[^1] = runs[^1] with { Text = runs[^1].Text + run.Text };
-            else
-                runs.Add(run);
+                return;
+            }
+
+            runs.Add(run);
+            links.Add(link);
+        }
+
+        // Plain addresses are links of their own, except in code and in a link's text
+        void AddText(int start, int end)
+        {
+            var part = StyleOf(active, text[start..end]);
+            var link = active.FindLast(pair => pair.Command == Command.Link);
+            if (link is null && part.Code == FormatCode.None)
+            {
+                var position = 0;
+                foreach (var (addressStart, addressEnd) in LinkHost.FindAddresses(part.Text))
+                {
+                    var address = part.Text[addressStart..addressEnd];
+                    AddRun(part with { Text = part.Text[position..addressStart] }, null);
+                    AddRun(part with
+                           {
+                               Text = address,
+                               Link = address
+                           },
+                           new());
+
+                    position = addressEnd;
+                }
+
+                part = part with { Text = part.Text[position..] };
+            }
+
+            AddRun(part, link);
         }
 
         // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
@@ -208,11 +260,12 @@ public static partial class TextFormat
             {
                 var (separatorStart, separatorEnd) = separators[nextSeparator];
                 AddText(start, separatorStart);
-                runs.Add(new()
-                {
-                    Text      = text[separatorStart..separatorEnd],
-                    Separator = true
-                });
+                AddRun(new()
+                       {
+                           Text      = text[separatorStart..separatorEnd],
+                           Separator = true
+                       },
+                       null);
 
                 start = separatorEnd;
             }
@@ -224,19 +277,20 @@ public static partial class TextFormat
         void AddValue(Pair pair)
         {
             var inner = text[pair.OpenEnd..pair.CloseStart];
-            runs.Add(pair.Slider is {} slider
-                         ? new()
-                         {
-                             Text   = inner,
-                             Slider = slider
-                         }
-                         : StyleOf(active, "") with
-                         {
-                             Calc = pair.Calc,
-                             Fallback = pair.CloseEnd > pair.OpenEnd
-                                            ? inner
-                                            : null
-                         });
+            AddRun(pair.Slider is {} slider
+                       ? new()
+                       {
+                           Text   = inner,
+                           Slider = slider
+                       }
+                       : StyleOf(active, "") with
+                       {
+                           Calc = pair.Calc,
+                           Fallback = pair.CloseEnd > pair.OpenEnd
+                                          ? inner
+                                          : null
+                       },
+                   null);
         }
 
         var position = 0;
@@ -260,7 +314,62 @@ public static partial class TextFormat
         }
 
         Add(position, text.Length);
-        return runs;
+        return pairs.Exists(pair => pair.Command == Command.Link)
+                   ? HideMismatches(runs, links)
+                   : runs;
+    }
+
+    // The runs, with one empty run in place of a link whose text names another site than its address. A plain address always names its own.
+    private static List<FormatRun> HideMismatches(List<FormatRun> runs, List<object?> links)
+    {
+        // What the runs show together: a link's text may be only a part of an address. A calculation counts as a digit, whatever it shows.
+        var texts = runs.Select(run => run.Separator || run.Slider is not null
+                                           ? "\n"
+                                           : run.Calc is not null
+                                               ? "0"
+                                               : run.Text)
+                        .ToList();
+
+        var sites    = LinkHost.FindNamedSites(string.Concat(texts));
+        var result   = new List<FormatRun>();
+        var position = 0;
+        var site     = 0;
+        for (var index = 0; index < runs.Count;)
+        {
+            var run  = runs[index];
+            var link = links[index] as Pair;
+
+            // The link's last run. A separator inside a link's text has no link of its own.
+            var last = index;
+            for (var other = index + 1; link is not null && other < runs.Count && (links[other] == link || runs[other].Separator); other++)
+                if (links[other] == link)
+                    last = other;
+
+            var start = position;
+            position += texts[index..(last + 1)].Sum(text => text.Length);
+
+            // Every site the link touches must fit it, also one that only runs into it from the text around it. Those that end before it can't touch a later link either.
+            while (site < sites.Count && sites[site].End <= start)
+                site++;
+
+            var mismatch = false;
+            for (var other = site; link is not null && !mismatch && other < sites.Count && sites[other].Start < position; other++)
+                mismatch = !LinkHost.FitsHost(sites[other].Host, LinkHost.ReadHost(run.Link!)!);
+
+            if (mismatch)
+                result.Add(new()
+                {
+                    Text     = "",
+                    Link     = run.Link,
+                    Mismatch = true
+                });
+            else
+                result.AddRange(runs[index..(last + 1)]);
+
+            index = last + 1;
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -271,10 +380,11 @@ public static partial class TextFormat
 
     /// <summary>
     ///     The runs as the widgets show them. A slider is left out, with its line break when it is alone on its line, and a calculation becomes its result with the
-    ///     given values (the sliders' defaults), its fallback, or <paramref name="errorText" />.
+    ///     given values (the sliders' defaults), its fallback, or <paramref name="errorText" />. A link whose text names another site becomes <paramref name="linkErrorText" />
+    ///     and opens nothing.
     /// </summary>
     /// <param name="values">The values of the note's variables by name, in lower case.</param>
-    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, string decimalSeparator, string errorText)
+    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, string decimalSeparator, string errorText, string linkErrorText)
     {
         var resolved = new List<FormatRun>();
 
@@ -292,7 +402,9 @@ public static partial class TextFormat
                            ? Calc.Calculate(expression, values) is {} value
                                  ? Calc.FormatNumber(value, decimalSeparator)
                                  : run.Fallback ?? errorText
-                           : run.Text;
+                           : run.Mismatch
+                               ? linkErrorText
+                               : run.Text;
 
             if (dropLineBreak && run.Code != FormatCode.Block && text.StartsWith('\n'))
                 text = text[1..];
@@ -303,7 +415,10 @@ public static partial class TextFormat
                 {
                     Text = text,
                     Calc = null,
-                    Fallback = null
+                    Fallback = null,
+                    Link = run.Mismatch
+                               ? null
+                               : run.Link
                 });
         }
 
@@ -317,6 +432,83 @@ public static partial class TextFormat
         }
 
         return resolved;
+    }
+
+    /// <summary>
+    ///     The runs with the site of each link after its text, in brackets, unless the text shows it: the widgets have no tooltip. A link that runs over several lines gets it on
+    ///     each, because a tap on any of them opens it. Line breaks and blank parts are left without the link, so a link's runs that follow each other are on one line.
+    /// </summary>
+    public static List<FormatRun> AddHosts(IEnumerable<FormatRun> runs)
+    {
+        var result = new List<FormatRun>();
+
+        // The link of the last runs, and what it shows on this line
+        string? link  = null;
+        var     shown = "";
+
+        void EndLink()
+        {
+            if (link is not null && LinkHost.ReadHost(link) is {} host && !LinkHost.ShowsHost(shown, host))
+                result.Add(new()
+                {
+                    Text = shown.EndsWith(' ')
+                               ? $"({host})"
+                               : $" ({host})",
+                    Link = link,
+                    Host = true
+                });
+
+            link  = null;
+            shown = "";
+        }
+
+        foreach (var run in runs)
+        {
+            if (run.Link != link)
+                EndLink();
+
+            if (run.Link is null)
+            {
+                result.Add(run);
+                continue;
+            }
+
+            var lines = run.Text.Split('\n');
+            for (var i = 0; i < lines.Length; i++)
+            {
+                if (i > 0)
+                {
+                    EndLink();
+                    result.Add(run with
+                    {
+                        Text = "\n",
+                        Link = null
+                    });
+                }
+
+                // A blank part inside the link belongs to it, but doesn't start it
+                if (lines[i].Length == 0)
+                    continue;
+
+                if (link is null && LinkHost.IsBlank(lines[i]))
+                {
+                    result.Add(run with
+                    {
+                        Text = lines[i],
+                        Link = null
+                    });
+
+                    continue;
+                }
+
+                link  =  run.Link;
+                shown += lines[i];
+                result.Add(run with { Text = lines[i] });
+            }
+        }
+
+        EndLink();
+        return result;
     }
 
     /// <summary>
@@ -373,6 +565,7 @@ public static partial class TextFormat
         bool    bold    = false, italic = false, underline = false;
         string? color   = null;
         int?    size    = null;
+        string? link    = null;
         var     code    = FormatCode.None;
         var     scripts = new List<FormatScript>();
         foreach (var pair in active)
@@ -392,6 +585,9 @@ public static partial class TextFormat
                     break;
                 case Command.Size:
                     size = pair.Value![0] - '0';
+                    break;
+                case Command.Link:
+                    link = pair.Value;
                     break;
                 case Command.Power:
                     scripts.Add(FormatScript.Power);
@@ -416,7 +612,8 @@ public static partial class TextFormat
             Color     = color,
             Size      = size,
             Scripts   = scripts,
-            Code      = code
+            Code      = code,
+            Link      = link
         };
     }
 
@@ -532,7 +729,50 @@ public static partial class TextFormat
                               false));
         }
 
-        return pairs.OrderBy(pair => pair.OpenStart).ToList();
+        return DropInvalidLinks(text, pairs.OrderBy(pair => pair.OpenStart).ToList());
+    }
+
+    // Without the link pairs that show nothing, or that hold a slider, a calculation, a code block or another link: their tags stay as text
+    private static List<Pair> DropInvalidLinks(string text, List<Pair> pairs)
+    {
+        var dropped = new HashSet<Pair>();
+        var tags = pairs.SelectMany(pair => new[] { (Pair: pair, Opens: true, Start: pair.OpenStart, End: pair.OpenEnd), (Pair: pair, Opens: false, Start: pair.CloseStart, End: pair.CloseEnd) })
+                        .OrderBy(tag => tag.Start)
+                        .ToList();
+
+        // Backwards, so the links inside a link are checked before it
+        for (var index = tags.Count - 1; index >= 0; index--)
+        {
+            var (pair, opens, _, _) = tags[index];
+            if (pair.Command != Command.Link || !opens)
+                continue;
+
+            // The tags inside don't show. Formats closed inside the link may have been opened before it.
+            var position = pair.OpenEnd;
+            var shown    = new StringBuilder();
+            for (var next = index + 1; tags[next].Start < pair.CloseStart; next++)
+            {
+                var (other, otherOpens, start, end) = tags[next];
+                if (dropped.Contains(other))
+                    continue;
+
+                if (otherOpens && (other.IsValue || other.Command == Command.Link || other.Block))
+                {
+                    dropped.Add(pair);
+                    break;
+                }
+
+                shown.Append(text, position, start - position);
+                position = end;
+            }
+
+            if (!dropped.Contains(pair) && LinkHost.IsBlank(shown.Append(text, position, pair.CloseStart - position).ToString()))
+                dropped.Add(pair);
+        }
+
+        return dropped.Count == 0
+                   ? pairs
+                   : pairs.Where(pair => !dropped.Contains(pair)).ToList();
     }
 
     private static IEnumerable<Tag> ReadTags(string text)
@@ -547,7 +787,7 @@ public static partial class TextFormat
             string?           value    = null;
             SliderDefinition? slider   = null;
             string?           calc     = null;
-            if (closing || command is not (Command.Color or Command.Size or Command.Slider or Command.Calc))
+            if (closing || command is not (Command.Color or Command.Size or Command.Link or Command.Slider or Command.Calc))
             {
                 // Closing tags and the other commands take no value
                 if (hasValue)
@@ -615,9 +855,17 @@ public static partial class TextFormat
         return new(parts[0].ToLowerInvariant(), min, initial, max, step);
     }
 
-    // The value an opening tag of the command needs, in lower case; null when it isn't valid
+    // The value an opening tag of the command needs, a name in lower case; null when it isn't valid
     private static string? ReadValue(Command command, string value)
     {
+        if (command == Command.Link)
+        {
+            var address = TrimSpaces(value);
+            return LinkHost.ReadHost(address) is null
+                       ? null
+                       : address;
+        }
+
         if (command == Command.Color)
         {
             var lower = value.ToLowerInvariant();
@@ -656,6 +904,7 @@ public static partial class TextFormat
         Power,
         Subscript,
         Code,
+        Link,
         Slider,
         Calc
     }
