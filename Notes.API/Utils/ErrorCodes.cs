@@ -66,6 +66,21 @@ public static class ErrorCodes
     public const string TwoFactorSetupExpired = nameof(TwoFactorSetupExpired);
 
     /// <summary>
+    ///     The answer of the passkey isn't right: made for another site or app, without the screen lock, or with a passkey of another user. The log says which.
+    /// </summary>
+    public const string InvalidPasskey = nameof(InvalidPasskey);
+
+    /// <summary>
+    ///     Nobody on this server has the passkey, for example because it was deleted in the settings.
+    /// </summary>
+    public const string UnknownPasskey = nameof(UnknownPasskey);
+
+    /// <summary>
+    ///     The request for the passkey is too old, was already answered, or was made in another session.
+    /// </summary>
+    public const string PasskeyExpired = nameof(PasskeyExpired);
+
+    /// <summary>
     ///     A rate limit was hit.
     /// </summary>
     public const string RateLimited = nameof(RateLimited);

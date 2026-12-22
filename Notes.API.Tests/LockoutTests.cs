@@ -218,7 +218,7 @@ public class LockoutTests
         await using var factory = new NotesApiFactory();
         var             owner   = factory.CreateApiClient();
         await owner.LoginAsAdmin();
-        await owner.EnableTwoFactor(factory);
+        await factory.StoreTwoFactor();
 
         // They know the password, but have no code
         var stranger = factory.CreateApiClient();

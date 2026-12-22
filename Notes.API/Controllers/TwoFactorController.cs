@@ -1,12 +1,9 @@
 using System.Net.Mime;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
-using Notes.API.Authentication;
 using Notes.API.Controllers.Base;
 using Notes.API.Interfaces;
-using Notes.API.Models.Auth.Enums;
 using Notes.API.Models.Requests.Account;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Account;
@@ -17,8 +14,8 @@ using Notes.Persistence;
 namespace Notes.API.Controllers;
 
 /// <summary>
-///     The current user's two-factor authentication. Turning it on needs a session that was reauthenticated recently and a first valid code;
-///     turning it off and replacing the recovery codes need the password and a code.
+///     The current user's two-factor authentication. Turning it on needs the password and a first valid code; turning it off and replacing the recovery codes need
+///     the password and a code. A recent login isn't enough, because it may have been one with a passkey.
 /// </summary>
 [ApiController]
 [Route("api/Account/[controller]")]
@@ -29,7 +26,7 @@ public class TwoFactorController
     PasswordService              passwords,
     TwoFactorService             twoFactor,
     ILogger<TwoFactorController> logger
-) : ControllerWithUserBase
+) : ControllerWithPasswordBase(db, passwords, twoFactor)
 {
     // The name the authenticator app lists the account under
     private const string Issuer = "Notes";
@@ -42,7 +39,7 @@ public class TwoFactorController
     public async Task<IActionResult> Get(CancellationToken cancellationToken = default)
     {
         var userId = UserId;
-        var result = await db.TwoFactors
+        var result = await DB.TwoFactors
                              .Where(t => t.UserId == userId)
                              .Select(t => new TwoFactorResponse
                               {
@@ -64,55 +61,59 @@ public class TwoFactorController
     ///     Creates a new key for the authenticator app. Nothing changes until a code of it is sent to <c>POST /api/Account/TwoFactor</c>.
     /// </summary>
     [HttpPost("Setup")]
-    [Authorize(Policy = SessionPolicies.Fresh)]
+    [EnableRateLimiting(RateLimitPolicies.Login)]
+    [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<TwoFactorSetupResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
-    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict, MediaTypeNames.Application.Json)]
-    public async Task<IActionResult> Setup(CancellationToken cancellationToken = default)
+    public async Task<IActionResult> Setup([FromBody] TwoFactorSetupRequest request, CancellationToken cancellationToken = default)
     {
-        var userId = UserId;
-        if (await twoFactor.IsEnabled(userId, cancellationToken))
-            return Changed();
+        if (await GetUser(cancellationToken) is not {} user)
+            return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
+
+        if (await TwoFactor.IsEnabled(user.Id, cancellationToken))
+            return TwoFactorChanged();
+
+        if (await CheckPassword(user, request.Password, cancellationToken) is {} error)
+            return error;
 
         // The only response that ever holds the key
         Response.Headers.CacheControl = "no-store";
 
-        var key = Base32.Encode(twoFactor.StartSetup(userId, SessionId));
+        var key = Base32.Encode(TwoFactor.StartSetup(user.Id, SessionId));
         return Ok(new TwoFactorSetupResponse
         {
             Key = key,
-            Uri = Totp.GetUri(Issuer, User.Identity?.Name ?? "", key)
+            Uri = Totp.GetUri(Issuer, user.UserName, key)
         });
     }
 
     /// <summary>
-    ///     Turns it on with the key of the started setup, and returns the recovery codes.
+    ///     Turns it on with the key of the setup that this session started with the password, and returns the recovery codes.
     /// </summary>
     [HttpPost]
-    [Authorize(Policy = SessionPolicies.Fresh)]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     [Consumes(MediaTypeNames.Application.Json)]
     [ProducesResponseType<RecoveryCodesResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
-    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Enable([FromBody] TwoFactorEnableRequest request, CancellationToken cancellationToken = default)
     {
         var userId    = UserId;
         var sessionId = SessionId;
-        if (await twoFactor.IsEnabled(userId, cancellationToken))
-            return Changed();
+        if (await TwoFactor.IsEnabled(userId, cancellationToken))
+            return TwoFactorChanged();
 
-        var setup = twoFactor.GetSetup(userId, sessionId);
+        var setup = TwoFactor.GetSetup(userId, sessionId);
         if (setup is null)
             return Error(StatusCodes.Status400BadRequest, ErrorCodes.TwoFactorSetupExpired, "The setup has expired. Start it again.");
 
-        if (CodeError(twoFactor.CheckSetup(userId, setup, request.Code, out var step)) is {} error)
+        if (CodeError(TwoFactor.CheckSetup(userId, setup, request.Code, out var step)) is {} error)
             return error;
 
-        var codes = await twoFactor.Enable(userId, sessionId, setup, step, cancellationToken);
+        var codes = await TwoFactor.Enable(userId, sessionId, setup, step, cancellationToken);
         if (codes is null)
-            return Changed();
+            return TwoFactorChanged();
 
         var revoked = request.LogOutOtherSessions
                           ? await sessions.RevokeAll(userId, sessionId, cancellationToken)
@@ -138,7 +139,7 @@ public class TwoFactorController
             return error;
 
         var userId = UserId;
-        await twoFactor.Disable(userId, cancellationToken);
+        await TwoFactor.Disable(userId, cancellationToken);
 
         logger.LogInformation("User {UserId} turned off two-factor authentication.", userId);
 
@@ -160,9 +161,9 @@ public class TwoFactorController
             return error;
 
         var userId = UserId;
-        var codes  = await twoFactor.ReplaceRecoveryCodes(userId, cancellationToken);
+        var codes  = await TwoFactor.ReplaceRecoveryCodes(userId, cancellationToken);
         if (codes is null)
-            return Changed();
+            return TwoFactorChanged();
 
         logger.LogInformation("User {UserId} replaced their recovery codes.", userId);
 
@@ -175,29 +176,12 @@ public class TwoFactorController
     /// </summary>
     private async Task<IActionResult?> Confirm(TwoFactorConfirmRequest request, CancellationToken cancellationToken)
     {
-        var userId = UserId;
-        var user   = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
-        if (user is null)
+        if (await GetUser(cancellationToken) is not {} user)
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
-        if (!await twoFactor.IsEnabled(userId, cancellationToken))
-            return Changed();
-
-        var check = await passwords.Check(db,
-                                          user,
-                                          user.UserName,
-                                          request.Password,
-                                          true,
-                                          cancellationToken);
-
-        if (check.Status is PasswordCheckStatus.LockedOut)
-            return LockedOut(check.RetryAfter);
-
-        if (check.Status is not PasswordCheckStatus.Valid)
-            return Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidPassword, "The password is wrong.");
-
-        // Last, because checking a code uses it up
-        return CodeError(await twoFactor.Check(userId, request.Code, true, cancellationToken));
+        return await TwoFactor.IsEnabled(user.Id, cancellationToken)
+                   ? await Confirm(user, request.Password, request.Code, cancellationToken)
+                   : TwoFactorChanged();
     }
 
     private OkObjectResult RecoveryCodes(string[] codes)
@@ -205,8 +189,5 @@ public class TwoFactorController
         Response.Headers.CacheControl = "no-store";
         return Ok(new RecoveryCodesResponse { RecoveryCodes = codes });
     }
-
-    private ObjectResult Changed()
-        => Error(StatusCodes.Status409Conflict, ErrorCodes.TwoFactorChanged, "Two-factor authentication was already turned on or off.");
     #endregion
 }

@@ -6,6 +6,7 @@ using Android.Util;
 using Android.Views;
 using Android.Webkit;
 using Android.Window;
+using AndroidX.WebKit;
 using Java.Util;
 using Notes.Droid.Bridge;
 using Notes.Droid.Update;
@@ -121,6 +122,11 @@ public sealed class MainActivity : Activity
     /// </summary>
     public static string GetAppVersion(Context context)
         => context.PackageManager!.GetPackageInfo(context.PackageName!, PackageManager.PackageInfoFlags.Of((PackageInfoFlagsLong) 0))!.VersionName ?? "";
+
+    /// <summary>
+    ///     Whether the page can use passkeys: the installed WebView knows how to.
+    /// </summary>
+    public bool SupportsPasskeys { get; private set; }
 
     // Names the app session and its device sessions in the SPA's Sessions list (at most 100 characters)
     public string DeviceName
@@ -256,6 +262,11 @@ public sealed class MainActivity : Activity
         var webSettings = webView.Settings;
         webSettings.JavaScriptEnabled = true;
         webSettings.DomStorageEnabled = true;
+
+        // Android then gives the page the passkeys of the server's site, once it has checked with the server that this app belongs to it (assetlinks.json)
+        SupportsPasskeys = WebViewFeature.IsFeatureSupported(WebViewFeature.WebAuthentication);
+        if (SupportsPasskeys)
+            WebSettingsCompat.SetWebAuthenticationSupport(webSettings, WebSettingsCompat.WebAuthenticationSupportForApp);
 
         CookieManager.Instance!.SetAcceptCookie(true);
 

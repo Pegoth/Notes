@@ -57,7 +57,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/notes-continuous.png"><img src="images/notes-continuous.png" alt="The continuous view" height="160"></a> <a href="images/notes-dark.png"><img src="images/notes-dark.png" alt="The dark theme" height="160"></a> <a href="images/settings-hungarian.png"><img src="images/settings-hungarian.png" alt="Settings in Hungarian" height="160"></a></p>
 
-- **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, turn on two-factor authentication, and see and end their sessions on other devices.
+- **Accounts:** several users, each with their own notes. Admins add and remove users and reset passwords. Every user can rename themselves, change their password, add passkeys, turn on two-factor authentication, and see and end their sessions on other devices.
 
   <p><a href="images/admin-users.png"><img src="images/admin-users.png" alt="The Admin page" height="160"></a> <a href="images/settings-sessions.png"><img src="images/settings-sessions.png" alt="The sessions in Settings" height="90"></a> <a href="images/settings-account.png"><img src="images/settings-account.png" alt="The user name, password and two-factor authentication in Settings" height="100"></a></p>
 
@@ -65,11 +65,15 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/two-factor-setup.png"><img src="images/two-factor-setup.png" alt="Turning on two-factor authentication with a QR code" height="160"></a> <a href="images/two-factor-login-phone.png"><img src="images/two-factor-login-phone.png" alt="The login asking for a code on a phone" height="160"></a></p>
 
+- **Passkeys:** log in with your fingerprint, face or screen lock instead of the password, in browsers and in the Android app, and confirm it's you the same way on the Admin page (see [Passkeys](#passkeys)). The server's owner can turn them off.
+
+  <p><a href="images/settings-passkeys.png"><img src="images/settings-passkeys.png" alt="The passkeys in Settings" height="100"></a> <a href="images/passkeys-confirm.png"><img src="images/passkeys-confirm.png" alt="The admin pages asking for a passkey or the password" height="160"></a></p>
+
 - **Lost devices and new logins:** logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out (see [Lost devices and new logins](#lost-devices-and-new-logins)).
 
   <p><a href="images/login-notice.png"><img src="images/login-notice.png" alt="A notice about a login on a new device" height="160"></a> <a href="images/erase-device.png"><img src="images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="160"></a></p>
 
-- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a two-factor code) again after 10 minutes.
+- **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a passkey or two-factor code) again after 10 minutes.
 
   <p><a href="images/admin-reauthentication.png"><img src="images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="160"></a></p>
 
@@ -94,15 +98,25 @@ docker run -d --name notes \
 - The app listens on plain HTTP, port 8080. Put a reverse proxy that terminates TLS in front of it: outside Development the session cookie is `Secure` and plain HTTP requests are redirected to HTTPS.
 - Serve it at the root of its own (sub)domain, such as `https://notes.example.com/`. The service worker and the session cookie (`__Host-` prefixed, `Path=/`) need the whole origin.
 - The database lives in the `/data` volume (`/data/notes.db`). The container runs as user 1654, so that user must be able to write the folder (`chown 1654 /srv/notes`), or run the container as the folder's owner (for example `--user 99:100` on Unraid with a `nobody:users` folder).
-- On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. The two variables do nothing once a user exists.
+- On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. Once a user exists, the two variables do nothing by themselves (`DEFAULT_PASS` is also the new password for `RESET_PASSWORD`, [below](#forgotten-passwords)).
 - Database migrations run automatically at startup.
 
 ### Behind a reverse proxy
 
 - Proxy everything on the site to `http://<container>:8080`. The proxy should send `X-Forwarded-For`, `X-Forwarded-Proto` and `Host` (SWAG's standard `proxy.conf` does).
 - Tell the app which proxy to trust, so rate limits and the session list see the real client addresses instead of the proxy's: set `ForwardedHeaders__KnownIPNetworks__0` to the proxy's Docker network (for example `172.18.0.0/16`, from `docker network inspect <network>`) or `ForwardedHeaders__KnownProxies__0` to its address.
+- [Passkeys](#passkeys) need two things from the proxy: the site's own host name in `Host`, because a passkey belongs to it, and for the Android app `/.well-known/assetlinks.json`, passed on like the rest of the site (see [Passkeys on your server](#passkeys-on-your-server)).
 - Don't put a single sign-on layer (Authelia, Authentik) in front of the site: the app has its own login, and an SSO redirect breaks the API, the offline app and the widgets.
 - Check with `curl -I https://notes.example.com/` that no security header is sent twice. The app sets `X-Content-Type-Options`, `Referrer-Policy` and `Content-Security-Policy` (which allows only files of the app itself), and some proxy configurations add their own.
+
+### Passkeys on your server
+
+Users can add [passkeys](#passkeys) without any setup, as long as they open the server over https by a name rather than an IP address.
+- **In the Android app** they also need a server that Google can reach from the internet. Google's servers read `https://<your server>/.well-known/assetlinks.json`, a small public file that names the Notes app and the certificate it is signed with, before Android lets the app use the site's passkeys. A server that is only reachable at home can use passkeys in browsers, but not in the app.
+- To check the file, open that address from outside your network: it has to show a short JSON text with `link.pegoth.notes`. A reverse proxy that answers `/.well-known/` itself should keep only `/.well-known/acme-challenge/`. Google remembers a failed read for about 10 minutes.
+- **If the server's name changes,** the old passkeys no longer work, because they belong to the name. Everyone then logs in with the password, and adds them again.
+- **To turn passkeys off,** set `DISABLE_PASSKEYS=true`. The login button, the card in Settings and the file for Google are then gone. Passkeys that were already added stay in the database, and work again once the variable is removed.
+- If you build and sign the Android app yourself, add the SHA-256 fingerprint of your certificate as `Passkeys__AndroidCertificates__0`.
 
 ### Letting users connect AI apps
 
@@ -137,6 +151,16 @@ Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multipl
 - The key protects a stolen database file or backup. It doesn't protect against someone who controls the running server or can read the container's environment.
 - Without a key, the file holds everything readable: the notes, and the two-factor keys of the users who turned [two-factor authentication](#two-factor-authentication) on. The server needs those keys to check codes, so it can't store only a hash of them, as it does with passwords, session tokens and recovery codes. Someone with an unencrypted file or backup can make valid codes, and then only the password protects the account.
 
+### Forgotten passwords
+
+An admin can set a new password for another user on the Admin page. An only admin who forgot their own uses the container's environment:
+1. Set `RESET_PASSWORD` to the user name and `DEFAULT_PASS` to a new password of 8 to 256 characters, and recreate the container.
+2. Log in with that password, change it in Settings, and remove `RESET_PASSWORD`. The server's log says what it did, or why it did nothing.
+
+Like a reset by an admin, it logs the user out everywhere, deletes their [passkeys](#passkeys) and leaves [two-factor authentication](#two-factor-authentication) on. The same reset runs only once, so a forgotten `RESET_PASSWORD` doesn't undo a later password change; to repeat it with the same password, start the server without the variable first.
+
+An only admin who still has a passkey can do without the variable: log in with it, add a second admin on the Admin page, log in as that one, and reset the first one's password from there.
+
 ### Updating and backing up
 
 - **Update:** pull the new image and recreate the container. The data in `/data` stays, and migrations run at startup.
@@ -149,14 +173,17 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | Setting | Default | Meaning |
 |---|---|---|
 | `Database` | `/data/notes.db` in the image | The SQLite file. Required; must end in `.db`. |
-| `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. |
+| `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. `DEFAULT_PASS` is also the password that `RESET_PASSWORD` sets. |
 | `DATABASE_KEY` | – | Encrypts the database file (see above). Set it only in the container's environment, never in a config file. |
 | `RESET_TWO_FACTOR` | – | A user name whose two-factor authentication is turned off at startup, for an admin who can't log in any more (see [below](#two-factor-authentication)). Remove it afterwards. |
+| `RESET_PASSWORD` | – | A user name whose password is set to `DEFAULT_PASS` at startup, for an only admin who forgot it (see [above](#forgotten-passwords)). Remove it afterwards. |
+| `DISABLE_PASSKEYS` | – | `true` turns [passkeys](#passkeys-on-your-server) off for everyone. |
 | `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
 | `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
-| `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code the admin pages stay open, AI apps can be connected and two-factor authentication can be turned on. |
+| `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code, or using a passkey, the admin pages stay open and AI apps can be connected. |
 | `Auth:SessionCacheSeconds` | 60 | How long a validated session is cached in memory. |
 | `Auth:MaxFailedLogins`, `Auth:LockoutMinutes` | 5, 15 | Failed password checks allowed per user name, and for how long. Wrong two-factor codes are counted the same way, per user. The user's signed-in sessions and the devices they have logged in on before share a separate count, so someone guessing passwords can't lock them out there, only on new devices. |
+| `Passkeys:AndroidCertificates` | – | SHA-256 fingerprints (a list) of the certificates that sign your own builds of the Android app, so they can use passkeys. The released app is always accepted. |
 | `ForwardedHeaders:KnownProxies`, `KnownIPNetworks` | – | The reverse proxies whose forwarded headers are trusted (lists). |
 | `History:KeepVersions` | 1000 | How many versions (dots on the History page) are kept per user. Maintenance removes the ones beyond that, oldest first, whatever their age or size. `-1` keeps them all. A deleted note or group can be restored for as long as the version with its delete is kept. |
 | `History:MergeWithinMinutes` | 10 | Changes from the same session within this many minutes of each other make one version, whatever notes and groups they are in. 0 makes a version of every synced change. |
@@ -169,7 +196,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `OpenTelemetry:Endpoint`, `Protocol` | – | An OTLP endpoint for traces, metrics and logs; `Protocol` is `Grpc` (default) or `HttpProtobuf`. Without them the standard `OTEL_*` variables apply. |
 | `LogSettings:LogLevel`, `LogSettings:Sinks` | `Information`, `Console` | Logging. |
 
-The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 password or two-factor checks a minute per address. An IPv6 network (/64) counts as one address.
+The server also has a few fixed rate limits: 30 requests a second per signed-in user, 10 a second per connected AI app, 10 a second per address otherwise, and 10 logins and other checks of a password, two-factor code or passkey a minute per address. An IPv6 network (/64) counts as one address.
 
 ## The web app
 
@@ -188,7 +215,7 @@ Settings has a section for each topic, listed beside the open one, or on phones 
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
 - **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
 - **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
-- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication) and the sessions, where a [lost device](#lost-devices-and-new-logins) is logged out.
+- **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication), the [passkeys](#passkeys) and the sessions, where a [lost device](#lost-devices-and-new-logins) is logged out.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
 - **Sync:** the sync status, and the space the notes use on the device.
 - **About:** the versions of the server and the app.
@@ -200,13 +227,13 @@ Admins also get the Admin page for users.
 ### Two-factor authentication
 
 It is off until a user turns it on for their own account, in Settings → Account:
-1. **Turn on** shows a QR code to scan with an authenticator app (any that supports time-based codes, such as Google Authenticator, Ente Auth or Aegis), and the same key as text for an app on the same device. The QR code is drawn in the browser; the key goes to no other service.
+1. **Turn on** asks for your password, then shows a QR code to scan with an authenticator app (any that supports time-based codes, such as Google Authenticator, Ente Auth or Aegis), and the same key as text for an app on the same device. The QR code is drawn in the browser; the key goes to no other service.
 2. Enter the code that the app shows. You can also log out your other devices and connected AI apps here; otherwise they stay logged in.
 3. Save the ten recovery codes: they are shown only once, and each works once in place of a code.
 
 From then on:
 - Logging in asks for a code after the password. Each code works once, and the code before and after the current one are accepted too, for a phone whose clock is a little off.
-- The later prompts (for the Admin page and for connecting an AI app) ask for a code instead of the password. Changing the user name or password still needs the current password.
+- The later prompts (for the Admin page and for connecting an AI app) ask for a code instead of the password, or for a [passkey](#passkeys). Changing the user name or password still needs the current password.
 - Devices that are already logged in, the widgets and connected AI apps keep working without a code.
 - **Turn off** and **New recovery codes** in Settings need the password and a code.
 
@@ -214,9 +241,31 @@ If you lose the authenticator app, log in with a recovery code, turn two-factor 
 
 How the key is stored, and why encrypting the database matters for it, is in [Encrypting the database](#encrypting-the-database).
 
+### Passkeys
+
+A passkey lets you log in with what unlocks your phone or computer: a fingerprint, your face, or the PIN. Your device or password manager keeps the key and uses it only after you unlock it. The server stores only a public half, which is of no use to someone who steals it, and a fake site can't use your passkey, because it works only for the address it was made on.
+
+**To add one,** open Settings → Account → **Add a passkey** and enter your password (and a code, with two-factor authentication). The device then asks where to keep it, such as Google Password Manager, Bitwarden or Windows Hello. One passkey is enough for every device that shares the password manager, for example for the Android app and the phone's browser.
+
+**Log in with a passkey** is then a button on the login page, without typing a user name.
+- With [two-factor authentication](#two-factor-authentication) on, the login still asks for a code afterwards. **Ask for a two-factor code after a passkey when logging in** in Settings turns that off, and needs the password and a code.
+- The later prompts (for the Admin page and for connecting an AI app) have a **Use a passkey** button, which replaces the password or the code.
+- The password stays: you need it to change it or the user name, to add a passkey, and to turn two-factor authentication on or off.
+- Anyone who can unlock the device can use its passkeys, so someone who knows your phone's PIN can log in as you.
+
+**Your other devices show a notice** when a passkey is added. If it wasn't you, delete the passkey and change your password.
+
+**Passkeys are deleted** with the bin next to them, and by these:
+- a password reset by an admin or with `RESET_PASSWORD` deletes all of the user's;
+- **Log it out** on the notice about a new device, and logging out a [lost device](#lost-devices-and-new-logins) with **Also delete the notes stored on it**, delete those that were added on that device.
+
+Changing your own password keeps them. Your password manager may still offer a deleted passkey until you delete it there too.
+
+**If there is no button,** the server has passkeys turned off, the page isn't opened over https by a name, the browser is too old, or the Android app is older than 1.7.0. If the app says that it can use passkeys only when your server can be reached from the internet, see [Passkeys on your server](#passkeys-on-your-server).
+
 ### Lost devices and new logins
 
-**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it.
+**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it. The [passkeys](#passkeys) that were added on the device are deleted at once.
 - **A browser** deletes its notes the next time Notes is opened there with a connection.
 - **The Android app** does it also without being opened, when a widget refreshes in the background. It resets itself completely, the server's address included, and its widgets show that they are signed out. This needs version 1.6.0 of the app, with a widget placed and the refresh turned on.
 - **It can't reach everything:** a device that never goes online keeps its notes, and so does a browser where Notes wasn't opened for 30 days (`Auth:WebSessionDays`), because it has forgotten its login by then. The server waits for a year. Changes that the device hadn't synced are lost.
@@ -225,7 +274,7 @@ A password change logs out all other devices too, but doesn't delete anything on
 
 **When someone logs in on a new device,** your other devices show a notice with the browser or the phone's name, its address and the time, within about a minute while Notes is open.
 - **It was me** closes the notice on all your devices.
-- **Log it out** ends that device's sessions and offers to change your password. If the device logs in again, the notice comes back.
+- **Log it out** ends that device's sessions, deletes the passkeys that it added and offers to change your password. If the device logs in again, the notice comes back.
 - The new device never sees the notice about itself, and can't close it for the others.
 - A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notice.
 
@@ -253,7 +302,7 @@ An AI app with several users should use OAuth: with one token, everyone there wo
 
 - For each group, the app has the access chosen above, can only read, or has no access. Notes without access are invisible to it, as if they didn't exist, and so are the versions from when a note was in such a group. Notes without a group, and groups you create later, have a setting of their own.
 - It never gets to your account, password, sessions or the Admin page.
-- Connecting an app and changing its access ask for your password, unless you entered it in the last 10 minutes.
+- Connecting an app and changing its access ask for your password (or a passkey or two-factor code), unless you entered it in the last 10 minutes.
 - **Edit** in Settings changes the access, which applies at once; **Disconnect** ends it at once. Changing your password and "Log out everywhere" disconnect every app, and an app that isn't used for 180 days is disconnected too.
 - Its edits show in History under the name you gave the connection. A note or group it deleted can be restored there like any other.
 
@@ -329,6 +378,7 @@ The app needs Android 15 or later. Each `android-v*` release tag builds a signed
 
 - **Server:** on its first start the app asks for the address of your Notes server, and checks that a Notes server answers there. To use another one later, open the app's Settings (Settings → This device → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`. A build can set a server to open without asking (`NotesServerUrl`, see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)).
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
+- **Passkeys:** the app can log in with a fingerprint, face or screen lock when the server can be reached from the internet (see [Passkeys](#passkeys)). This needs version 1.7.0 of the app, and a current Android System WebView.
 - **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note, or the link in the tapped line (a line with several links has a row for each under it). They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → This device changes it or turns it off). The refresh button on a widget refreshes it now.
 - **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
 

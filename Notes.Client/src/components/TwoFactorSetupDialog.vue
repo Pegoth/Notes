@@ -1,6 +1,12 @@
 <template>
   <!-- persistent: a click beside it would lose the recovery codes or the scanned key -->
-  <v-dialog v-model="visible" max-width="100%" persistent width="560px">
+  <v-dialog
+    v-model="visible"
+    max-width="100%"
+    persistent
+    width="560px"
+    @after-leave="forget"
+  >
     <v-card prepend-icon="mdi-shield-key-outline" :title="codes ? t('doneTitle') : t('title')">
       <template v-if="codes">
         <v-card-text>
@@ -15,7 +21,33 @@
         </v-card-actions>
       </template>
 
-      <v-form v-else-if="setup" @submit.prevent="enable">
+      <v-form v-else-if="!setup" :key="formKey" @submit.prevent="start">
+        <v-card-text>
+          <p class="mb-4">{{ t("enterPassword") }}</p>
+
+          <!-- Lets password managers match the password to the account -->
+          <input autocomplete="username" class="d-none" readonly :value="sessionStore.userName">
+
+          <PasswordField v-model="password" autocomplete="current-password" autofocus :label="t('currentPassword')" />
+        </v-card-text>
+
+        <v-divider />
+
+        <v-card-actions>
+          <v-spacer />
+          <v-btn :disabled="saving" :text="t('cancel')" variant="plain" @click="visible = false" />
+
+          <v-btn
+            color="primary"
+            :loading="saving"
+            :text="t('next')"
+            type="submit"
+            variant="tonal"
+          />
+        </v-card-actions>
+      </v-form>
+
+      <v-form v-else @submit.prevent="enable">
         <v-card-text>
           <p class="mb-4">{{ t("scan") }}</p>
 
@@ -54,13 +86,9 @@
   import type { SubmitEventPromise } from "vuetify"
   import { useApi } from "@/services/api.ts"
   import { ApiError } from "@/services/apiError.ts"
+  import { useSessionStore } from "@/stores/session.ts"
 
   const visible = defineModel<boolean>({ required: true })
-
-  const props = defineProps<{
-    // The new key, which the server sends only once
-    setup?: TwoFactorSetupResponse
-  }>()
 
   const emits = defineEmits<{
     (e: "enabled", loggedOutOthers: boolean): void
@@ -68,16 +96,49 @@
 
   const { t } = useI18n()
   const { accountApi } = useApi()
+  const sessionStore = useSessionStore()
+  const formKey = ref(0)
+  const password = ref("")
+  // The new key, which the server sends only once
+  const setup = ref<TwoFactorSetupResponse>()
   const code = ref("")
   const logOutOthers = ref(false)
   const saving = ref(false)
   const codes = ref<string[]>()
 
-  watch(() => props.setup, () => {
+  // Start empty every time, and keep neither the password nor the key once it closes
+  watch(visible, isVisible => {
+    password.value = ""
     code.value = ""
-    logOutOthers.value = false
-    codes.value = undefined
+    if (isVisible) {
+      forget()
+      logOutOthers.value = false
+      formKey.value++
+    }
   })
+
+  // After the dialog has faded out, so it doesn't change while it does
+  function forget() {
+    setup.value = undefined
+    codes.value = undefined
+  }
+
+  async function start(event: SubmitEventPromise) {
+    if (saving.value || !(await event).valid) return
+
+    saving.value = true
+    try {
+      setup.value = await accountApi.setupTwoFactor({ password: password.value })
+      password.value = ""
+    } catch(error) {
+      // Already reported; a wrong password keeps the dialog open
+      if (error instanceof ApiError && error.code === "TwoFactorChanged") {
+        visible.value = false
+      }
+    } finally {
+      saving.value = false
+    }
+  }
 
   async function enable(event: SubmitEventPromise) {
     if (saving.value || !(await event).valid) return
@@ -101,6 +162,9 @@
 {
   "title": "Turn on two-factor authentication",
   "doneTitle": "Two-factor authentication is on",
+  "enterPassword": "Enter your password first.",
+  "currentPassword": "Current password",
+  "next": "Next",
   "scan": "Scan this with an authenticator app, such as Google Authenticator or Ente Auth. If the app is on this device, copy the key into it instead.",
   "qrCode": "QR code with the key",
   "key": "Key",
@@ -115,6 +179,9 @@
 {
   "title": "Kétlépcsős azonosítás bekapcsolása",
   "doneTitle": "A kétlépcsős azonosítás be van kapcsolva",
+  "enterPassword": "Először adja meg a jelszavát.",
+  "currentPassword": "Jelenlegi jelszó",
+  "next": "Tovább",
   "scan": "Olvassa be ezt egy hitelesítő alkalmazással, például a Google Hitelesítővel vagy az Ente Authtal. Ha az alkalmazás ezen az eszközön van, másolja be inkább a kulcsot.",
   "qrCode": "QR-kód a kulccsal",
   "key": "Kulcs",

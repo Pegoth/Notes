@@ -20,6 +20,13 @@ import type {
   InfoResponse,
   LoginRequest,
   MeResponse,
+  PasskeyAddRequest,
+  PasskeyAskForCodeRequest,
+  PasskeyData,
+  PasskeyLoginRequest,
+  PasskeyOptionsRequest,
+  PasskeyOptionsResponse,
+  PasskeysResponse,
   ReauthenticateRequest,
   ReauthenticateResponse,
   RecoveryCodesResponse,
@@ -30,6 +37,7 @@ import type {
   TwoFactorConfirmRequest,
   TwoFactorEnableRequest,
   TwoFactorResponse,
+  TwoFactorSetupRequest,
   TwoFactorSetupResponse
 } from "@/models/api.ts"
 import type { HistoryQuery } from "@/sync/history.ts"
@@ -197,6 +205,14 @@ const authApi = {
     const resp = await client.post<MeResponse>("Auth/Login", request)
     return resp.data
   },
+  async startPasskeyLogin() {
+    const resp = await client.post<PasskeyOptionsResponse>("Auth/Passkey/Options")
+    return resp.data
+  },
+  async loginWithPasskey(request: PasskeyLoginRequest) {
+    const resp = await client.post<MeResponse>("Auth/Passkey", request)
+    return resp.data
+  },
   async logout() {
     await client.post("Auth/Logout")
   },
@@ -206,6 +222,10 @@ const authApi = {
   },
   async me() {
     const resp = await client.get<MeResponse>("Auth/Me", { background: true })
+    return resp.data
+  },
+  async startPasskeyReauthentication() {
+    const resp = await client.post<PasskeyOptionsResponse>("Auth/Reauthenticate/Options")
     return resp.data
   },
   async reauthenticate(request: ReauthenticateRequest) {
@@ -243,9 +263,8 @@ const accountApi = {
     const resp = await client.get<TwoFactorResponse>("Account/TwoFactor", { background: true })
     return resp.data
   },
-  // Needs a recent password, like enabling
-  async setupTwoFactor() {
-    const resp = await client.post<TwoFactorSetupResponse>("Account/TwoFactor/Setup")
+  async setupTwoFactor(request: TwoFactorSetupRequest) {
+    const resp = await client.post<TwoFactorSetupResponse>("Account/TwoFactor/Setup", request)
     return resp.data
   },
   async enableTwoFactor(request: TwoFactorEnableRequest) {
@@ -258,6 +277,25 @@ const accountApi = {
   async replaceRecoveryCodes(request: TwoFactorConfirmRequest) {
     const resp = await client.post<RecoveryCodesResponse>("Account/TwoFactor/RecoveryCodes", request)
     return resp.data.recoveryCodes
+  },
+  // The cards that show them report a failure themselves, or do without
+  async passkeys() {
+    const resp = await client.get<PasskeysResponse>("Account/Passkeys", { background: true })
+    return resp.data
+  },
+  async startPasskey(request: PasskeyOptionsRequest) {
+    const resp = await client.post<PasskeyOptionsResponse>("Account/Passkeys/Options", request)
+    return resp.data
+  },
+  async addPasskey(request: PasskeyAddRequest) {
+    const resp = await client.post<PasskeyData>("Account/Passkeys", request)
+    return resp.data
+  },
+  async deletePasskey(id: number) {
+    await client.delete(`Account/Passkeys/${id}`)
+  },
+  async setAskAfterPasskey(request: PasskeyAskForCodeRequest) {
+    await client.put("Account/Passkeys/AskForCode", request)
   },
   // The Android app mints its widgets' token by itself, so network errors raise no alert
   async createDeviceSession(request: DeviceSessionCreateRequest) {

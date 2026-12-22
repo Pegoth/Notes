@@ -60,7 +60,7 @@ public class TwoFactorTests
 
         var bobClient = factory.CreateApiClient();
         await bobClient.Login("bob", "bob-password");
-        await bobClient.EnableTwoFactor(factory);
+        await bobClient.EnableTwoFactor(factory, password: "bob-password");
 
         var users = await admin.GetJson<AdminUserData[]>("/api/Admin/Users");
         Assert.Equal(["bob"], users.Where(u => u.TwoFactorEnabled).Select(u => u.UserName));
@@ -98,7 +98,7 @@ public class TwoFactorTests
 
         var bobClient = factory.CreateApiClient();
         await bobClient.Login("bob", "bob-password");
-        await bobClient.EnableTwoFactor(factory);
+        await bobClient.EnableTwoFactor(factory, password: "bob-password");
 
         Assert.Equal(HttpStatusCode.NoContent, (await admin.Delete($"/api/Admin/Users/{bob.Id}")).StatusCode);
 
@@ -342,7 +342,7 @@ public class TwoFactorTests
         var             client  = factory.CreateApiClient();
         await client.LoginAsAdmin();
 
-        var setup  = await (await client.PostJson($"{Url}/Setup")).ReadJson<TwoFactorSetupResponse>();
+        var setup  = await (await client.StartTwoFactor()).ReadJson<TwoFactorSetupResponse>();
         var secret = TwoFactorExtensions.FromBase32(setup.Key);
 
         var other = factory.CreateApiClient();
@@ -354,15 +354,19 @@ public class TwoFactorTests
     }
 
     [Fact]
-    public async Task Setup_NeedsAFreshSession()
+    public async Task Setup_NeedsThePassword_AlsoRightAfterTheLogin()
     {
         await using var factory = new NotesApiFactory();
         var             client  = factory.CreateApiClient();
         await client.LoginAsAdmin();
-        factory.Clock.Advance(TimeSpan.FromMinutes(2));
 
-        await (await client.PostJson($"{Url}/Setup")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.ReauthenticationRequired);
-        await (await client.EnableTwoFactorRaw("123456")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.ReauthenticationRequired);
+        await (await client.PostJson($"{Url}/Setup")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+        await (await client.StartTwoFactor("wrong")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidPassword);
+        await (await client.EnableTwoFactorRaw("123456")).AssertError(HttpStatusCode.BadRequest, ErrorCodes.TwoFactorSetupExpired);
+
+        // The password is enough, however old the login is
+        factory.Clock.Advance(TimeSpan.FromDays(1));
+        await client.EnableTwoFactor(factory);
     }
 
     [Fact]
@@ -374,7 +378,7 @@ public class TwoFactorTests
 
         Assert.False((await client.GetJson<TwoFactorResponse>(Url)).Enabled);
 
-        var setup = await (await client.PostJson($"{Url}/Setup")).ReadJson<TwoFactorSetupResponse>();
+        var setup = await (await client.StartTwoFactor()).ReadJson<TwoFactorSetupResponse>();
         Assert.Equal(32, setup.Key.Length);
         Assert.Equal($"otpauth://totp/Notes:admin?secret={setup.Key}&issuer=Notes", setup.Uri);
 
@@ -414,7 +418,7 @@ public class TwoFactorTests
         await client.LoginAsAdmin();
         await client.EnableTwoFactor(factory);
 
-        await (await client.PostJson($"{Url}/Setup")).AssertError(HttpStatusCode.Conflict, ErrorCodes.TwoFactorChanged);
+        await (await client.StartTwoFactor()).AssertError(HttpStatusCode.Conflict, ErrorCodes.TwoFactorChanged);
         await (await client.EnableTwoFactorRaw("123456")).AssertError(HttpStatusCode.Conflict, ErrorCodes.TwoFactorChanged);
     }
 }

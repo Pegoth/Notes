@@ -24,7 +24,9 @@ export const useAppStore = defineStore("app", {
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
     openedMenuGroups: ["groups"] as string[],
     // Whether the server lets AI apps connect, as it last said: Settings lists Connected apps only then
-    connectionsEnabled: false
+    connectionsEnabled: false,
+    // Whether the server has passkeys, as it last said: the login page and Settings show them only then
+    passkeysEnabled: false
   }),
   getters: {
     theme(): "dark" | "light" {

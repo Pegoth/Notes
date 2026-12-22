@@ -58,6 +58,11 @@ var mcpEnabled = mcpConfig.Enabled is true;
 mcpConfig.Validate();
 builder.Services.AddSingleton(mcpConfig);
 
+// Passkeys are on unless the environment variable turns them off
+var passkeysConfig = builder.Configuration.GetSection("Passkeys").Get<PasskeysConfig>() ?? new();
+passkeysConfig.ReadDisabled(builder.Configuration.GetValue<string?>("DISABLE_PASSKEYS"));
+passkeysConfig.Validate();
+
 // Setup DB connection
 var dbLocation = builder.Configuration.GetValue<string?>("Database");
 if (string.IsNullOrEmpty(dbLocation))
@@ -130,6 +135,7 @@ builder.Services
        .AddSingleton<LoginThrottleService>()
        .AddSingleton<KnownDeviceService>()
        .AddSingleton<PasswordService>()
+       .AddScoped<PasswordResetService>()
        .AddScoped<TwoFactorService>()
        .AddScoped<NoticeService>()
        .AddScoped<ISyncService, SyncService>()
@@ -139,6 +145,8 @@ builder.Services
        .AddHostedService(sp => sp.GetRequiredService<IMaintenanceService>())
        .AddSingleton<IAuthorizationMiddlewareResultHandler, JsonAuthorizationResultHandler>()
        .AddSingleton<IAuthorizationHandler, FreshSessionHandler>();
+
+builder.Services.AddPasskeys(passkeysConfig);
 
 // Setup authentication, one handler for cookie sessions (SPA and app) and device tokens (widget), another for AI apps
 builder.Services
@@ -391,6 +399,9 @@ app.MapControllers();
 if (mcpEnabled)
     app.MapMcpTools();
 
+if (passkeysConfig.Enabled)
+    app.MapAssetLinks(passkeysConfig);
+
 // Validate configurations
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<MaintenanceConfig>>().Value.Validate();
@@ -463,6 +474,12 @@ if (!string.IsNullOrEmpty(resetTwoFactor))
         app.Logger.LogWarning("Turned off the two-factor authentication of {UserName}. Remove RESET_TWO_FACTOR, or every start turns it off again.", resetTwoFactor);
     else
         app.Logger.LogWarning("RESET_TWO_FACTOR did nothing: {UserName} doesn't exist or has no two-factor authentication.", resetTwoFactor);
+}
+
+// The way back in for an only admin who forgot the password
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<PasswordResetService>().ResetAtStartup(app.Configuration.GetValue<string?>("RESET_PASSWORD"), defaultPass);
 }
 
 app.Run();

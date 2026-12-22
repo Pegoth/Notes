@@ -29,6 +29,7 @@ public class AdminController
     NotesDbContext           db,
     ISessionService          sessions,
     PasswordService          passwords,
+    PasswordResetService     passwordReset,
     TwoFactorService         twoFactor,
     TimeProvider             time,
     ILogger<AdminController> logger
@@ -174,11 +175,7 @@ public class AdminController
         if (user is null)
             return UserNotFound();
 
-        user.PasswordHash      = passwords.Hash(user, request.NewPassword);
-        user.PasswordChangedAt = time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(cancellationToken);
-
-        var revoked = await sessions.RevokeAll(id, null, cancellationToken);
+        var revoked = await passwordReset.Reset(user, request.NewPassword, cancellationToken);
 
         logger.LogInformation("Admin {AdminId} reset the password of user {UserId}. Revoked {Count} sessions.", UserId, id, revoked);
 

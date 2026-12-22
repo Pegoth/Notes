@@ -5,7 +5,7 @@ namespace Notes.API.Models.Requests.Connections;
 
 public class ConnectionUpdateRequest
 {
-    [ConnectionName]
+    [ItemName]
     public required string Name { get; set; }
 
     [ConnectionPermissions]

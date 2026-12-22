@@ -16,7 +16,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222152214_Notices";
+    public override string LastMigrationId => "20261222173753_Passkeys";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -322,6 +322,60 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Notices");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.PasskeyDbo", b =>
+            {
+                b.Property<uint>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("CredentialId")
+                    .IsRequired()
+                    .HasMaxLength(1023)
+                    .HasColumnType("BLOB");
+
+                b.Property<string>("DeviceTime")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsBackupEligible")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastUsedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("TEXT");
+
+                b.Property<byte[]>("PublicKey")
+                    .IsRequired()
+                    .HasColumnType("BLOB");
+
+                b.Property<uint>("SignCount")
+                    .HasColumnType("INTEGER");
+
+                b.PrimitiveCollection<string>("Transports")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CredentialId")
+                    .IsUnique();
+
+                b.HasIndex("UserId");
+
+                b.ToTable("Passkeys");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
             {
                 b.Property<uint>("UserId")
@@ -426,6 +480,9 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<long>("LastStep")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("PasskeysSkipCode")
                     .HasColumnType("INTEGER");
 
                 b.Property<byte[]>("Secret")
@@ -994,6 +1051,17 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.PasskeyDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithMany("Passkeys")
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.RecoveryCodeDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.TwoFactorDbo", "TwoFactor")
@@ -1155,6 +1223,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Notes");
 
                 b.Navigation("Notices");
+
+                b.Navigation("Passkeys");
 
                 b.Navigation("Sessions");
 

@@ -15,4 +15,9 @@ public static class StateKeys
     ///     The secret key of the cookies that mark a user's known devices, base64-encoded.
     /// </summary>
     public const string KnownDeviceKey = nameof(KnownDeviceKey);
+
+    /// <summary>
+    ///     The last password reset with <c>RESET_PASSWORD</c>, as the user's id and a hash of the password: <c>1:AQAAAA…</c>.
+    /// </summary>
+    public const string PasswordReset = nameof(PasswordReset);
 }

@@ -55,7 +55,8 @@
   const visible = defineModel<boolean>({ required: true })
 
   const props = defineProps<{
-    action: "disable" | "replace"
+    // The last two: whether a login with a passkey also needs a code
+    action: "disable" | "replace" | "askAfterPasskey" | "skipAfterPasskey"
   }>()
 
   const { t } = useI18n()
@@ -85,11 +86,14 @@
       const request = { password: password.value, code: code.value }
       if (props.action === "replace") {
         codes.value = await accountApi.replaceRecoveryCodes(request)
-      } else {
-        await accountApi.disableTwoFactor(request)
-        visible.value = false
-        addAlert({ type: "success", message: t("disable.done") })
+        return
       }
+
+      await (props.action === "disable"
+        ? accountApi.disableTwoFactor(request)
+        : accountApi.setAskAfterPasskey({ ...request, askForCode: props.action === "askAfterPasskey" }))
+      visible.value = false
+      addAlert({ type: "success", message: t(`${props.action}.done`) })
     } catch(error) {
       // Already reported; a wrong password or code keeps the dialog open
       if (error instanceof ApiError && error.code === "TwoFactorChanged") {
@@ -115,6 +119,18 @@
     "title": "New recovery codes",
     "message": "Your earlier recovery codes stop working, the unused ones too.",
     "confirm": "Create new codes"
+  },
+  "askAfterPasskey": {
+    "title": "Ask for a code after a passkey",
+    "message": "Logging in with a passkey will also need a code from your authenticator app.",
+    "confirm": "Ask for it",
+    "done": "Logging in with a passkey now also needs a code."
+  },
+  "skipAfterPasskey": {
+    "title": "No code after a passkey",
+    "message": "A passkey will be enough to log in, so anyone who can unlock your device or password manager gets in without your authenticator app. Logging in with the password still needs a code.",
+    "confirm": "Don't ask for it",
+    "done": "Logging in with a passkey needs no code now."
   }
 }
 </i18n>
@@ -133,6 +149,18 @@
     "title": "Új helyreállítási kódok",
     "message": "A korábbi helyreállítási kódjai nem működnek tovább, a fel nem használtak sem.",
     "confirm": "Új kódok létrehozása"
+  },
+  "askAfterPasskey": {
+    "title": "Kód kérése az azonosítókulcs után",
+    "message": "Az azonosítókulccsal való bejelentkezéshez a hitelesítő alkalmazás kódja is kell majd.",
+    "confirm": "Kérje",
+    "done": "Az azonosítókulccsal való bejelentkezéshez mostantól kód is kell."
+  },
+  "skipAfterPasskey": {
+    "title": "Nincs kód az azonosítókulcs után",
+    "message": "A bejelentkezéshez elég lesz egy azonosítókulcs, így aki fel tudja oldani az eszközét vagy a jelszókezelőjét, a hitelesítő alkalmazása nélkül is bejut. A jelszavas bejelentkezéshez továbbra is kell kód.",
+    "confirm": "Ne kérje",
+    "done": "Az azonosítókulccsal való bejelentkezéshez mostantól nem kell kód."
   }
 }
 </i18n>

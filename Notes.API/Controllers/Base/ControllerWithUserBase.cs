@@ -53,4 +53,23 @@ public abstract class ControllerWithUserBase : ControllerBase
             PasswordCheckStatus.LockedOut => LockedOut(check.RetryAfter),
             _                             => Error(StatusCodes.Status400BadRequest, ErrorCodes.InvalidTwoFactorCode, "The code is wrong or was already used.")
         };
+
+    /// <summary>
+    ///     409 <c>TwoFactorChanged</c>.
+    /// </summary>
+    protected ObjectResult TwoFactorChanged()
+        => Error(StatusCodes.Status409Conflict, ErrorCodes.TwoFactorChanged, "Two-factor authentication was already turned on or off.");
+
+    /// <summary>
+    ///     400 with the error code of a refused passkey. Not 401, which would mean that the session ended.
+    /// </summary>
+    protected ObjectResult PasskeyError(string? code)
+        => Error(StatusCodes.Status400BadRequest,
+                 code ?? ErrorCodes.InvalidPasskey,
+                 code switch
+                 {
+                     ErrorCodes.PasskeyExpired => "The request for the passkey has expired. Start it again.",
+                     ErrorCodes.UnknownPasskey => "The server doesn't know this passkey.",
+                     _                         => "The passkey wasn't accepted."
+                 });
 }

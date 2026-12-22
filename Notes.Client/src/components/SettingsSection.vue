@@ -10,9 +10,11 @@
     </template>
 
     <template v-else-if="section === 'account'">
-      <SettingsAccount @sessions-changed="sessionsKey++" />
-      <!-- A password change, or two-factor authentication turned on, logs out other sessions, so the list is loaded again -->
-      <SettingsSessions :key="sessionsKey" />
+      <SettingsAccount @sessions-changed="sessionsKey++" @two-factor-changed="passkeysKey++" />
+      <!-- Two-factor authentication has a setting here -->
+      <SettingsPasskeys :key="passkeysKey" />
+      <!-- A password change, or two-factor authentication turned on, logs out other sessions, so the list is loaded again. A device being erased loses its passkeys. -->
+      <SettingsSessions :key="sessionsKey" @passkeys-changed="passkeysKey++" />
     </template>
 
     <SettingsConnections v-else-if="section === 'connections'" />
@@ -30,4 +32,5 @@
   }>()
 
   const sessionsKey = ref(0)
+  const passkeysKey = ref(0)
 </script>

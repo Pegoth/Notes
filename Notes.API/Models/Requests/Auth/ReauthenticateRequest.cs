@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Notes.API.Models.Requests.Auth.Sub;
 
 namespace Notes.API.Models.Requests.Auth;
 
@@ -15,4 +16,9 @@ public class ReauthenticateRequest
     /// </summary>
     [MaxLength(32)]
     public string? Code { get; set; }
+
+    /// <summary>
+    ///     The answer of one of the user's passkeys, instead of both.
+    /// </summary>
+    public PasskeyAnswerData? Passkey { get; set; }
 }

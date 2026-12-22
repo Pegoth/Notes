@@ -21,7 +21,7 @@
         />
       </SettingsRow>
 
-      <SettingsTwoFactor @sessions-changed="emits('sessions-changed')" />
+      <SettingsTwoFactor @changed="emits('two-factor-changed')" @sessions-changed="emits('sessions-changed')" />
     </div>
 
     <ChangeUserNameDialog v-model="usernameVisible" />
@@ -33,7 +33,7 @@
   import { useSessionStore } from "@/stores/session.ts"
 
   const emits = defineEmits<{
-    (e: "sessions-changed"): void
+    (e: "sessions-changed" | "two-factor-changed"): void
   }>()
 
   const { t } = useI18n()

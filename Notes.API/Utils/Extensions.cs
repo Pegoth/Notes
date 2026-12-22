@@ -111,6 +111,23 @@ public static class Extensions
             await db.SetStateValue(stateKey, Convert.ToBase64String(created), cancellationToken);
             return created;
         }
+
+        /// <summary>
+        ///     Deletes the user's passkeys at once, with the notices about them.
+        /// </summary>
+        /// <param name="userId">The user.</param>
+        /// <param name="deviceTime">Only those that this device added (<see cref="SessionDbo.GetDeviceTime" />), or null for all.</param>
+        /// <param name="cancellationToken">Cancels the database access.</param>
+        public async Task<int> DeletePasskeys(uint userId, DateTime? deviceTime, CancellationToken cancellationToken)
+        {
+            await db.Notices
+                    .Where(n => n.UserId == userId && n.Kind == NoticeKind.PasskeyAdded && (deviceTime == null || n.CreatedAt == deviceTime))
+                    .ExecuteDeleteAsync(cancellationToken);
+
+            return await db.Passkeys
+                           .Where(p => p.UserId == userId && (deviceTime == null || p.DeviceTime == deviceTime))
+                           .ExecuteDeleteAsync(cancellationToken);
+        }
     }
 
     extension(DatabaseFacade database)

@@ -179,3 +179,7 @@ await (async () => {
 //   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as
 //   ?response_type=code&client_id=claude&redirect_uri=https://claude.ai/api/mcp/auth_callback&code_challenge=<43 characters>
 //   &code_challenge_method=S256&scope=notes offline_access. Allow leaves for claude.ai, where the sign-in then fails; the connection is made.
+// For the Account section (settings.png, erase-device.png, passkeys-confirm.png, two-factor-setup.png, settings-passkeys.png, in this order):
+//   the API with ForwardedHeaders__KnownProxies__0=::1, so the X-Forwarded-For header of a Playwright context sets the address (192.168.1.20 for the PC);
+//   a login of the app from 192.168.1.31 (kind "App", deviceName "Pixel 7"), whose notice is answered with "It was me";
+//   the passkeys "Pixel 7" and "Work laptop", with a virtual authenticator whose first passkey is cleared before the second one.

@@ -38,12 +38,12 @@ public class NoticeDbo
 
     /// <summary>
     ///     For a new login the same as the device's <see cref="SessionDbo.DeviceKnownSince" />, which is how the device's later logins find its notice, and
-    ///     the notice the device's sessions.
+    ///     the notice the device's sessions. For a new passkey the <see cref="SessionDbo.GetDeviceTime" /> of the device that added it.
     /// </summary>
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
-    ///     The device's latest login. Otherwise <see cref="CreatedAt" />.
+    ///     The device's latest login, or when the passkey was added. Otherwise <see cref="CreatedAt" />.
     /// </summary>
     public DateTime UpdatedAt { get; set; }
 

@@ -25,6 +25,21 @@ public class AdminTests
         return await response.ReadJson<AdminUserData>();
     }
 
+    [Theory]
+    [InlineData("nobody", "a-valid-password")]
+    [InlineData("admin", "")]
+    [InlineData("admin", "short")]
+    public async Task ResetPasswordVariable_ChangesNothingWithoutAUserAndAPassword(string userName, string password)
+    {
+        await using var factory = new NotesApiFactory(settings: new Dictionary<string, string>
+        {
+            ["RESET_PASSWORD"] = userName,
+            ["DEFAULT_PASS"]   = password
+        });
+
+        await factory.CreateApiClient().LoginAsAdmin();
+    }
+
     [Fact]
     public async Task ChangingYourself_Returns400Self()
     {
@@ -163,6 +178,130 @@ public class AdminTests
         await (await bob.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
         factory.Clock.Advance(TimeSpan.FromMinutes(2));
         await (await bob.Get("/api/Admin/Users")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.Forbidden);
+    }
+
+    [Fact]
+    public async Task ResetPasswordVariable_KeepsTwoFactorAuthentication()
+    {
+        var directory = NotesApiFactory.NewDirectory();
+        try
+        {
+            string[] codes;
+            await using (var factory = new NotesApiFactory(directory: directory))
+            {
+                var client = factory.CreateApiClient();
+                await client.LoginAsAdmin();
+                codes = await client.EnableTwoFactor(factory);
+            }
+
+            await using (var factory = new NotesApiFactory(directory: directory,
+                                                           settings: new Dictionary<string, string>
+                                                           {
+                                                               ["RESET_PASSWORD"] = "admin",
+                                                               ["DEFAULT_PASS"]   = "reset-password"
+                                                           }))
+            {
+                var client = factory.CreateApiClient();
+                await (await client.LoginRaw("admin", "reset-password")).AssertError(HttpStatusCode.Forbidden, ErrorCodes.TwoFactorRequired);
+
+                var response = await client.PostJson("/api/Auth/Login",
+                                                     new
+                                                     {
+                                                         userName = "admin",
+                                                         password = "reset-password",
+                                                         code     = codes[0],
+                                                         kind     = "Web"
+                                                     });
+
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
+    public async Task ResetPasswordVariable_ResetsOnceAtStartup()
+    {
+        var directory = NotesApiFactory.NewDirectory();
+        try
+        {
+            string adminToken, bobToken;
+            await using (var factory = Start())
+            {
+                var admin = factory.CreateApiClient();
+                adminToken = (await admin.LoginAsAdmin()).Token;
+                await admin.CreateUser("bob", "bob-password");
+                bobToken = (await factory.CreateApiClient().Login("bob", "bob-password")).Token;
+            }
+
+            // Every spelling of the name works, as at the login
+            await using (var factory = Start(" Admin ", "first-reset"))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, await GetMe(factory, adminToken));
+                Assert.Equal(HttpStatusCode.OK, await GetMe(factory, bobToken));
+
+                var client = factory.CreateApiClient();
+                await (await client.LoginRaw("admin", NotesApiFactory.AdminPassword)).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.InvalidCredentials);
+                adminToken = (await client.Login("admin", "first-reset")).Token;
+
+                Assert.Equal(HttpStatusCode.NoContent,
+                             (await client.PutJson("/api/Account/Password",
+                                                   new
+                                                   {
+                                                       currentPassword = "first-reset",
+                                                       newPassword     = "my-own-password"
+                                                   })).StatusCode);
+            }
+
+            // Left there: the changed password and the session stay
+            await using (var factory = Start("admin", "first-reset"))
+            {
+                Assert.Equal(HttpStatusCode.OK, await GetMe(factory, adminToken));
+                await factory.CreateApiClient().Login("admin", "my-own-password");
+            }
+
+            // Another password is another reset
+            await using (var factory = Start("admin", "second-reset"))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, await GetMe(factory, adminToken));
+                adminToken = (await factory.CreateApiClient().Login("admin", "second-reset")).Token;
+            }
+
+            // A start without the variable forgets the reset, so the same one works again
+            await using (var factory = Start())
+            {
+                Assert.Equal(HttpStatusCode.OK, await GetMe(factory, adminToken));
+            }
+
+            await using (var factory = Start("admin", "second-reset"))
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, await GetMe(factory, adminToken));
+                await factory.CreateApiClient().Login("admin", "second-reset");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+
+        NotesApiFactory Start(string? userName = null, string password = NotesApiFactory.AdminPassword)
+        {
+            var settings = new Dictionary<string, string> { ["DEFAULT_PASS"] = password };
+            if (userName is not null)
+                settings["RESET_PASSWORD"] = userName;
+
+            return new(directory: directory, settings: settings);
+        }
+
+        static async Task<HttpStatusCode> GetMe(NotesApiFactory factory, string token)
+        {
+            var client = factory.CreateApiClient(false);
+            client.DefaultRequestHeaders.Add("Cookie", $"{NotesApiFactory.CookieName}={token}");
+            return (await client.Get("/api/Auth/Me")).StatusCode;
+        }
     }
 
     [Fact]

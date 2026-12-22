@@ -235,6 +235,7 @@ export interface InfoResponse {
     version: string;
     protocolVersion: number;
     minProtocolVersion: number;
+    passkeys: boolean;
 }
 
 export interface LoginRequest {
@@ -311,11 +312,58 @@ export interface NoticeData {
     at: string;
 }
 
-export type NoticeKind = "NewLogin" | "DeviceErased";
+export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded";
+
+export interface PasskeyAddRequest {
+    passkey: PasskeyAnswerData;
+    name: string;
+}
+
+export interface PasskeyAnswerData {
+    id: string;
+    credential: string;
+}
+
+export interface PasskeyAskForCodeRequest {
+    askForCode: boolean;
+    password: string;
+    code: string;
+}
+
+export interface PasskeyData {
+    id: number;
+    name: string;
+    createdAt: string;
+    lastUsedAt?: string | null;
+}
+
+export interface PasskeyLoginRequest {
+    passkey: PasskeyAnswerData;
+    code?: string | null;
+    kind: SessionKind;
+    deviceName?: string | null;
+}
+
+export interface PasskeyOptionsRequest {
+    password: string;
+    code?: string | null;
+}
+
+export interface PasskeyOptionsResponse {
+    id: string;
+    options: string;
+}
+
+export interface PasskeysResponse {
+    enabled: boolean;
+    asksForCode?: boolean | null;
+    passkeys: PasskeyData[];
+}
 
 export interface ReauthenticateRequest {
     password?: string | null;
     code?: string | null;
+    passkey?: PasskeyAnswerData | null;
 }
 
 export interface ReauthenticateResponse {
@@ -379,6 +427,10 @@ export interface TwoFactorResponse {
     enabled: boolean;
     enabledAt?: string | null;
     recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetupRequest {
+    password: string;
 }
 
 export interface TwoFactorSetupResponse {

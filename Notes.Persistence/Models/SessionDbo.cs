@@ -64,4 +64,13 @@ public class SessionDbo
     ///     Only for <see cref="SessionKind.Connector" /> sessions.
     /// </summary>
     public virtual ConnectionDbo? Connection { get; set; }
+
+    /// <summary>
+    ///     The time that stands for the session's device, in its notices and passkeys: when the user first logged in on it. A device that has no such time (from before
+    ///     login notices, so its cookie has none) can't be told from others like it, so there it is the session's own.
+    /// </summary>
+    public static DateTime GetDeviceTime(DateTime? deviceKnownSince, DateTime createdAt)
+        => deviceKnownSince is {} knownSince && knownSince > DateTime.MinValue
+               ? knownSince
+               : createdAt;
 }
