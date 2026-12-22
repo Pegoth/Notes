@@ -57,7 +57,13 @@ public class AuthController
         // Strangers' failed logins don't lock out the devices that the user has logged in on
         var isKnownDevice = user is not null && devices.IsKnown(Request, user.Id);
 
-        var check = await passwords.Check(db, user, request.UserName, request.Password, isKnownDevice, cancellationToken);
+        var check = await passwords.Check(db,
+                                          user,
+                                          request.UserName,
+                                          request.Password,
+                                          isKnownDevice,
+                                          cancellationToken);
+
         if (check.Status is PasswordCheckStatus.LockedOut)
         {
             if (user is null)
@@ -161,7 +167,13 @@ public class AuthController
         }
         else
         {
-            var check = await passwords.Check(db, user, user.UserName, request.Password ?? "", true, cancellationToken);
+            var check = await passwords.Check(db,
+                                              user,
+                                              user.UserName,
+                                              request.Password ?? "",
+                                              true,
+                                              cancellationToken);
+
             if (check.Status is PasswordCheckStatus.LockedOut)
                 return LockedOut(check.RetryAfter);
 

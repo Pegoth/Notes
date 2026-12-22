@@ -183,7 +183,13 @@ public class TwoFactorController
         if (!await twoFactor.IsEnabled(userId, cancellationToken))
             return Changed();
 
-        var check = await passwords.Check(db, user, user.UserName, request.Password, true, cancellationToken);
+        var check = await passwords.Check(db,
+                                          user,
+                                          user.UserName,
+                                          request.Password,
+                                          true,
+                                          cancellationToken);
+
         if (check.Status is PasswordCheckStatus.LockedOut)
             return LockedOut(check.RetryAfter);
 

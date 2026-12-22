@@ -44,7 +44,15 @@ public class PasswordService
     /// <param name="password">The password that was entered.</param>
     /// <param name="isTrusted">True for a session or a known device of the user, whose failures are counted apart from those of strangers.</param>
     /// <param name="cancellationToken">Cancels the rehash.</param>
-    public async Task<PasswordCheckResult> Check(NotesDbContext db, UserDbo? user, string userName, string password, bool isTrusted, CancellationToken cancellationToken)
+    public async Task<PasswordCheckResult> Check
+    (
+        NotesDbContext    db,
+        UserDbo?          user,
+        string            userName,
+        string            password,
+        bool              isTrusted,
+        CancellationToken cancellationToken
+    )
     {
         var key = isTrusted && user is not null
                       ? $"trusted-login:{user.Id}"

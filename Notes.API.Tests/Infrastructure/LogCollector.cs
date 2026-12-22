@@ -10,6 +10,10 @@ public sealed class LogCollector : ILoggerProvider, ILogger
 {
     public ConcurrentQueue<string> Messages { get; } = new();
 
+    public void Dispose()
+    {
+    }
+
     public ILogger CreateLogger(string categoryName)
         => this;
 
@@ -21,6 +25,4 @@ public sealed class LogCollector : ILoggerProvider, ILogger
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         => Messages.Enqueue(formatter(state, exception));
-
-    public void Dispose() {}
 }

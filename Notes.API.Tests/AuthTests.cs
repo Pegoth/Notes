@@ -55,6 +55,27 @@ public class AuthTests
     }
 
     [Fact]
+    public async Task Login_Failures_AreLoggedWithoutTheTypedName()
+    {
+        await using var factory = new NotesApiFactory();
+        var             logs    = new LogCollector();
+        await using var logged  = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(logs)));
+        var             client  = logged.CreateClient(new() { BaseAddress = new("https://localhost") });
+        client.DefaultRequestHeaders.Add(ClientProtocol.HeaderName, ClientProtocol.Current.ToString());
+
+        // A line break would forge a log line, and people type their password into the name field by mistake
+        for (var i = 0; i < 6; i++)
+            await client.LoginRaw("typed-name\nUser 1 logged in", "wrong");
+
+        await client.LoginRaw(NotesApiFactory.AdminUserName, "wrong");
+
+        Assert.DoesNotContain(logs.Messages, m => m.Contains("typed-name"));
+        Assert.Equal(5, logs.Messages.Count(m => m.StartsWith("Failed login for an unknown user name", StringComparison.Ordinal)));
+        Assert.Single(logs.Messages, m => m.StartsWith("Login refused for an unknown user name", StringComparison.Ordinal));
+        Assert.Single(logs.Messages, m => m.StartsWith("Failed login for user 1 ", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Login_SixthFailure_Returns429UntilTheWindowPasses()
     {
         await using var factory = new NotesApiFactory();
@@ -75,27 +96,6 @@ public class AuthTests
 
         factory.Clock.Advance(TimeSpan.FromMinutes(15));
         await client.LoginAsAdmin();
-    }
-
-    [Fact]
-    public async Task Login_Failures_AreLoggedWithoutTheTypedName()
-    {
-        await using var factory = new NotesApiFactory();
-        var             logs    = new LogCollector();
-        await using var logged  = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(logs)));
-        var             client  = logged.CreateClient(new() { BaseAddress = new("https://localhost") });
-        client.DefaultRequestHeaders.Add(ClientProtocol.HeaderName, ClientProtocol.Current.ToString());
-
-        // A line break would forge a log line, and people type their password into the name field by mistake
-        for (var i = 0; i < 6; i++)
-            await client.LoginRaw("typed-name\nUser 1 logged in", "wrong");
-
-        await client.LoginRaw(NotesApiFactory.AdminUserName, "wrong");
-
-        Assert.DoesNotContain(logs.Messages, m => m.Contains("typed-name"));
-        Assert.Equal(5, logs.Messages.Count(m => m.StartsWith("Failed login for an unknown user name", StringComparison.Ordinal)));
-        Assert.Single(logs.Messages, m => m.StartsWith("Login refused for an unknown user name", StringComparison.Ordinal));
-        Assert.Single(logs.Messages, m => m.StartsWith("Failed login for user 1 ", StringComparison.Ordinal));
     }
 
     [Fact]

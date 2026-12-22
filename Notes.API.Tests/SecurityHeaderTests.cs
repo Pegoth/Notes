@@ -21,6 +21,9 @@ public class SecurityHeaderTests
         Assert.Contains("frame-ancestors 'none'", policy);
     }
 
+    private static string GetPolicy(HttpResponseMessage response)
+        => Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
+
     [Fact]
     public async Task ScalarPage_MayRunItsInlineScripts()
     {
@@ -31,7 +34,4 @@ public class SecurityHeaderTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("frame-ancestors 'none'", GetPolicy(response));
     }
-
-    private static string GetPolicy(HttpResponseMessage response)
-        => Assert.Single(response.Headers.GetValues("Content-Security-Policy"));
 }
