@@ -133,9 +133,13 @@ cd Notes.Persistence; dotnet tool exec dotnet-ef@11.0.1 --yes -- migrations add 
 ### Formatting
 
 Run the formatting pass after a change, then build, type-check and test again:
-1. `jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup'`. Stop the API first: a running `Notes.API` locks its DLLs, and the cleanup's build fails (MSB3027).
-2. `npx --yes prettier@latest --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root).
-3. `bun run lint:fix` in `Notes.Client`.
+1. `jb cleanupcode`, on the C# files that changed since the task began, new ones included, separated by semicolons:
+   ```powershell
+   dotnet build Notes.slnx; jb cleanupcode Notes.slnx --profile='Built-in: Full Cleanup' --no-build --include='Notes.API/Program.cs;Notes.API/Utils/Extensions.cs'
+   ```
+   It takes under a minute, the whole solution more than two. Before a release, run it on everything: the same command without `--no-build` and `--include`. Stop the API first: a running `Notes.API` locks its DLLs, and the build fails (MSB3027).
+2. `npx --yes prettier@3.10.3 --write '**/*.{js,json}' --no-error-on-unmatched-pattern` (repo root). The version is fixed so that a new one doesn't reformat files by itself, or run unseen code; raise it here and in the VS Code task together.
+3. `bun run lint:fix` in `Notes.Client`. It formats the JSON in the `<i18n>` blocks too (`eslint-plugin-jsonc`).
 
 `Notes.Client` is formatted only by ESLint: `.prettierignore` keeps prettier out (and out of `.claude/`, where Claude Code keeps the worktrees of other sessions), and it isn't in the solution, so `jb` doesn't touch it. `jb cleanupcode` moves some `[Theory]` tests above the `[Fact]`s and drops the final newline of C# files; that is expected.
 
@@ -222,7 +226,7 @@ Every change users would notice adds a line under `## Unreleased` in [CHANGELOG.
 ### Making a release
 
 Features are committed to `dev`; a release takes everything on it to `master`.
-1. On `dev`, raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Commit and push `dev`.
+1. On `dev`, run the formatting pass on the whole solution (see [Formatting](#formatting)), raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Commit and push `dev`.
 2. Merge `dev` into `master` with a merge commit (`git checkout master`, `git merge --no-ff dev`).
 3. Tag the merge commit, `vX.Y.Z` and/or `android-vX.Y.Z`, and push `master` and the tags (`git push origin master vX.Y.Z`). The tags start the workflows below.
 4. Update the Status section of `CLAUDE.md` (what is released and what is checked) in a commit on `master`, push it, then fast-forward `dev` to `master` and push `dev`.

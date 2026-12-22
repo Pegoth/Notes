@@ -28,7 +28,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Workflow (requested by the user)
 
-- Run the formatting pass (`DEVELOPMENT.md`, "Formatting") at the end of every task, not after individual changes, then build, type-check and test again. Its steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`); re-read it if it changed.
+- Run the formatting pass (`DEVELOPMENT.md`, "Formatting") at the end of every task, not after individual changes, then build, type-check and test again. Step 1 covers only the C# files changed since the task began; the full pass runs before a release. The full versions of steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`), which the user's other projects share; re-read it if it changed.
 - Where to commit (in the `git-commit` skill's format):
   - A new feature goes on `dev`. If `dev` doesn't exist, create it from `master` first; push `dev`.
   - A change that needs no release (docs, CI, tooling) can go on `master` directly.
