@@ -130,6 +130,7 @@ builder.Services
        .AddSingleton<LoginThrottleService>()
        .AddSingleton<KnownDeviceService>()
        .AddSingleton<PasswordService>()
+       .AddScoped<PasswordResetService>()
        .AddScoped<TwoFactorService>()
        .AddScoped<NoticeService>()
        .AddScoped<ISyncService, SyncService>()
@@ -463,6 +464,12 @@ if (!string.IsNullOrEmpty(resetTwoFactor))
         app.Logger.LogWarning("Turned off the two-factor authentication of {UserName}. Remove RESET_TWO_FACTOR, or every start turns it off again.", resetTwoFactor);
     else
         app.Logger.LogWarning("RESET_TWO_FACTOR did nothing: {UserName} doesn't exist or has no two-factor authentication.", resetTwoFactor);
+}
+
+// The way back in for an only admin who forgot the password
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    await scope.ServiceProvider.GetRequiredService<PasswordResetService>().ResetAtStartup(app.Configuration.GetValue<string?>("RESET_PASSWORD"), defaultPass);
 }
 
 app.Run();

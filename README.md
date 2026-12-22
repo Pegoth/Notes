@@ -94,7 +94,7 @@ docker run -d --name notes \
 - The app listens on plain HTTP, port 8080. Put a reverse proxy that terminates TLS in front of it: outside Development the session cookie is `Secure` and plain HTTP requests are redirected to HTTPS.
 - Serve it at the root of its own (sub)domain, such as `https://notes.example.com/`. The service worker and the session cookie (`__Host-` prefixed, `Path=/`) need the whole origin.
 - The database lives in the `/data` volume (`/data/notes.db`). The container runs as user 1654, so that user must be able to write the folder (`chown 1654 /srv/notes`), or run the container as the folder's owner (for example `--user 99:100` on Unraid with a `nobody:users` folder).
-- On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. The two variables do nothing once a user exists.
+- On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. Once a user exists, the two variables do nothing by themselves (`DEFAULT_PASS` is also the new password for `RESET_PASSWORD`, [below](#forgotten-passwords)).
 - Database migrations run automatically at startup.
 
 ### Behind a reverse proxy
@@ -137,6 +137,14 @@ Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multipl
 - The key protects a stolen database file or backup. It doesn't protect against someone who controls the running server or can read the container's environment.
 - Without a key, the file holds everything readable: the notes, and the two-factor keys of the users who turned [two-factor authentication](#two-factor-authentication) on. The server needs those keys to check codes, so it can't store only a hash of them, as it does with passwords, session tokens and recovery codes. Someone with an unencrypted file or backup can make valid codes, and then only the password protects the account.
 
+### Forgotten passwords
+
+An admin can set a new password for another user on the Admin page. An only admin who forgot their own uses the container's environment:
+1. Set `RESET_PASSWORD` to the user name and `DEFAULT_PASS` to a new password of 8 to 256 characters, and recreate the container.
+2. Log in with that password, change it in Settings, and remove `RESET_PASSWORD`. The server's log says what it did, or why it did nothing.
+
+Like a reset by an admin, it logs the user out everywhere and leaves [two-factor authentication](#two-factor-authentication) on. The same reset runs only once, so a forgotten `RESET_PASSWORD` doesn't undo a later password change; to repeat it with the same password, start the server without the variable first.
+
 ### Updating and backing up
 
 - **Update:** pull the new image and recreate the container. The data in `/data` stays, and migrations run at startup.
@@ -149,9 +157,10 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | Setting | Default | Meaning |
 |---|---|---|
 | `Database` | `/data/notes.db` in the image | The SQLite file. Required; must end in `.db`. |
-| `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. |
+| `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. `DEFAULT_PASS` is also the password that `RESET_PASSWORD` sets. |
 | `DATABASE_KEY` | – | Encrypts the database file (see above). Set it only in the container's environment, never in a config file. |
 | `RESET_TWO_FACTOR` | – | A user name whose two-factor authentication is turned off at startup, for an admin who can't log in any more (see [below](#two-factor-authentication)). Remove it afterwards. |
+| `RESET_PASSWORD` | – | A user name whose password is set to `DEFAULT_PASS` at startup, for an only admin who forgot it (see [above](#forgotten-passwords)). Remove it afterwards. |
 | `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
 | `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
 | `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code the admin pages stay open, AI apps can be connected and two-factor authentication can be turned on. |

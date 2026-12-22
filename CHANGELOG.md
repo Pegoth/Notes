@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **A way back in after a forgotten password** (server): an only admin sets the new environment variable `RESET_PASSWORD` to their user name, and the next start sets their password to `DEFAULT_PASS` and logs them out everywhere. It works once, so a variable that was left there doesn't undo a later password change.
+
 ## 1.15.0: server and web app (2026-12-22)
 
 - **Links** (server and web app): web addresses in notes can be clicked, and `${l:address}text${/l}` shows another text for one. The editor's new Link button makes, changes and removes them. Links open in a new tab. Hovering over a link, or holding it on a phone, shows its address. A text that names another site than the address is replaced by an error. AI apps are told about the tag.

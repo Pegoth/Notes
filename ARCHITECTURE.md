@@ -48,7 +48,7 @@ The middleware runs in this order:
 
 With `Mcp:Enabled`, `UsePublicAddress` first gives requests to `/mcp`, `/.well-known` and `/api/OAuth` the scheme and host of `Mcp:PublicUrl`.
 
-At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), converts the history of 1.10 and older (`HistoryConversion`, see [History](#history)) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users. Last, it turns off the two-factor authentication of the user named in `RESET_TWO_FACTOR`.
+At startup it validates the options, prepares the database file (`DatabaseEncryption.Prepare`), runs the migrations, gives keys to groups that have none (`GroupKeyBackfill`, for databases older than group ordering), converts the history of 1.10 and older (`HistoryConversion`, see [History](#history)) and seeds the admin from `DEFAULT_USER`/`DEFAULT_PASS` when there are no users. Last, it turns off the two-factor authentication of the user named in `RESET_TWO_FACTOR`, and sets the password of the one named in `RESET_PASSWORD` to `DEFAULT_PASS` (`PasswordResetService`, which the Admin page's reset uses too). `StateStorage` remembers the last such reset, as the user's id and a hash of the password, so a variable that was left there doesn't undo a later password change at the next start; a start without it forgets that.
 
 ### Data model
 
@@ -119,7 +119,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
   | Disconnecting an AI app | that connection's session |
   | Password change | every session except the current one and its device sessions |
   | "Log it out" on a login notice | the sessions of that device |
-  | Admin password reset | all of the user's sessions |
+  | Password reset by an admin or with `RESET_PASSWORD` | all of the user's sessions |
   | Turning on two-factor authentication | as for a password change, only when the user asks for it; turning it off revokes none |
   | User deleted | everything, by cascade |
 
