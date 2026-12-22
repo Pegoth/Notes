@@ -142,9 +142,9 @@ The prefixes of the new keys are lower case, so they can't equal a normalized us
 
 ## Progress
 
-- **Done:** P23.0 to P23.3 (2026-12-22).
-- **Next:** P23.4.
-- **Commits:** 91f5db4 (P23.0), c3883ae (P23.1), 41f291a (P23.2).
+- **Done:** P23.0 to P23.4 (2026-12-22).
+- **Next:** P23.5.
+- **Commits:** 91f5db4 (P23.0), c3883ae (P23.1), 41f291a (P23.2), d95312c (P23.3).
 - **Decisions made on the way:**
   - P23.3: known devices and signed-in sessions share one count per user, instead of one each. With a count each, someone who once knew the password could collect device cookies and multiply their guesses at a two-factor code. The cookie therefore needs no device id.
 - **Checked:** in a scratch copy before the plan: the test speed, the content security policy in the browser, `dotnet publish --no-build`, linting `<i18n>` blocks with `eslint-plugin-jsonc`, and headless Edge. The headless Playwright setting (2026-12-22): the configured command opened a page and took a screenshot without a window. P23.1: three runs of 504 tests in 15.6–17.4 s, all passing. P23.2: the new test failed on the old code. P23.3: the new tests failed on the old code.

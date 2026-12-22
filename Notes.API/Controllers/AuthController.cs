@@ -51,19 +51,30 @@ public class AuthController
         var normalizedUserName = UserDbo.Normalize(request.UserName);
         var user               = await db.Users.FirstOrDefaultAsync(u => u.NormalizedUserName == normalizedUserName, cancellationToken);
 
+        // Logged instead of the name as typed, which can hold line breaks, or a password typed into the wrong field
+        var ipAddress = HttpContext.GetClientIpAddress();
+
         // Strangers' failed logins don't lock out the devices that the user has logged in on
         var isKnownDevice = user is not null && devices.IsKnown(Request, user.Id);
 
         var check = await passwords.Check(db, user, request.UserName, request.Password, isKnownDevice, cancellationToken);
         if (check.Status is PasswordCheckStatus.LockedOut)
         {
-            logger.LogWarning("Login refused for locked out user name {UserName}.", request.UserName);
+            if (user is null)
+                logger.LogWarning("Login refused for an unknown user name from {IpAddress}, too many failures.", ipAddress);
+            else
+                logger.LogWarning("Login refused for user {UserId} from {IpAddress}, too many failures.", user.Id, ipAddress);
+
             return LockedOut(check.RetryAfter);
         }
 
         if (check.Status is not PasswordCheckStatus.Valid || user is null)
         {
-            logger.LogInformation("Failed login for user name {UserName}.", request.UserName);
+            if (user is null)
+                logger.LogInformation("Failed login for an unknown user name from {IpAddress}.", ipAddress);
+            else
+                logger.LogInformation("Failed login for user {UserId} from {IpAddress}.", user.Id, ipAddress);
+
             return Error(StatusCodes.Status401Unauthorized, ErrorCodes.InvalidCredentials, "The user name or password is wrong.");
         }
 
@@ -76,7 +87,7 @@ public class AuthController
                                             null,
                                             request.DeviceName,
                                             Request.Headers.UserAgent.ToString(),
-                                            HttpContext.GetClientIpAddress(),
+                                            ipAddress,
                                             cancellationToken);
 
         sessions.AppendCookie(Response, session.Token, session.ExpiresAt);
