@@ -42,6 +42,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 - **Released:** server and web app 1.15.0 (`v1.15.0` on `655cb36`, 2026-12-22); Android app 1.6.0 (`android-v1.6.0` on `655cb36`, 2026-12-22).
 - **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. Updating the container to the 1.15.0 image is up to the user (coming from 1.10.0 or older, copy `notes.db` first: the first start converts the history, which can't be undone), and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
+- **In work on `dev`:** P26, passkeys (login with fingerprint, face or screen lock) and `RESET_PASSWORD`. `docs/passkeys-plan.md` holds the approved plan and its progress: read it first, and keep its Progress section current after each step.
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
