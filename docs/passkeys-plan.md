@@ -6,14 +6,18 @@ The plan the user approved on 2026-12-22 ("you" is the user, "I" is Claude Code)
 
 | Step | State |
 |---|---|
-| P26.0 the check on the phone | the test app is ready, waiting for the user's result |
+| P26.0 the check on the phone | done (2026-12-22): it works, without Google's libraries |
 | P26.1 server: `RESET_PASSWORD` | done (`PasswordResetService`, documented) |
-| P26.1 server: passkeys | waits for P26.0 |
-| P26.2 web app | – |
-| P26.3 Android app | – |
-| P26.4 finish | – |
+| P26.1 server: passkeys | done |
+| P26.2 web app | done |
+| P26.3 Android app | done |
+| P26.4 finish | done: docs, images, security review, formatting pass, all tests |
+
+Left for the user: the release (server and web app 1.16.0, Android app 1.7.0), and trying the real app on the phone.
 
 **Known so far:**
+- The phone check: Android 17, Pixel 7 Pro, WebView 159. Google's checker linked the test app to the server, and creating and using a passkey worked in an app that learned the server's address at run time. Bitwarden kept the passkey. The answers named the app's certificate as the origin, and the screen lock was checked.
+- A prompt closed in Bitwarden reaches the page as `NotReadableError`, not as `NotAllowedError`. A failed check of `assetlinks.json` does too, so the app's message names both.
 - The test app (`link.pegoth.passkeytest`, outside the repo) on the emulator: with `WebAuthenticationSupportForApp` the WebView opens Android's own passkey dialog, with `Xamarin.AndroidX.WebKit` alone and no `androidx.credentials`. A cancelled dialog reaches the page as `NotAllowedError`. Nothing can succeed there without a Google account.
 - Google keeps a failed read of `assetlinks.json` for about 10 minutes (`maxAge` of its checker), so the file must be there before the first try.
 - The release certificate's SHA-256 fingerprint, read from `notes-1.6.0.apk`: `31:D1:BC:23:6F:BC:DA:C3:39:FB:56:A6:20:92:D5:53:F8:7C:10:28:C3:C9:0F:63:F6:AD:5D:B0:0F:56:2F:EC`.
