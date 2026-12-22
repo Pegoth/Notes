@@ -143,10 +143,10 @@ The prefixes of the new keys are lower case, so they can't equal a normalized us
 
 ## Progress
 
-- **Done:** P23.0 (2026-12-22).
-- **Next:** P23.1.
-- **Commits:** none.
+- **Done:** P23.0, P23.1 (2026-12-22).
+- **Next:** P23.2.
+- **Commits:** 91f5db4 (P23.0).
 - **Decisions made on the way:** none.
-- **Checked:** in a scratch copy before the plan: the test speed, the content security policy in the browser, `dotnet publish --no-build`, linting `<i18n>` blocks with `eslint-plugin-jsonc`, and headless Edge. The headless Playwright setting (2026-12-22): the configured command opened a page and took a screenshot without a window.
+- **Checked:** in a scratch copy before the plan: the test speed, the content security policy in the browser, `dotnet publish --no-build`, linting `<i18n>` blocks with `eslint-plugin-jsonc`, and headless Edge. The headless Playwright setting (2026-12-22): the configured command opened a page and took a screenshot without a window. P23.1: three runs of 504 tests in 15.6–17.4 s, all passing.
 - **Not checked:** the policy in the Android app, the Docker image build, the CI jobs.
 - **Open items:** none.
