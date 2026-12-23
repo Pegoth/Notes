@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.17.0: server and web app (2026-12-23)
+
 - **Live updates** (server and web app): while Notes is open on several devices, a change made on one shows on the others at once instead of within a minute. Logging out or erasing a device that has Notes open works at once too. A reverse proxy must not hold back `/api/Sync/Events`; nginx needs no setting for it.
 - **Live updates in the open editor** (web app): a change from another device also shows in the note you have open, once you stop typing for a second, and the caret keeps its place. When both changed the same lines of a text, the other version waits until you close the note, as before. A note deleted on another device closes with a message.
 - **The pause before a change is sent** (server) is the new setting `Sync:SendAfterMilliseconds` (`Sync__SendAfterMilliseconds` as an environment variable): 1500 by default as before, and from 250 to 60000.
