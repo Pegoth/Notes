@@ -3,7 +3,13 @@
   <v-card
     ref="card"
     class="note-card d-flex flex-column"
-    :class="{ 'note-card--full': full, 'note-card--compact': compact, 'note-card--clickable': !appStore.openWithEditOnly }"
+    :class="{
+      'note-card--full': full,
+      'note-card--compact': compact,
+      'note-card--clickable': !appStore.openWithEditOnly,
+      'shared-note': note.sharedBy,
+      'shared-note--ended': note.sharedBy?.ended
+    }"
     :data-note-id="note.id"
     variant="outlined"
   >
@@ -12,11 +18,25 @@
       <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1"><HighlightedText :text="note.title" /></v-card-title>
       <v-spacer v-else />
 
+      <!-- The user's own note that others have too -->
+      <Tooltip v-if="note.sharing" location="bottom" :text="t(`sharing.${note.sharing}`)">
+        <template #activator="{ props: tooltipProps }">
+          <span
+            :aria-label="t(`sharing.${note.sharing}`)"
+            class="note-card__marker d-flex align-center justify-center"
+            role="img"
+            v-bind="tooltipProps"
+          >
+            <v-icon :icon="note.sharing === 'Public' ? 'mdi-earth' : 'mdi-account-multiple-outline'" size="small" />
+          </span>
+        </template>
+      </Tooltip>
+
       <Tooltip v-if="note.pinned" location="bottom" :text="t('pinned')">
         <template #activator="{ props: tooltipProps }">
           <span
             :aria-label="t('pinned')"
-            class="note-card__pin d-flex align-center justify-center"
+            class="note-card__marker d-flex align-center justify-center"
             role="img"
             v-bind="tooltipProps"
           >
@@ -41,10 +61,12 @@
       </Tooltip>
     </div>
 
+    <SharedByLabel v-if="note.sharedBy" class="note-card__from px-4 pb-2" :class="{ 'pt-3': !header }" :shared-by="note.sharedBy" />
+
     <!-- Scrolls in the card view; the continuous view shows it whole -->
-    <div class="note-card__content px-4" :class="{ 'pt-3': !header }" @touchstart="onContentTouch">
+    <div class="note-card__content px-4" :class="{ 'pt-3': !header && !note.sharedBy }" @touchstart="onContentTouch">
       <div v-if="note.type === 'Text'" class="note-card__text"><FormattedText :text="note.text ?? ''" /></div>
-      <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" />
+      <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" :readonly="isReadOnly(note)" />
 
       <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
     </div>
@@ -72,10 +94,10 @@
 </template>
 
 <script setup lang="ts">
-  import type { NoteRecord } from "@/db/database.ts"
   import { unrefElement, useEventListener } from "@vueuse/core"
   import { useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { provideSliders } from "@/composables/useSliders.ts"
+  import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { useAppStore } from "@/stores/app.ts"
   import { contentTexts, isNoteEmpty } from "@/utils/noteContent.ts"
 
@@ -101,7 +123,7 @@
   useEventListener(() => unrefElement(card), "click", (event: MouseEvent) => {
     const target = event.target as Element | null
     // Controls (the checkboxes included) do their own thing, and ticking by the entry text stays
-    if (appStore.openWithEditOnly || target?.closest("a, button, input, textarea, [role=button], .checklist-preview__text")) {
+    if (appStore.openWithEditOnly || target?.closest("a, button, input, textarea, [role=button], .checklist-preview__text--tickable")) {
       return
     }
 
@@ -119,8 +141,8 @@
   }
 
   const empty = computed(() => isNoteEmpty(props.note))
-  // The title, the pin marker or the Edit button
-  const header = computed(() => props.note.title.trim() !== "" || props.note.pinned || appStore.openWithEditOnly)
+  // The title, a marker or the Edit button
+  const header = computed(() => props.note.title.trim() !== "" || props.note.pinned || props.note.sharing !== null || appStore.openWithEditOnly)
 </script>
 
 <style scoped>
@@ -196,7 +218,12 @@
     white-space: pre-wrap;
   }
 
-  .note-card__pin {
+  .note-card__from {
+    flex: none;
+    font-size: 0.875rem;
+  }
+
+  .note-card__marker {
     color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
     flex: none;
     height: 44px;
@@ -220,7 +247,11 @@
   "edit": "Edit",
   "empty": "Empty note",
   "move": "Move",
-  "pinned": "Pinned"
+  "pinned": "Pinned",
+  "sharing": {
+    "People": "Shared with others",
+    "Public": "Anyone with the link can read it"
+  }
 }
 </i18n>
 
@@ -229,6 +260,10 @@
   "edit": "Szerkesztés",
   "empty": "Üres jegyzet",
   "move": "Áthelyezés",
-  "pinned": "Kitűzve"
+  "pinned": "Kitűzve",
+  "sharing": {
+    "People": "Megosztva másokkal",
+    "Public": "Bárki elolvashatja, akinek megvan a linkje"
+  }
 }
 </i18n>

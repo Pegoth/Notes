@@ -1,7 +1,18 @@
 import type { NoticeData, NoticeKind } from "@/models/api.ts"
 
 // What a notification offers beside reading and dismissing it. The bell knows what each does, and has its text
-export type NoticeAction = "itWasMe" | "logOut" | "showPasskeys"
+export type NoticeAction = "itWasMe" | "logOut" | "showPasskeys" | "ignore" | "decline" | "accept" | "delete" | "adopt"
+
+// These ask first, and say what will happen
+export type ConfirmedAction = "ignore" | "decline" | "accept" | "delete" | "adopt"
+
+export const confirmations: Record<ConfirmedAction, { icon: string, color: string }> = {
+  ignore: { icon: "mdi-account-cancel-outline", color: "error" },
+  decline: { icon: "mdi-close", color: "error" },
+  accept: { icon: "mdi-check", color: "primary" },
+  delete: { icon: "mdi-delete", color: "error" },
+  adopt: { icon: "mdi-note-check-outline", color: "primary" }
+}
 
 export interface NoticeView {
   icon: string
@@ -10,14 +21,24 @@ export interface NoticeView {
   actions: NoticeAction[]
 }
 
-const views: Record<NoticeKind, NoticeView> = {
+export const noticeViews: Record<NoticeKind, NoticeView> = {
   NewLogin: { icon: "mdi-shield-alert-outline", color: "warning", actions: ["itWasMe", "logOut"] },
   PasskeyAdded: { icon: "mdi-fingerprint", color: "warning", actions: ["showPasskeys"] },
-  DeviceErased: { icon: "mdi-cellphone-remove", color: "success", actions: [] }
+  DeviceErased: { icon: "mdi-cellphone-remove", color: "success", actions: [] },
+  ShareInvited: { icon: "mdi-account-arrow-left-outline", color: "secondary", actions: ["ignore", "decline", "accept"] },
+  ShareAccepted: { icon: "mdi-account-check-outline", color: "success", actions: [] },
+  ShareDeclined: { icon: "mdi-account-remove-outline", color: "warning", actions: [] },
+  ShareLeft: { icon: "mdi-account-off-outline", color: "warning", actions: [] },
+  ShareEnded: { icon: "mdi-account-off-outline", color: "warning", actions: ["delete", "adopt"] },
+  LinkOpened: { icon: "mdi-link-variant", color: "secondary", actions: [] }
 }
 
 export function getNoticeView(kind: NoticeKind): NoticeView {
-  return views[kind]
+  return noticeViews[kind]
+}
+
+export function isConfirmed(action: NoticeAction): action is ConfirmedAction {
+  return action in confirmations
 }
 
 /**

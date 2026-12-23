@@ -6,6 +6,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Sharing notes** (server and web app): share a note with another user of your server by their user name, with the Share button in the note. They can accept, decline or ignore it, and from then on both of you see the same title and content, whoever changes it. You choose whether they can edit or only read, and can change that or stop sharing at any time. A received note is tinted and says who it is from; group, pin and order stay with each side, and so does the history, where changes of the other person show under their name. When a note is deleted or no longer shared, the other one keeps theirs and can adopt it. Settings, Sharing lists everything you share, and the people you ignore. `Sharing:MaxPeoplePerNote` limits how many people a note can be shared with (20).
 - **Notifications** (server and web app): a bell in the top bar shows what the banner above the pages showed before (new logins, new passkeys, erased devices), with the number of unread ones. Each can be marked as read or dismissed, on all of your devices at once, except a login or passkey notice on a device newer than it: that device only changes it for itself.
 - **Changed** (web app): the language choice in the top bar is an icon.
 

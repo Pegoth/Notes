@@ -131,6 +131,19 @@ describe("planNoteRestore", () => {
   })
 })
 
+describe("a read-only note", () => {
+  const before = text("then", { title: "Old", pinned: true })
+  const after = text("now", { title: "New" })
+
+  it("gets only its pin and group back", () => {
+    const options = [{ part: "title", blocked: "readOnly" }, { part: "body", blocked: "readOnly" }, { part: "pin" }]
+    expect(planNoteRestore(after, before, live, true).options).toEqual(options)
+    expect(planNoteUndo(before, after, after, live, true).options).toEqual(options)
+    // Also what a later edit changed again
+    expect(planNoteUndo(before, after, text("later", { title: "Later" }), live, true).options).toEqual(options)
+  })
+})
+
 describe("groups", () => {
   function group(name: string, hiddenFromHome = false, sortKey = "a"): GroupState {
     return { name, hiddenFromHome, sortKey }

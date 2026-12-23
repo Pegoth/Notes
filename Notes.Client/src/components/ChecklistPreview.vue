@@ -32,14 +32,19 @@
           :checked="item.checked"
           class="checklist-preview__checkbox"
           density="comfortable"
+          :readonly="readonly"
           size="small"
           @click="toggleChecked(item.id)"
         />
 
-        <!-- Clicking the text ticks the entry too, except a link in it; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
+        <!-- Clicking the text ticks the entry too (unless it is read-only), except a link in it; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
         <span
           class="checklist-preview__text"
-          :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': isWide(item.text) }"
+          :class="{
+            'text-decoration-line-through': item.checked,
+            'checklist-preview__text--tickable': !readonly,
+            'checklist-preview__text--wide': isWide(item.text)
+          }"
           @click="onTextClick($event, item.id)"
         ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
@@ -71,6 +76,8 @@
     items: ChecklistItemData[]
     // Entries can be dragged by any part of them, after a short hold on touch screens (the editor's preview on phones)
     movable?: boolean
+    // Nothing can be ticked: only the note's owner changes it. Collapsing belongs to each user, so that still works
+    readonly?: boolean
   }>()
 
   const emit = defineEmits<{
@@ -136,6 +143,10 @@
 
   // Computed from the stored record, like every other write, not from what the card shows
   function toggleChecked(id: string) {
+    if (props.readonly) {
+      return
+    }
+
     void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemChecked(note.items, id) } : {})
   }
 
@@ -240,12 +251,15 @@
 
   /* As wide as its text: the rest of the row belongs to the card, which opens the editor on wider screens */
   .checklist-preview__text {
-    cursor: pointer;
     flex: 0 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
     padding-inline-start: 2px;
     white-space: pre-wrap;
+  }
+
+  .checklist-preview__text--tickable {
+    cursor: pointer;
   }
 
   .checklist-preview__text--wide {

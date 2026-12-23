@@ -72,6 +72,10 @@ const i18n = createI18n({
         LastAdmin: "There must be at least one admin.",
         AppSessionRequired: "This only works in the Android app.",
         TooManyChanges: "Too many changes were sent at once.",
+        ShareEnded: "This is no longer shared.",
+        ShareWithSelf: "You can't share a note with yourself.",
+        AlreadyShared: "You already share this note with this user.",
+        TooManyShares: "This note is shared with as many people as this server allows. Remove someone first.",
         IdConflict: "This item's id is already in use, so it can't be saved.",
         Invalid: "This item is invalid, so it can't be saved."
       },
@@ -129,6 +133,10 @@ const i18n = createI18n({
         LastAdmin: "Legalább egy adminisztrátornak lennie kell.",
         AppSessionRequired: "Ez csak az Android alkalmazásban működik.",
         TooManyChanges: "Egyszerre túl sok módosítás lett elküldve.",
+        ShareEnded: "Ez már nincs megosztva.",
+        ShareWithSelf: "Saját magával nem oszthat meg jegyzetet.",
+        AlreadyShared: "Ezt a jegyzetet már megosztotta ezzel a felhasználóval.",
+        TooManyShares: "Ez a jegyzet már annyi emberrel van megosztva, amennyit a szerver enged. Előbb távolítson el valakit.",
         IdConflict: "Ennek az elemnek az azonosítója már foglalt, ezért nem menthető.",
         Invalid: "Ez az elem érvénytelen, ezért nem menthető."
       },

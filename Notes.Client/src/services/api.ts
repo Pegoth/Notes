@@ -31,6 +31,10 @@ import type {
   ReauthenticateResponse,
   RecoveryCodesResponse,
   SessionData,
+  ShareCreateRequest,
+  ShareData,
+  SharesResponse,
+  ShareUpdateRequest,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -335,6 +339,37 @@ const connectionsApi = {
   }
 }
 
+// Sharing notes with other users
+const sharesApi = {
+  // Who shows it reports a failure itself
+  async list() {
+    const resp = await client.get<SharesResponse>("Shares", { background: true })
+    return resp.data
+  },
+  async invite(request: ShareCreateRequest) {
+    const resp = await client.post<ShareData>("Shares/People", request)
+    return resp.data
+  },
+  async update(id: number, request: ShareUpdateRequest) {
+    const resp = await client.put<ShareData>(`Shares/People/${id}`, request)
+    return resp.data
+  },
+  async stop(id: number) {
+    await client.delete(`Shares/People/${id}`)
+  },
+  // The answers to an invitation. ShareEnded: it was withdrawn or answered meanwhile
+  async answer(id: number, answer: "Accept" | "Decline" | "Ignore") {
+    await client.post(`Shares/Invitations/${id}/${answer}`)
+  },
+  async stopIgnoring(id: number) {
+    await client.delete(`Shares/Ignored/${id}`)
+  },
+  // A received note that is no longer shared becomes the user's own
+  async adopt(noteId: string) {
+    await client.post(`Shares/Received/${noteId}/Adopt`)
+  }
+}
+
 const adminApi = {
   async users() {
     const resp = await client.get<AdminUserData[]>("Admin/Users")
@@ -382,7 +417,7 @@ const infoApi = {
 }
 
 export function useApi() {
-  return { authApi, accountApi, connectionsApi, syncApi, adminApi, infoApi }
+  return { authApi, accountApi, connectionsApi, sharesApi, syncApi, adminApi, infoApi }
 }
 // #endregion
 

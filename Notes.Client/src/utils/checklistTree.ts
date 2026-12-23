@@ -8,8 +8,9 @@ export const MAX_ITEM_TEXT_LENGTH = 2000
 
 /**
  * Compares two checklist trees entry by entry, including the order and every flag.
+ * @param ignoreCollapsed Which entries are collapsed doesn't matter.
  */
-export function itemsEqual(a: readonly ChecklistItemData[] | null | undefined, b: readonly ChecklistItemData[] | null | undefined): boolean {
+export function itemsEqual(a: readonly ChecklistItemData[] | null | undefined, b: readonly ChecklistItemData[] | null | undefined, ignoreCollapsed = false): boolean {
   if (a == null || b == null) {
     return a == b
   }
@@ -23,8 +24,8 @@ export function itemsEqual(a: readonly ChecklistItemData[] | null | undefined, b
     return item.id === other.id &&
       item.text === other.text &&
       item.checked === other.checked &&
-      item.collapsed === other.collapsed &&
-      itemsEqual(item.children, other.children)
+      (ignoreCollapsed || item.collapsed === other.collapsed) &&
+      itemsEqual(item.children, other.children, ignoreCollapsed)
   })
 }
 

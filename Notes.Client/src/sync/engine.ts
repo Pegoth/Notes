@@ -14,7 +14,7 @@ import type {
 } from "@/models/api.ts"
 import type { Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
-import { MetaKeys, type NoteRecord, type NotesDatabase, type SentChange, type SyncState } from "@/db/database.ts"
+import { isReadOnly, MetaKeys, type NoteRecord, type NotesDatabase, type NoteSharingState, notShared, type SentChange, type SyncState } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
 import { type HistoryQuery, pullHistory } from "@/sync/history.ts"
 import { compareByKey, keyBetween, repairTies } from "@/sync/keys.ts"
@@ -97,7 +97,12 @@ interface Kind<F extends { deleted: boolean }, D extends EntityData, C> {
   fields: (source: F | D | C) => F
   change: (record: SyncRecord<F, D, C>) => C
   equal: (a: F, b: F) => boolean
-  merge: (base: F | null, local: F, server: F) => { fields: F, conflict: boolean }
+  // `server` are the fields of `entity`
+  merge: (base: F | null, local: F, server: F, record: SyncState<F, D, C> & Partial<NoteSharingState>, entity: D) => { fields: F, conflict: boolean }
+  // What the server says about a record besides its fields: taken over from every version of it, and never merged
+  state?: (entity: D) => object
+  // Nobody can go on typing in it, so nothing has to wait for the editor
+  isReadOnly?: (entity: D) => boolean
   // A delete undone by a merge needs a full pull (groups: the local delete moved the notes out of the group)
   fullPullOnRevive: boolean
 }
@@ -179,7 +184,12 @@ export class SyncEngine {
             pinned: record.pinned
           },
       equal: notesEqual,
-      merge: mergeNote,
+      merge: (base, local, server, record, entity) => mergeNote(base, local, server, {
+        shared: [record, entity].some(note => note.sharedBy || note.sharing),
+        readOnly: isReadOnly(entity)
+      }),
+      state: note => ({ sharedBy: note.sharedBy ?? null, sharing: note.sharing ?? null }),
+      isReadOnly,
       fullPullOnRevive: false
     }
     this.dashboards = {
@@ -642,7 +652,8 @@ export class SyncEngine {
           base: fields,
           sent: null,
           pendingServer: null,
-          syncError: null
+          syncError: null,
+          ...kind.state?.(entity)
         } as SyncRecord<F, D, C>)
       }
 
@@ -652,6 +663,11 @@ export class SyncEngine {
     // Nothing new; a full pull still corrects a record without local changes
     const latest = record.pendingServer?.revision ?? record.serverRevision
     if (latest !== null && entity.revision <= latest && (record.dirty || !full)) {
+      // After an update that stores more about it
+      if (kind.state && entity.revision === latest) {
+        await kind.table.put(Object.assign(record, kind.state(entity)))
+      }
+
       return
     }
 
@@ -739,10 +755,10 @@ export class SyncEngine {
     const echo = sent ? [sent.payload, ...sent.unconfirmed].map(payload => kind.fields(payload)).find(fields => kind.equal(fields, server)) : undefined
 
     // A conflict copy would take the text away from under someone who is typing it, so it waits until the editor closes
-    if (!echo && this.held.has(record.id) && record.dirty && kind.merge(record.base, kind.fields(record), server).conflict) {
+    if (!echo && this.held.has(record.id) && record.dirty && !kind.isReadOnly?.(entity) && kind.merge(record.base, kind.fields(record), server, record, entity).conflict) {
       record.sent = null
       record.pendingServer = entity
-      await kind.table.put(record)
+      await kind.table.put(Object.assign(record, kind.state?.(entity)))
       return
     }
 
@@ -760,7 +776,7 @@ export class SyncEngine {
   private async reconcile<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, record: SyncRecord<F, D, C>, entity: D, mergeBase: F | null) {
     const server = kind.fields(entity)
     const local = kind.fields(record)
-    const { fields, conflict } = record.dirty ? kind.merge(mergeBase, local, server) : { fields: server, conflict: false }
+    const { fields, conflict } = record.dirty ? kind.merge(mergeBase, local, server, record, entity) : { fields: server, conflict: false }
     const atServer = kind.equal(fields, server)
 
     if (atServer && server.deleted) {
@@ -785,7 +801,7 @@ export class SyncEngine {
         sent: null,
         pendingServer: null,
         dirty: atServer ? 0 : 1
-      })
+      }, kind.state?.(entity))
 
       if (atServer) {
         record.syncError = null
@@ -811,6 +827,8 @@ export class SyncEngine {
     const now = new Date().toISOString()
     await db.notes.add({
       ...conflictCopy(local, this.options.conflictSuffix(), keyBetween(original.sortKey, following[0], following.slice(1))),
+      // The user's own, also when the original isn't
+      ...notShared(),
       id: uuidv7(),
       createdAt: now,
       updatedAt: now,

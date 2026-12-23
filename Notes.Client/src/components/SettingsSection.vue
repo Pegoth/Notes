@@ -4,6 +4,8 @@
     <SettingsGroups v-if="section === 'groups'" />
     <SettingsDashboards v-else-if="section === 'dashboards'" />
 
+    <SettingsSharing v-else-if="section === 'sharing'" />
+
     <template v-else-if="section === 'device'">
       <SettingsDevice />
       <SettingsAndroid v-if="isNativeApp" />

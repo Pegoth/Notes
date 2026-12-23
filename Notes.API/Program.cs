@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.RateLimiting;
@@ -297,17 +298,20 @@ builder.Services.AddOpenApi(options => options.AddSchemaTransformer((schema, con
                        ? 0
                        : JsonSchemaType.Null;
 
-    // Enums are left alone, so they stay string enums
-    if (type == typeof(byte)
-     || type == typeof(sbyte)
-     || type == typeof(short)
-     || type == typeof(ushort)
-     || type == typeof(int)
-     || type == typeof(uint)
-     || type == typeof(long)
-     || type == typeof(ulong)
-     || type == typeof(Int128)
-     || type == typeof(UInt128))
+    // Enums are left alone, so they stay string enums. Only the null goes that one gets when its first use is nullable: each use says itself whether it is, and NSwag
+    // makes an empty interface of an enum with a null
+    if (type.IsEnum && nullableType is not null && schema.Enum is not null)
+        schema.Enum = schema.Enum.Where(v => v is not null && v.GetValueKind() is not JsonValueKind.Null).ToList();
+    else if (type == typeof(byte)
+          || type == typeof(sbyte)
+          || type == typeof(short)
+          || type == typeof(ushort)
+          || type == typeof(int)
+          || type == typeof(uint)
+          || type == typeof(long)
+          || type == typeof(ulong)
+          || type == typeof(Int128)
+          || type == typeof(UInt128))
         schema.Type = JsonSchemaType.Integer | nullable;
     else if (type == typeof(float) || type == typeof(double) || type == typeof(decimal) || type == typeof(Half))
         schema.Type = JsonSchemaType.Number | nullable;

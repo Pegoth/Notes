@@ -123,6 +123,62 @@ describe("mergeNote", () => {
   })
 })
 
+describe("mergeNote of a shared note", () => {
+  const shared = { shared: true, readOnly: false }
+  const readOnly = { shared: true, readOnly: true }
+  const base = text("a\nb\nc")
+
+  it("keeps a local delete, whatever the others wrote", () => {
+    const deleted = { ...tombstone }
+    expect(mergeNote(base, deleted, text("x"), shared)).toEqual({ fields: deleted, conflict: false })
+    expect(mergeNote(base, deleted, text("x"), readOnly)).toEqual({ fields: deleted, conflict: false })
+    expect(mergeNote(base, deleted, tombstone, shared)).toEqual({ fields: tombstone, conflict: false })
+  })
+
+  it("takes a delete from another device, unless there is new text here", () => {
+    const moved = text("a\nb\nc", { groupId: "g", pinned: true, sortKey: "a5" })
+    expect(mergeNote(base, moved, tombstone, shared)).toEqual({ fields: tombstone, conflict: false })
+    const edited = text("x")
+    expect(mergeNote(base, edited, tombstone, shared)).toEqual({ fields: edited, conflict: false })
+    expect(mergeNote(base, moved, tombstone).fields).toEqual(moved)
+  })
+
+  it("merges edits like the user's own", () => {
+    expect(mergeNote(base, text("A\nb\nc"), text("a\nb\nC"), shared)).toEqual({ fields: text("A\nb\nC"), conflict: false })
+  })
+
+  it("lets the server's content win in a read-only note, and keeps the rest of the note", () => {
+    const local = text("a\nb\nc", { groupId: "g", pinned: true })
+    const server = text("x", { title: "New", sortKey: "a7" })
+    expect(mergeNote(base, local, server, readOnly)).toEqual({ fields: { ...server, groupId: "g", pinned: true }, conflict: false })
+  })
+
+  it.each([
+    ["text", text("A\nb\nc", { groupId: "g" }), { groupId: "g" }],
+    ["the title", text("a\nb\nc", { title: "Mine" }), {}],
+    ["the type", checklist([item("a")]), {}]
+  ])("moves %s written before the note became read-only to a conflict copy, also when it would merge", (_, local, kept) => {
+    for (const server of [base, text("a\nb\nC")]) {
+      expect(mergeNote(base, local, server, readOnly)).toEqual({ fields: { ...server, ...kept }, conflict: true })
+    }
+  })
+
+  it("makes no copy of what the server has already", () => {
+    expect(mergeNote(base, text("x"), text("x"), readOnly)).toEqual({ fields: text("x"), conflict: false })
+    expect(mergeNote(null, text("x"), text("x"), readOnly).conflict).toBe(false)
+  })
+
+  it("keeps which entries are collapsed here in a read-only checklist", () => {
+    const before = checklist([item("a", { children: [item("b")] }), item("c")])
+    const local = checklist([item("a", { collapsed: true, children: [item("b")] }), item("c")])
+    const server = checklist([item("a", { children: [item("b", { checked: true })] }), item("c"), item("d")])
+    expect(mergeNote(before, local, server, readOnly)).toEqual({
+      fields: checklist([item("a", { collapsed: true, children: [item("b", { checked: true })] }), item("c"), item("d")]),
+      conflict: false
+    })
+  })
+})
+
 describe("conflictCopy", () => {
   const suffix = " (conflict copy)"
 

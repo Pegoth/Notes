@@ -1,7 +1,7 @@
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { addDashboard, addGroup, addNote, editDashboard, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeDashboard, removeGroup, removeNote } from "@/db/database.ts"
+import { addDashboard, addGroup, addNote, editDashboard, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeDashboard, removeGroup, removeNote, restoreNote } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
 import { SyncEngine, type SyncEngineState } from "./engine.ts"
@@ -534,6 +534,139 @@ describe("SyncEngine", () => {
     const copy = shown[1]!
     expect(shown.map(note => note.id)).toEqual([first, copy.id, last, other])
     expect(copy).toMatchObject({ title: "T (conflict copy)", pinned: true })
+  })
+
+  describe("shared notes", () => {
+    const sharedBy = { userName: "anna", canEdit: true, ended: false }
+    const readOnly = { ...sharedBy, canEdit: false }
+
+    // A note that another user shared with this one, on both of their devices
+    async function received(a: Device, b: Device, server: FakeSyncServer) {
+      const id = await sharedNote(a, b)
+      server.changeByOther(id, { sharedBy })
+      await a.engine.run()
+      await b.engine.run()
+      return id
+    }
+
+    it("takes over how a note is shared, without touching local changes", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+      const id = await sharedNote(a, b)
+      expect(await a.db.notes.get(id)).toMatchObject({ sharedBy: null, sharing: null })
+
+      server.changeByOther(id, { sharing: "People" })
+      await editNote(a.db, id, { text: "a!\nb\nc" })
+      await a.engine.run()
+      await b.engine.run()
+      expect(await a.db.notes.get(id)).toMatchObject({ sharing: "People", text: "a!\nb\nc", dirty: 0 })
+      expect(await b.db.notes.get(id)).toMatchObject({ sharing: "People", text: "a!\nb\nc", dirty: 0 })
+
+      server.changeByOther(id, { sharing: null })
+      await a.engine.run()
+      expect(await a.db.notes.get(id)).toMatchObject({ sharing: null, dirty: 0 })
+      // Never sent back
+      expect(server.pushes.flatMap(push => push.notes).some(note => "sharing" in note || "sharedBy" in note)).toBe(false)
+    })
+
+    it("learns it from a full pull for the notes it has already", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const id = await received(a, device(server), server)
+      const revision = server.revision
+
+      // As after the update of the local database, once with a local change
+      for (const dirty of [0, 1] as const) {
+        await a.db.notes.update(id, { sharedBy: null, dirty: 0 })
+        if (dirty) {
+          await editNote(a.db, id, { pinned: true })
+          a.client.offline = true
+        }
+        await a.db.meta.delete(MetaKeys.cursor)
+        await a.engine.run()
+        a.client.offline = false
+        await a.engine.run()
+        expect(await a.db.notes.get(id)).toMatchObject({ sharedBy, dirty: 0 })
+      }
+      expect(server.revision).toBe(revision + 1)
+    })
+
+    it("keeps unsent text in a copy of the user's own when the note became read-only", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const id = await received(a, device(server), server)
+
+      // Open in the editor: nobody can go on typing in it, so it doesn't wait
+      a.engine.hold(id)
+      await editNote(a.db, id, { text: "a\nb\nmine", pinned: true })
+      server.changeByOther(id, { sharedBy: readOnly, title: "Theirs" })
+      await a.engine.run()
+
+      const notes = await live(a.db)
+      expect(notes.map(note => [note.title, note.text, note.sharedBy, note.pinned])).toEqual([
+        ["Theirs", "a\nb\nc", readOnly, true],
+        ["T (conflict copy)", "a\nb\nmine", null, true]
+      ])
+      expect(notes.every(note => note.dirty === 0)).toBe(true)
+      expect(server.notes.get(id)).toMatchObject({ title: "Theirs", text: "a\nb\nc", pinned: true })
+      expect(server.notes.size).toBe(2)
+    })
+
+    it("moves, pins and collapses a read-only note, but never sends its content", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const list = [{ id: uuidv7(), text: "x", checked: false, collapsed: false, children: [{ id: uuidv7(), text: "y", checked: false, collapsed: false, children: [] }] }]
+      const id = await addNote(a.db, { type: "Checklist", items: list })
+      await a.engine.run()
+      server.changeByOther(id, { sharedBy: readOnly })
+      await a.engine.run()
+
+      expect(await editNote(a.db, id, { title: "Mine" })).toBe(false)
+      expect(await editNote(a.db, id, { items: [{ ...list[0]!, checked: true }], pinned: true })).toBe(false)
+      expect(await a.db.notes.get(id)).toMatchObject({ title: "", pinned: false, dirty: 0 })
+
+      expect(await editNote(a.db, id, { items: [{ ...list[0]!, collapsed: true }], pinned: true })).toBe(true)
+      await a.engine.run()
+      expect(server.notes.get(id)).toMatchObject({ pinned: true, items: [{ text: "x", collapsed: true }] })
+      expect(await live(a.db)).toMatchObject([{ id, pinned: true, dirty: 0 }])
+    })
+
+    it("deletes the note even when another user goes on typing", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const b = device(server)
+      const id = await received(a, b, server)
+
+      await removeNote(a.db, id)
+      await editNote(b.db, id, { pinned: true })
+      server.changeByOther(id, { text: "typing" })
+      await a.engine.run()
+      expect(server.notes.get(id)).toMatchObject({ deleted: true })
+      expect(await a.db.notes.get(id)).toBeUndefined()
+
+      // Pinned on another device meanwhile: that doesn't bring it back
+      await b.engine.run()
+      expect(await b.db.notes.get(id)).toBeUndefined()
+      expect(server.notes.get(id)).toMatchObject({ deleted: true })
+    })
+
+    it("brings back a note whose delete the server has applied without an answer, as the user's own", async() => {
+      const server = new FakeSyncServer()
+      const a = device(server)
+      const id = await received(a, device(server), server)
+      const fields = (await a.db.notes.get(id))!
+
+      a.client.loseNextResponse = true
+      await removeNote(a.db, id)
+      await a.engine.run()
+      expect(server.notes.get(id)!.deleted).toBe(true)
+      expect(await restoreNote(a.db, id, 0, { groupId: null, type: "Text", title: fields.title, text: fields.text, items: null, sortKey: fields.sortKey, pinned: false })).toBe(true)
+      await a.engine.run()
+
+      expect(server.notes.get(id)).toMatchObject({ deleted: false, text: "a\nb\nc" })
+      expect(await live(a.db)).toMatchObject([{ id, text: "a\nb\nc", sharedBy: null, dirty: 0 }])
+    })
   })
 
   describe("dashboards", () => {

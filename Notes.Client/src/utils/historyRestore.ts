@@ -11,8 +11,8 @@ export type GroupPart = "name" | "hidden"
  */
 export interface PartOption<P extends string> {
   part: P
-  // Why it can't be picked: a later edit changed the same part, or the group doesn't exist any more
-  blocked?: "changedLater" | "groupGone"
+  // Why it can't be picked: a later edit changed the same part, the group doesn't exist any more, or only the owner of a shared note may change it
+  blocked?: "changedLater" | "groupGone" | "readOnly"
 }
 
 /**
@@ -47,16 +47,17 @@ function groupOption(groupId: string | null, liveGroupIds: ReadonlySet<string>):
 /**
  * Restores a note as it was at some point.
  * @param now Null when it is deleted: then its title and body come back in any case.
+ * @param readOnly The note is shared by another user, who alone may change its title and body.
  */
-export function planNoteRestore(now: NoteState | null, to: NoteState, liveGroupIds: ReadonlySet<string>): RestorePlan<NoteState, NotePart> {
+export function planNoteRestore(now: NoteState | null, to: NoteState, liveGroupIds: ReadonlySet<string>, readOnly = false): RestorePlan<NoteState, NotePart> {
   const from = now ?? { ...to, pinned: false, groupId: null }
   const options: PartOption<NotePart>[] = []
   if (from.title !== to.title) {
-    options.push({ part: "title" })
+    options.push({ part: "title", ...readOnly && { blocked: "readOnly" } })
   }
 
   if (!bodyEqual(from, to)) {
-    options.push({ part: "body" })
+    options.push({ part: "body", ...readOnly && { blocked: "readOnly" } })
   }
 
   if (from.pinned !== to.pinned) {
@@ -73,17 +74,19 @@ export function planNoteRestore(now: NoteState | null, to: NoteState, liveGroupI
 /**
  * Undoes one change of a note and keeps every later edit, like `git revert`. A part that was changed again later can't be undone.
  */
-export function planNoteUndo(before: NoteState, after: NoteState, now: NoteState, liveGroupIds: ReadonlySet<string>): RestorePlan<NoteState, NotePart> {
+export function planNoteUndo(before: NoteState, after: NoteState, now: NoteState, liveGroupIds: ReadonlySet<string>, readOnly = false): RestorePlan<NoteState, NotePart> {
   const to = { ...now }
   const options: PartOption<NotePart>[] = []
   if (before.title !== after.title && now.title !== before.title) {
     to.title = before.title
-    options.push({ part: "title", ...now.title !== after.title && { blocked: "changedLater" } })
+    options.push({ part: "title", ...readOnly ? { blocked: "readOnly" } : now.title !== after.title && { blocked: "changedLater" } })
   }
 
   if (!bodyEqual(before, after) && !bodyEqual(now, before)) {
-    const body = undoBody(before, after, now)
-    if (!body) {
+    const body = readOnly ? undefined : undoBody(before, after, now)
+    if (readOnly) {
+      options.push({ part: "body", blocked: "readOnly" })
+    } else if (!body) {
       options.push({ part: "body", blocked: "changedLater" })
     } else if (!bodyEqual(body, now)) {
       Object.assign(to, body)

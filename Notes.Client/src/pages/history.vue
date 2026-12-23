@@ -132,8 +132,9 @@
     return agentNames.get(userAgent)
   }
 
+  // A change of a shared note by another user has their name: their device is none of this user's business
   function deviceOf(version: VersionRecord) {
-    return version.deviceName ?? agentName(version.userAgent) ?? (version.sessionKind ? t(`kinds.${version.sessionKind}`) : t("unknownDevice"))
+    return version.authorName ?? version.deviceName ?? agentName(version.userAgent) ?? (version.sessionKind ? t(`kinds.${version.sessionKind}`) : t("unknownDevice"))
   }
 
   // Each device keeps its colour across the timeline
