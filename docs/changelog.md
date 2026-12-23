@@ -7,6 +7,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 ## Unreleased
 
 - **Fixed** (web app): after an update of the server, a second tab that was in the background now updates itself too, instead of asking for a reload.
+- **Changed** (web app): a click outside an open menu of the top bar (notifications, language, user) only closes it, instead of also opening the note under it.
 
 ## 1.18.0: server and web app (2026-12-23)
 

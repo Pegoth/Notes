@@ -1,5 +1,6 @@
 <template>
-  <v-menu v-model="visible" :close-on-content-click="false" location="bottom end">
+  <!-- The invisible scrim takes the click that closes the menu, so it doesn't open a note as well -->
+  <v-menu v-model="visible" :close-on-content-click="false" location="bottom end" scrim="transparent">
     <template #activator="{ props }">
       <v-btn :aria-label="t('open', unread.length)" icon v-bind="props">
         <v-badge color="error" :content="unread.length" max="99" :model-value="unread.length > 0">
