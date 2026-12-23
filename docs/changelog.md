@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Fixed** (web app): with some ad blockers, the Share button of a shared note had no icon, and the Share dialog and Settings, Sharing didn't list the people a note is shared with.
+
 ## 1.18.1: server and web app (2026-12-23)
 
 - **Fixed** (web app): after an update of the server, a second tab that was in the background now updates itself too, instead of asking for a reload.

@@ -1,6 +1,6 @@
 <template>
   <!-- The people a note is shared with -->
-  <v-list class="share-list py-0" lines="two" v-bind="$attrs">
+  <v-list class="note-people py-0" lines="two" v-bind="$attrs">
     <v-list-item v-for="share in people" :key="share.id" :prepend-icon="share.accepted ? 'mdi-account-check-outline' : 'mdi-account-clock-outline'">
       <v-list-item-title>{{ share.userName }}</v-list-item-title>
       <v-list-item-subtitle>{{ describe(share) }}</v-list-item-subtitle>
@@ -99,8 +99,8 @@
 </script>
 
 <style scoped>
-  .share-list :deep(.v-list-item-title),
-  .share-list :deep(.v-list-item-subtitle) {
+  .note-people :deep(.v-list-item-title),
+  .note-people :deep(.v-list-item-subtitle) {
     -webkit-line-clamp: unset;
     overflow-wrap: anywhere;
     white-space: normal;
