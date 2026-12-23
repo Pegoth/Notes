@@ -42,6 +42,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 - **Released:** server and web app 1.17.0 (`v1.17.0` on `2a47210`, 2026-12-23); Android app 1.7.0 (`android-v1.7.0` on `a19bcab`, 2026-12-22).
 - **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. It runs 1.17.0 since 2026-12-23 (updated by the user), with `Sync__SendAfterMilliseconds` at 500 (the default stays 1500, as the user wants). Updating it is up to the user, and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
+- **In progress (since 2026-12-23):** P28, sharing notes and the notification bell, on `dev`, planned in `docs/sharing-plan.md` (its Progress table says how far it is). It becomes server and web app 1.18.0 and Android app 1.8.0.
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.
