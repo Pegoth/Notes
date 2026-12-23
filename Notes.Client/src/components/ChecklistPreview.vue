@@ -32,14 +32,19 @@
           :checked="item.checked"
           class="checklist-preview__checkbox"
           density="comfortable"
+          :readonly="readonly"
           size="small"
           @click="toggleChecked(item.id)"
         />
 
-        <!-- Clicking the text ticks the entry too, except a link in it; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
+        <!-- Clicking the text ticks the entry too (unless it is read-only), except a link in it; the checkbox is the control for keyboards and screen readers. Plain text skips FormattedText, which matters in long lists. A separator line or a code block in the text makes it as wide as the row. -->
         <span
           class="checklist-preview__text"
-          :class="{ 'text-decoration-line-through': item.checked, 'checklist-preview__text--wide': isWide(item.text) }"
+          :class="{
+            'text-decoration-line-through': item.checked,
+            'checklist-preview__text--tickable': !readonly,
+            'checklist-preview__text--wide': isWide(item.text)
+          }"
           @click="onTextClick($event, item.id)"
         ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
@@ -66,16 +71,20 @@
   import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
-    // The note the entries belong to; ticking and collapsing write to it
-    noteId: string
+    // The note the entries belong to; ticking, moving and collapsing write to it. Without one (a public note) the parent gets the changed entries.
+    noteId?: string
     items: ChecklistItemData[]
     // Entries can be dragged by any part of them, after a short hold on touch screens (the editor's preview on phones)
     movable?: boolean
+    // Nothing can be ticked: only the note's owner changes it. Collapsing belongs to each user, so that still works
+    readonly?: boolean
   }>()
 
   const emit = defineEmits<{
     // An entry is being dragged, or not any more
-    drag: [dragging: boolean]
+    "drag": [dragging: boolean]
+    // Entries that belong to no note were changed
+    "update:items": [items: ChecklistItemData[]]
   }>()
 
   // Rows are rendered in batches: a 2000-entry checklist added about 380 ms to the notes page when it rendered every row at once
@@ -101,7 +110,7 @@
     },
     drop: (id, position) => {
       if (!itemsEqual(moveItem(props.items, id, position), props.items)) {
-        void notesStore.updateNote(props.noteId, note => note.items ? { items: moveItem(note.items, id, position) } : {})
+        change(items => moveItem(items, id, position))
       }
     }
   })
@@ -135,8 +144,18 @@
   }
 
   // Computed from the stored record, like every other write, not from what the card shows
+  function change(edit: (items: ChecklistItemData[]) => ChecklistItemData[]) {
+    if (props.noteId) {
+      void notesStore.updateNote(props.noteId, note => note.items ? { items: edit(note.items) } : {})
+    } else {
+      emit("update:items", edit(props.items))
+    }
+  }
+
   function toggleChecked(id: string) {
-    void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemChecked(note.items, id) } : {})
+    if (!props.readonly) {
+      change(items => toggleItemChecked(items, id))
+    }
   }
 
   // A click that ends a text selection is for copying, not ticking
@@ -152,7 +171,7 @@
   }
 
   function toggleCollapsed(id: string) {
-    void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemCollapsed(note.items, id) } : {})
+    change(items => toggleItemCollapsed(items, id))
   }
 </script>
 
@@ -240,12 +259,15 @@
 
   /* As wide as its text: the rest of the row belongs to the card, which opens the editor on wider screens */
   .checklist-preview__text {
-    cursor: pointer;
     flex: 0 1 auto;
     min-width: 0;
     overflow-wrap: anywhere;
     padding-inline-start: 2px;
     white-space: pre-wrap;
+  }
+
+  .checklist-preview__text--tickable {
+    cursor: pointer;
   }
 
   .checklist-preview__text--wide {

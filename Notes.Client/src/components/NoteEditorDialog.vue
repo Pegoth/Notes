@@ -12,10 +12,12 @@
       v-if="model"
       ref="editorCard"
       class="note-editor"
+      :class="{ 'shared-note': sharedBy, 'shared-note--ended': sharedBy?.ended }"
       @compositionend="composing = false"
       @compositionstart="composing = true"
     >
-      <v-toolbar color="surface" density="comfortable" :extended="xs">
+      <!-- The tint of a received note is on the whole card -->
+      <v-toolbar :color="sharedBy ? 'transparent' : 'surface'" density="comfortable" :extended="xs">
         <!-- New notes of both types start in the title -->
         <v-text-field
           ref="titleField"
@@ -25,6 +27,7 @@
           :maxlength="MAX_TITLE_LENGTH"
           :model-value="model.title"
           :placeholder="t('title')"
+          :readonly="readOnly"
           single-line
           variant="plain"
           @keydown="onTitleKeydown"
@@ -44,7 +47,7 @@
             @update:model-value="setGroup"
           />
 
-          <v-menu>
+          <v-menu v-if="!readOnly">
             <template #activator="{ props: menuProps }">
               <Tooltip location="bottom" :text="t('type')">
                 <template #activator="{ props: tooltipProps }">
@@ -71,6 +74,9 @@
             </v-list>
           </v-menu>
 
+          <!-- On phones it is beside the group: here it would take the title's place -->
+          <ShareButton v-if="canShare && !xs" :note-id="noteId!" :sharing="record?.sharing ?? null" />
+
           <Tooltip v-if="noteId" location="bottom" :text="model.pinned ? t('unpin') : t('pin')">
             <template #activator="{ props: tooltipProps }">
               <v-btn
@@ -93,7 +99,7 @@
               </Tooltip>
             </template>
 
-            {{ t("deleteMessage") }}
+            {{ deleteMessage }}
           </ConfirmDialog>
 
           <Tooltip location="bottom" :text="t('close')">
@@ -120,10 +126,15 @@
             variant="underlined"
             @update:model-value="setGroup"
           />
+
+          <ShareButton v-if="canShare" class="me-1" :note-id="noteId!" :sharing="record?.sharing ?? null" />
         </template>
       </v-toolbar>
 
+      <SharedNoteBar v-if="sharedBy && noteId" :note-id="noteId" :shared-by="sharedBy" />
+
       <NoteFormatBar
+        v-if="!readOnly"
         v-model:preview="preview"
         :movable="movable"
         @format="applyFormat"
@@ -135,14 +146,15 @@
 
       <!-- The format bar acts on the text field that had the focus last -->
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
-        <div v-if="preview" class="note-editor__formatted">
+        <div v-if="formatted" class="note-editor__formatted">
           <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" /></div>
 
           <ChecklistPreview
             v-else
             :items="model.items ?? []"
             :movable="movable"
-            :note-id="noteId ?? ''"
+            :note-id="noteId"
+            :readonly="readOnly"
             @drag="dragging = $event"
           />
 
@@ -190,7 +202,6 @@
 </template>
 
 <script setup lang="ts">
-  import type { NoteRecord } from "@/db/database.ts"
   import type { ChecklistItemData, NoteType } from "@/models/api.ts"
   import type { NoteFields } from "@/sync/merge.ts"
   import type { FormatEdit } from "@/utils/formatEdit.ts"
@@ -199,6 +210,7 @@
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { provideSliders } from "@/composables/useSliders.ts"
+  import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
@@ -275,7 +287,7 @@
   // The formatted note is shown instead of the text fields; every note opens in edit mode
   const preview = ref(false)
   // On phones a checklist's preview also moves its entries: the editor has no drag handles there (ChecklistRow), where they would take width and start the back gesture
-  const movable = computed(() => xs.value && model.value?.type === "Checklist")
+  const movable = computed(() => xs.value && model.value?.type === "Checklist" && !readOnly.value)
   // The text field the format bar acts on: the text or a checklist entry, whichever had the focus last
   let formatTarget: HTMLTextAreaElement | undefined
   // The link dialog, with what it starts from and the selection it is for
@@ -299,6 +311,20 @@
   let syncedFor: string | undefined
 
   const record = computed(() => noteId.value === undefined ? undefined : notesStore.notes.find(note => note.id === noteId.value))
+
+  // Who a received note is from. While it is read-only, only its content is shown; the group and the pin are the user's own
+  const sharedBy = computed(() => record.value?.sharedBy ?? undefined)
+  const readOnly = computed(() => record.value !== undefined && isReadOnly(record.value))
+  const formatted = computed(() => preview.value || readOnly.value)
+  // Only the user's own notes
+  const canShare = computed(() => noteId.value !== undefined && !sharedBy.value)
+  const deleteMessage = computed(() => {
+    if (sharedBy.value && !sharedBy.value.ended) {
+      return t("deleteReceived", { name: sharedBy.value.userName })
+    }
+
+    return record.value?.sharing ? t("deleteShared") : t("deleteMessage")
+  })
 
   // The preview's sliders share their values with the note's card
   provideSliders(noteId, () => model.value ? contentTexts(model.value) : [])
@@ -442,7 +468,7 @@
     showTimer = setTimeout(show, DROPPED_AFTER)
   })
   // The list that was dragged in is gone
-  watch([preview, () => model.value?.type], () => {
+  watch([formatted, () => model.value?.type], () => {
     dragging.value = false
   })
 
@@ -479,7 +505,7 @@
       return
     }
 
-    const wait = activeAt + (composing ? COMPOSED_AFTER : (preview.value ? 0 : IDLE_AFTER)) - Date.now()
+    const wait = activeAt + (composing && !readOnly.value ? COMPOSED_AFTER : (formatted.value ? 0 : IDLE_AFTER)) - Date.now()
     if (wait > 0) {
       showTimer = setTimeout(show, wait)
       return
@@ -521,11 +547,18 @@
       }
 
       let written: Partial<EditorModel> | undefined
-      await notesStore.updateNote(id, note => {
+      let version = 0
+      const changed = await notesStore.updateNote(id, note => {
         written = changes(note)
-        current.lastOwnVersion = note.localVersion + 1
+        version = note.localVersion + 1
         return written
       })
+      // The note became read-only meanwhile, or is gone: what is stored shows instead
+      if (!changed) {
+        return undefined
+      }
+
+      current.lastOwnVersion = version
       return written
     } finally {
       current.pending--
@@ -634,7 +667,7 @@
   // Tab goes from the title to the body, past the toolbar buttons; Shift+Tab to the Close button, so the toolbar stays reachable by keyboard. In preview there is no body to go to.
   function onTitleKeydown(event: KeyboardEvent) {
     const direction = tabDirection(event)
-    if (!direction || (direction === "forward" && preview.value)) {
+    if (!direction || (direction === "forward" && formatted.value)) {
       return
     }
 
@@ -669,7 +702,7 @@
   // The text field the format bar's buttons act on: the one that had the focus last. Before the first focus, a text note's buttons work on its text,
   // where the caret starts; a checklist has no entry to choose yet.
   function formatTextarea(): HTMLTextAreaElement | undefined {
-    if (!model.value || preview.value) {
+    if (!model.value || formatted.value) {
       return undefined
     }
 
@@ -732,7 +765,7 @@
   function takeLinkTarget() {
     const target = linkTarget
     linkTarget = undefined
-    if (!target?.textarea.isConnected || preview.value) {
+    if (!target?.textarea.isConnected || formatted.value) {
       return undefined
     }
 
@@ -776,7 +809,7 @@
   function insertSlider(tag: string) {
     const target = sliderTarget
     sliderTarget = undefined
-    if (!target?.textarea.isConnected || preview.value) {
+    if (!target?.textarea.isConnected || formatted.value) {
       return
     }
 
@@ -891,6 +924,8 @@
   "newGroup": "New group…",
   "deleteTitle": "Delete note",
   "deleteMessage": "Delete this note?",
+  "deleteReceived": "Delete this note? {name} keeps theirs, and is told that you deleted yours. You won't get further changes.",
+  "deleteShared": "Delete this note? Whoever you shared it with keeps theirs, and is asked whether to adopt or delete it.",
   "tooLong": "This note is too long to convert.",
   "formatTooLong": "The text would be too long with the format tags.",
   "previewEmpty": "Nothing to show yet.",
@@ -914,6 +949,8 @@
   "newGroup": "Új csoport…",
   "deleteTitle": "Jegyzet törlése",
   "deleteMessage": "Törli ezt a jegyzetet?",
+  "deleteReceived": "Törli ezt a jegyzetet? {name} megtartja a sajátját, és értesítést kap arról, hogy Ön törölte. A további módosítások nem jutnak el Önhöz.",
+  "deleteShared": "Törli ezt a jegyzetet? Akikkel megosztotta, megtartják a sajátjukat, és eldönthetik, hogy véglegesen megtartják vagy törlik.",
   "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz.",
   "formatTooLong": "A formázó címkékkel túl hosszú lenne a szöveg.",
   "previewEmpty": "Még nincs mit megjeleníteni.",

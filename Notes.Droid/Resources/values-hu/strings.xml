@@ -20,6 +20,9 @@
     <string name="unreachable">A szerver nem válaszolt: %1$s</string>
     <string name="not_notes">Ez a szerver nem Jegyzetek szerver.</string>
     <string name="local_network_denied">Ez a szerver a helyi hálózaton van, és a Jegyzetek csak akkor éri el, ha engedélyezed.</string>
+    <string name="close">Bezárás</string>
+    <string name="share_other_server_title">A hivatkozás másik szerverhez tartozik</string>
+    <string name="share_other_server_text">A jegyzet itt van: %1$s, ez az alkalmazás viszont ezt a szervert használja: %2$s. Nyisd meg a hivatkozást a böngészőben, és ott jelentkezz be.</string>
     <!-- Önfrissítés (terv, 4.7) -->
     <string name="updates_title">Frissítések</string>
     <string name="update_installed">Telepített verzió: %1$s</string>

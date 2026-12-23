@@ -43,7 +43,8 @@ export interface NativeInfo {
 // Native → JS
 type IncomingMessage = ({ type: "hello" } & NativeInfo) |
   { type: "syncNow" | "deviceTokenInvalid" | "back" } |
-  { type: "openNote" | "openGroup", id: string }
+  { type: "openNote" | "openGroup", id: string } |
+  { type: "openShare", token: string }
 
 // JS → native
 type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "eraseDevice" | "openNativeSettings" } |
@@ -122,6 +123,11 @@ function onMessage(event: Event) {
     }
     case "openGroup": {
       void router.push(`/groups/${message.id}`)
+      break
+    }
+    // The browser handed a sharing link over
+    case "openShare": {
+      void router.push({ path: "/share", hash: `#${message.token}` })
       break
     }
     // The server refused the widgets' token (revoked or expired)

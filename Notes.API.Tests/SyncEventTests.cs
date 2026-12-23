@@ -37,8 +37,9 @@ public class SyncEventTests
         var (me, _) = await client.Login("bob", "bob-password");
         await other.Login("bob", "bob-password");
 
+        // The notice of the second login made it 1
         using var page = await EventStream.Open(client);
-        Assert.Equal(0, await page.Next());
+        Assert.Equal(1, await page.Next());
 
         var response = how switch
         {
@@ -199,26 +200,26 @@ public class SyncEventTests
         Assert.Equal(MediaTypeNames.Text.EventStream, page.Response.Content.Headers.ContentType?.MediaType);
         Assert.Equal(["no"], page.Response.Headers.GetValues("X-Accel-Buffering"));
         Assert.True(page.Response.Headers.CacheControl?.NoStore);
-        Assert.Equal(1, await page.Next());
-
-        await other.Push([Changes.Group(Guid.CreateVersion7(), "Group")]);
         Assert.Equal(2, await page.Next());
 
-        await other.Push(dashboards: [Changes.Dashboard(Guid.CreateVersion7())]);
+        await other.Push([Changes.Group(Guid.CreateVersion7(), "Group")]);
         Assert.Equal(3, await page.Next());
+
+        await other.Push(dashboards: [Changes.Dashboard(Guid.CreateVersion7())]);
+        Assert.Equal(4, await page.Next());
 
         // Its own changes too, which it recognizes by its cursor
         await client.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-        Assert.Equal(4, await page.Next());
+        Assert.Equal(5, await page.Next());
 
         // One page that leaves doesn't end the others
         using (var second = await EventStream.Open(other))
         {
-            Assert.Equal(4, await second.Next());
+            Assert.Equal(5, await second.Next());
         }
 
         await other.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-        Assert.Equal(5, await page.Next());
+        Assert.Equal(6, await page.Next());
     }
 
     [Fact]

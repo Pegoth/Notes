@@ -31,5 +31,10 @@ public class VersionConfiguration : IEntityTypeConfiguration<VersionDbo>
                .WithMany()
                .HasForeignKey(v => v.SessionId)
                .OnDelete(DeleteBehavior.SetNull);
+
+        builder.HasOne(v => v.Author)
+               .WithMany()
+               .HasForeignKey(v => v.AuthorId)
+               .OnDelete(DeleteBehavior.SetNull);
     }
 }

@@ -23,10 +23,11 @@ import type {
 import type { SyncApi } from "@/sync/engine.ts"
 import type { HistoryQuery } from "@/sync/history.ts"
 import { ApiError } from "@/services/apiError.ts"
+import { isSameContent } from "@/sync/merge.ts"
 import { layoutsEqual } from "@/utils/dashboardLayout.ts"
 
 /**
- * An in-memory server with the server's sync rules (ARCHITECTURE.md), for the engine tests. Validation is left to `rejectNote`.
+ * An in-memory server with the server's sync rules (docs/architecture/sync.md), for the engine tests. Validation is left to `rejectNote`.
  */
 export class FakeSyncServer {
   revision = 0
@@ -71,6 +72,13 @@ export class FakeSyncServer {
       notices: this.notices,
       sendAfterMilliseconds: this.sendAfterMilliseconds
     })
+  }
+
+  /**
+   * What another user does to a note that is shared: its content, or how it is shared.
+   */
+  changeByOther(id: string, changes: Partial<NoteData>) {
+    Object.assign(this.notes.get(id)!, changes, { revision: ++this.revision })
   }
 
   push(request: SyncPushRequest, sessionId = 1): SyncPushResponse {
@@ -342,14 +350,21 @@ export class FakeSyncServer {
       return { id: change.id, status: "Applied", note }
     }
 
-    if (change.baseRevision !== existing.revision && change.baseRevision !== moved.get(change.id)) {
+    // The delete of a shared note wins
+    const wins = change.deleted && !existing.deleted && Boolean(existing.sharedBy ?? existing.sharing)
+    if (change.baseRevision !== existing.revision && change.baseRevision !== moved.get(change.id) && !wins) {
+      return { id: change.id, status: "Conflict", note: existing }
+    }
+
+    // Only the owner changes the content of a read-only note
+    if (!change.deleted && existing.sharedBy && !existing.sharedBy.canEdit && !isSameContent(noteFields(change), noteFields(existing))) {
       return { id: change.id, status: "Conflict", note: existing }
     }
 
     const before = existing.deleted ? null : noteSnapshot(existing)
     if (change.deleted) {
       if (!existing.deleted) {
-        Object.assign(existing, { deleted: true, groupId: null, title: "", text: null, items: null, revision: nextRevision(), updatedAt: now })
+        Object.assign(existing, { deleted: true, groupId: null, title: "", text: null, items: null, sharedBy: null, sharing: null, revision: nextRevision(), updatedAt: now })
         this.recordNote(existing.id, "Deleted", before, null)
       }
     } else if (existing.deleted || JSON.stringify({ ...existing, ...fields }) !== JSON.stringify(existing)) {
@@ -365,6 +380,10 @@ export class FakeSyncServer {
 }
 
 type FakeVersion = VersionData & { sessionId: number }
+
+function noteFields({ title, type, text, items }: NoteData | NoteChangeData) {
+  return { title, type, text: text ?? null, items: items ?? null }
+}
 
 function noteSnapshot(note: NoteData): NoteSnapshotData {
   const { type, title, text, items, groupId, sortKey, pinned } = note

@@ -1,8 +1,21 @@
-import type { DashboardChangeData, DashboardData, GroupChangeData, GroupData, NoteChangeData, NoteData, NoteType, VersionData, VersionGroupData, VersionNoteData } from "@/models/api.ts"
+import type {
+  DashboardChangeData,
+  DashboardData,
+  GroupChangeData,
+  GroupData,
+  NoteChangeData,
+  NoteData,
+  NoteSharing,
+  NoteType,
+  SharedByData,
+  VersionData,
+  VersionGroupData,
+  VersionNoteData
+} from "@/models/api.ts"
 import Dexie, { type Table } from "dexie"
 import { v7 as uuidv7 } from "uuid"
 import { compareByKey, compareOrdinal, keyBetween } from "@/sync/keys.ts"
-import { type DashboardFields, dashboardsEqual, type GroupFields, type NoteFields } from "@/sync/merge.ts"
+import { type DashboardFields, dashboardsEqual, type GroupFields, isSameContent, type NoteFields } from "@/sync/merge.ts"
 
 // #region Records
 /**
@@ -43,7 +56,18 @@ export type GroupRecord = GroupFields & SyncState<GroupFields, GroupData, GroupC
   // The notes a local delete moved out of the group, to put them back if it is undone before the history has it
   removedNoteIds?: string[]
 }
-export type NoteRecord = NoteFields & SyncState<NoteFields, NoteData, NoteChangeData>
+
+/**
+ * How a note is shared, as the server last said it. It is never edited here and never merged.
+ */
+export interface NoteSharingState {
+  // Who the note came from; null for the user's own notes
+  sharedBy: SharedByData | null
+  // How the user shares the note; null when they don't
+  sharing: NoteSharing | null
+}
+
+export type NoteRecord = NoteFields & NoteSharingState & SyncState<NoteFields, NoteData, NoteChangeData>
 export type DashboardRecord = DashboardFields & SyncState<DashboardFields, DashboardData, DashboardChangeData>
 
 export interface MetaRecord {
@@ -56,6 +80,8 @@ export const MetaKeys = {
   cursor: "cursor",
   // When the last sync finished (ISO date)
   lastSyncAt: "lastSyncAt",
+  // The notices of the last pull, for the bell while there is no connection
+  notices: "notices",
   // The sync revision of the last history pull
   historyCursor: "historyCursor",
   // The oldest version of the copy while the server has older ones that weren't downloaded yet, otherwise null
@@ -173,6 +199,22 @@ export class NotesDatabase extends Dexie {
         }
       })
     })
+
+    // Shared notes (1.18). An older page could still pull notes from others without saying so: a full pull brings that
+    this.version(8).stores({
+      ...stores,
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId",
+      dashboards: "id, dirty"
+    }).upgrade(async transaction => {
+      await transaction.table<NoteRecord, string>("notes").toCollection().modify(note => {
+        note.sharedBy ??= null
+        note.sharing ??= null
+      })
+      await transaction.table<MetaRecord, string>("meta").delete(MetaKeys.cursor)
+    })
   }
 }
 
@@ -258,6 +300,20 @@ function newSyncState<TFields, TData, TChange>(): SyncState<TFields, TData, TCha
   }
 }
 
+/**
+ * The sharing state of a note that isn't shared.
+ */
+export function notShared(): NoteSharingState {
+  return { sharedBy: null, sharing: null }
+}
+
+/**
+ * Whether only the note's owner may change its title and content. This lasts until the user adopts the note, also after the sharing ended.
+ */
+export function isReadOnly(note: Partial<Pick<NoteRecord, "sharedBy">>): boolean {
+  return !(note.sharedBy?.canEdit ?? true)
+}
+
 // Marks a local edit
 function touch(record: SyncState<unknown, unknown, unknown>) {
   record.localVersion++
@@ -286,6 +342,7 @@ export async function addNote(db: NotesDatabase, values: Partial<Omit<NoteFields
 
     const record: NoteRecord = {
       ...newSyncState(),
+      ...notShared(),
       deleted: false,
       groupId: values.groupId ?? null,
       type: values.type,
@@ -303,7 +360,7 @@ export async function addNote(db: NotesDatabase, values: Partial<Omit<NoteFields
 
 /**
  * Changes some fields of a live note. A function receives the current record, for changes that depend on it (like toggling an entry).
- * @returns False when the note doesn't exist or is deleted.
+ * @returns False when the note doesn't exist or is deleted, or when it is read-only and its content would change.
  */
 export async function editNote(
   db: NotesDatabase,
@@ -316,7 +373,13 @@ export async function editNote(
       return false
     }
 
-    Object.assign(record, typeof changes === "function" ? changes(record) : changes)
+    const values = typeof changes === "function" ? changes(record) : changes
+    // Whichever part of the app asks: the server would refuse it
+    if (isReadOnly(record) && !isSameContent({ ...record, ...values }, record)) {
+      return false
+    }
+
+    Object.assign(record, values)
     touch(record)
     await db.notes.put(record)
     return true
@@ -361,13 +424,19 @@ export async function restoreNote(db: NotesDatabase, id: string, revision: numbe
     // A local delete that wasn't confirmed yet keeps its sync state: it is undone by the next push
     if (record) {
       Object.assign(record, { ...fields, deleted: false })
+      // The server may have applied it, which ended the sharing. Otherwise the answer to the next push says that it goes on
+      if (record.sent) {
+        Object.assign(record, notShared())
+      }
+
       touch(record)
       await db.notes.put(record)
       return true
     }
 
     const tombstone: NoteFields = { deleted: true, groupId: null, type: fields.type, title: "", text: null, items: null, sortKey: fields.sortKey, pinned: fields.pinned }
-    await db.notes.add({ ...newSyncState(), id, serverRevision: revision, base: tombstone, ...fields, deleted: false })
+    // The delete ended its sharing
+    await db.notes.add({ ...newSyncState(), ...notShared(), id, serverRevision: revision, base: tombstone, ...fields, deleted: false })
     return true
   })
 }

@@ -1,11 +1,14 @@
 import { createRouter, createWebHistory } from "vue-router"
 import { routes } from "vue-router/auto-routes"
 import { useSessionStore } from "@/stores/session.ts"
+import { getLoginRedirect, getLoginRoute } from "@/utils/loginRedirect.ts"
 
 declare module "vue-router" {
   interface RouteMeta {
     // Open without a session (set with definePage)
     public?: boolean
+    // For visitors without an account: only the page, without the top bar and the menu, and without syncing
+    standalone?: boolean
     // Only for admins
     admin?: boolean
   }
@@ -17,23 +20,16 @@ const router = createRouter({
   routes
 })
 
-/**
- * Where the login page continues to: the redirect query, but only a path inside the app, so a link can't send the user elsewhere.
- */
-export function getLoginRedirect(redirect: unknown) {
-  return typeof redirect === "string" && redirect.startsWith("/") && !redirect.startsWith("//") ? redirect : "/"
-}
-
 // Every page needs a cached session user, so it also works offline. The server still checks every request.
 router.beforeEach(to => {
   const session = useSessionStore()
 
   if (to.meta.public) {
-    return to.path === "/login" && session.isLoggedIn ? getLoginRedirect(to.query.redirect) : true
+    return to.path === "/login" && session.isLoggedIn ? getLoginRedirect(to.query.redirect, to.hash) : true
   }
 
   if (!session.isLoggedIn) {
-    return { path: "/login", query: { redirect: to.fullPath } }
+    return getLoginRoute(to.fullPath)
   }
 
   if (to.meta.admin && !session.isAdmin) {

@@ -86,6 +86,7 @@
   const subtitles = computed<Record<SettingsSectionId, string>>(() => ({
     groups: t("groupCount", notesStore.liveGroups.length),
     dashboards: t("dashboardCount", notesStore.liveDashboards.length),
+    sharing: t("sharingText"),
     device: isNativeApp ? t("deviceTextApp") : t("deviceText"),
     account: sessionStore.userName ?? "",
     connections: t("connectionsText"),
@@ -157,6 +158,7 @@
   "sections": {
     "groups": "Groups",
     "dashboards": "Dashboards",
+    "sharing": "Sharing",
     "device": "This device",
     "account": "Account",
     "connections": "Connected apps",
@@ -165,6 +167,7 @@
   },
   "groupCount": "No groups yet | 1 group | {n} groups",
   "dashboardCount": "No dashboards yet | 1 dashboard | {n} dashboards",
+  "sharingText": "Notes you share, ignored users",
   "deviceText": "Notes view, opening notes",
   "deviceTextApp": "Notes view, opening notes, widgets",
   "connectionsText": "AI apps that can use your notes",
@@ -179,6 +182,7 @@
   "sections": {
     "groups": "Csoportok",
     "dashboards": "Irányítópultok",
+    "sharing": "Megosztás",
     "device": "Ez az eszköz",
     "account": "Fiók",
     "connections": "Csatlakoztatott alkalmazások",
@@ -187,6 +191,7 @@
   },
   "groupCount": "Még nincsenek csoportok | 1 csoport | {n} csoport",
   "dashboardCount": "Még nincs irányítópult | 1 irányítópult | {n} irányítópult",
+  "sharingText": "Megosztott jegyzetei, mellőzött felhasználók",
   "deviceText": "Jegyzetek nézete és megnyitása",
   "deviceTextApp": "Jegyzetek nézete és megnyitása, widgetek",
   "connectionsText": "AI alkalmazások, amelyek használhatják a jegyzeteit",

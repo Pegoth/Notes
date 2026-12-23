@@ -85,6 +85,29 @@ describe("NotesDatabase", () => {
     db.close()
   })
 
+  it("adds the sharing state of 1.18 and pulls everything again, to get it for the notes that are here", async() => {
+    const name = databaseName()
+    const old = new Dexie(name)
+    old.version(7).stores({
+      notes: "id, dirty, groupId",
+      groups: "id, dirty",
+      dashboards: "id, dirty",
+      meta: "key",
+      sliders: "[noteId+name]",
+      versions: "id",
+      versionNotes: "id, versionId, noteId",
+      versionGroups: "id, versionId, groupId"
+    })
+    await old.table("notes").add({ id: "n", title: "T", dirty: 1, localVersion: 3 })
+    await old.table("meta").bulkAdd([{ key: MetaKeys.cursor, value: 5 }, { key: MetaKeys.historyCursor, value: 7 }])
+    old.close()
+
+    const db = new NotesDatabase(name)
+    expect(await db.meta.toArray()).toEqual([{ key: MetaKeys.historyCursor, value: 7 }])
+    expect(await db.notes.toArray()).toEqual([{ id: "n", title: "T", dirty: 1, localVersion: 3, sharedBy: null, sharing: null }])
+    db.close()
+  })
+
   it("puts the stored dashboard items of 1.13 on the grid", async() => {
     const name = databaseName()
     const old = new Dexie(name)

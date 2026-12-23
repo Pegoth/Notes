@@ -115,6 +115,36 @@ public static class ErrorCodes
     public const string AppSessionRequired = nameof(AppSessionRequired);
 
     /// <summary>
+    ///     The invitation or the sharing isn't there any more: withdrawn, answered on another device, or its time is over.
+    /// </summary>
+    public const string ShareEnded = nameof(ShareEnded);
+
+    /// <summary>
+    ///     The user tried to share a note with themselves.
+    /// </summary>
+    public const string ShareWithSelf = nameof(ShareWithSelf);
+
+    /// <summary>
+    ///     The note is already shared with someone of this name, or they are invited.
+    /// </summary>
+    public const string AlreadyShared = nameof(AlreadyShared);
+
+    /// <summary>
+    ///     The note is shared with <see cref="Models.Configs.SharingConfig.MaxPeoplePerNote" /> people.
+    /// </summary>
+    public const string TooManyShares = nameof(TooManyShares);
+
+    /// <summary>
+    ///     The note has <see cref="Models.Configs.SharingConfig.MaxLinksPerNote" /> links.
+    /// </summary>
+    public const string TooManyLinks = nameof(TooManyLinks);
+
+    /// <summary>
+    ///     The server has public links turned off (<c>DISABLE_PUBLIC_SHARING</c>).
+    /// </summary>
+    public const string PublicSharingDisabled = nameof(PublicSharingDisabled);
+
+    /// <summary>
     ///     A sync push had more than <see cref="Services.SyncService.MaxChangesPerPush" /> changes (413).
     /// </summary>
     public const string TooManyChanges = nameof(TooManyChanges);

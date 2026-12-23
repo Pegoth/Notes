@@ -63,3 +63,16 @@ body.tree-dragging * {
 .v-theme--dark .search-match {
     background-color: rgba(255, 196, 0, 0.35);
 }
+
+/* A note from another user, on its card and in the editor: tinted as a whole and with a coloured edge, so it is obvious. The gradient lies over whatever the background is. */
+.shared-note {
+    --shared-note-color: var(--v-theme-secondary);
+    background-image: linear-gradient(rgba(var(--shared-note-color), 0.16) 0 0);
+    border-color: rgba(var(--shared-note-color), 0.7);
+    border-inline-start: 4px solid rgb(var(--shared-note-color));
+}
+
+/* It is no longer shared, and waits to be adopted or deleted */
+.shared-note--ended {
+    --shared-note-color: var(--v-theme-warning);
+}

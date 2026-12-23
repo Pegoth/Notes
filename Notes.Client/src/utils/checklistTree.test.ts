@@ -6,6 +6,7 @@ import {
   flattenVisible,
   indentItem,
   insertItemAfter,
+  itemsEqual,
   MAX_CHECKLIST_DEPTH,
   MAX_ITEM_TEXT_LENGTH,
   mergeItem,
@@ -81,6 +82,16 @@ function sample() {
 describe("flattenVisible", () => {
   it("can hide the children of one entry", () => {
     expect(flattenVisible(sample(), Infinity, "A").map(row => `${row.item.id}:${row.depth}`)).toEqual(["A:0", "B:0", "C:0", "C1:1"])
+  })
+})
+
+describe("itemsEqual", () => {
+  it("can leave out which entries are collapsed, at every level", () => {
+    const list = [item("A", [item("B", [item("C")])])]
+    const collapsed = [item("A", [item("B", [item("C")], { collapsed: true })])]
+    expect(itemsEqual(list, collapsed)).toBe(false)
+    expect(itemsEqual(list, collapsed, true)).toBe(true)
+    expect(itemsEqual(list, [item("A", [item("B", [item("C", [], { checked: true })], { collapsed: true })])], true)).toBe(false)
   })
 })
 

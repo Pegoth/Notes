@@ -3,7 +3,7 @@ import { createI18n } from "vue-i18n"
 import { en, hu } from "vuetify/locale"
 
 export const defaultLanguage = "en"
-export const supportedLanguages = ["en", "hu"]
+export const supportedLanguages: SupportedLanguages[] = ["en", "hu"]
 export type SupportedLanguages = "en" | "hu"
 export const messages: LocaleMessages = { en, hu }
 
@@ -72,6 +72,12 @@ const i18n = createI18n({
         LastAdmin: "There must be at least one admin.",
         AppSessionRequired: "This only works in the Android app.",
         TooManyChanges: "Too many changes were sent at once.",
+        ShareEnded: "This is no longer shared.",
+        ShareWithSelf: "You can't share a note with yourself.",
+        AlreadyShared: "You already share this note with this user.",
+        TooManyShares: "This note is shared with as many people as this server allows. Remove someone first.",
+        TooManyLinks: "This note has as many links as this server allows. Revoke one first.",
+        PublicSharingDisabled: "Public links are turned off on this server.",
         IdConflict: "This item's id is already in use, so it can't be saved.",
         Invalid: "This item is invalid, so it can't be saved."
       },
@@ -79,6 +85,8 @@ const i18n = createI18n({
         "/": "Notes",
         "/admin": "Admin",
         "/connect": "Connect an app",
+        "/share": "Shared note",
+        "/public": "Shared note",
         "/groups": "Groups",
         "/history": "History",
         "/login": "Log in",
@@ -129,6 +137,12 @@ const i18n = createI18n({
         LastAdmin: "Legalább egy adminisztrátornak lennie kell.",
         AppSessionRequired: "Ez csak az Android alkalmazásban működik.",
         TooManyChanges: "Egyszerre túl sok módosítás lett elküldve.",
+        ShareEnded: "Ez már nincs megosztva.",
+        ShareWithSelf: "Saját magával nem oszthat meg jegyzetet.",
+        AlreadyShared: "Ezt a jegyzetet már megosztotta ezzel a felhasználóval.",
+        TooManyShares: "Ez a jegyzet már annyi emberrel van megosztva, amennyit a szerver enged. Előbb távolítson el valakit.",
+        TooManyLinks: "Ennek a jegyzetnek már annyi hivatkozása van, amennyit a szerver enged. Előbb vonjon vissza egyet.",
+        PublicSharingDisabled: "Ezen a szerveren ki vannak kapcsolva a nyilvános hivatkozások.",
         IdConflict: "Ennek az elemnek az azonosítója már foglalt, ezért nem menthető.",
         Invalid: "Ez az elem érvénytelen, ezért nem menthető."
       },
@@ -136,6 +150,8 @@ const i18n = createI18n({
         "/": "Jegyzetek",
         "/admin": "Adminisztráció",
         "/connect": "Alkalmazás csatlakoztatása",
+        "/share": "Megosztott jegyzet",
+        "/public": "Megosztott jegyzet",
         "/groups": "Csoportok",
         "/history": "Előzmények",
         "/login": "Bejelentkezés",

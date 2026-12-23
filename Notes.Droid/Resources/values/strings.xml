@@ -20,6 +20,9 @@
     <string name="unreachable">The server didn\'t answer: %1$s</string>
     <string name="not_notes">This server isn\'t a Notes server.</string>
     <string name="local_network_denied">This server is on the local network, and Notes can reach it only if you allow it.</string>
+    <string name="close">Close</string>
+    <string name="share_other_server_title">This link is for another server</string>
+    <string name="share_other_server_text">The note is on %1$s, but this app uses %2$s. Open the link in the browser instead, and log in there.</string>
     <!-- Self-update -->
     <string name="updates_title">Updates</string>
     <string name="update_installed">Installed version: %1$s</string>

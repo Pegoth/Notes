@@ -73,11 +73,25 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/public': RouteRecordInfo<
+      '/public',
+      '/public',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/settings/[[section]]': RouteRecordInfo<
       '/settings/[[section]]',
       '/settings/:section?',
       { section?: ParamValueZeroOrOne<true> },
       { section?: ParamValueZeroOrOne<false> },
+      | never
+    >,
+    '/share': RouteRecordInfo<
+      '/share',
+      '/share',
+      Record<never, never>,
+      Record<never, never>,
       | never
     >,
   }
@@ -141,6 +155,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/pages/public.vue': {
+      routes:
+        | '/public'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/settings/[[section]].vue': {
       routes:
         | '/settings/[[section]]'
@@ -148,6 +170,14 @@ declare module 'vue-router/auto-routes' {
         | never
       pathParamNames:
         | 'section'
+    }
+    'src/pages/share.vue': {
+      routes:
+        | '/share'
+      views:
+        | never
+      pathParamNames:
+        | never
     }
   }
 

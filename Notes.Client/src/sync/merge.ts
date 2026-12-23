@@ -51,6 +51,16 @@ export interface NoteMergeResult {
   conflict: boolean
 }
 
+/**
+ * What the sharing of a note means for merging it.
+ */
+export interface NoteAccess {
+  // Other users have the note too, or it came from one
+  shared: boolean
+  // Only its owner may change the title and the content
+  readOnly: boolean
+}
+
 type NoteContent = Pick<NoteFields, "type" | "text" | "items">
 
 // #region Equality
@@ -81,6 +91,13 @@ export function dashboardsEqual(a: DashboardFields, b: DashboardFields): boolean
   }
 
   return a.name === b.name && a.sortKey === b.sortKey && a.columns === b.columns && a.rows === b.rows && layoutsEqual(a.items, b.items)
+}
+
+/**
+ * Whether two notes say the same: what everyone who shares a note has in common. Which entries are collapsed belongs to each of them.
+ */
+export function isSameContent(a: NoteContent & { title: string }, b: NoteContent & { title: string }): boolean {
+  return a.title === b.title && a.type === b.type && a.text === b.text && itemsEqual(a.items, b.items, true)
 }
 
 function contentEqual(a: NoteContent, b: NoteContent) {
@@ -165,9 +182,24 @@ export function mergeDashboard(base: DashboardFields | null, local: DashboardFie
 }
 
 /**
- * Merges a note changed on both sides since `base` (null: no common version), by the merge rules in ARCHITECTURE.md.
+ * Merges a note changed on both sides since `base` (null: no common version), by the merge rules in docs/architecture/sync.md.
  */
-export function mergeNote(base: NoteFields | null, local: NoteFields, server: NoteFields): NoteMergeResult {
+export function mergeNote(base: NoteFields | null, local: NoteFields, server: NoteFields, access?: NoteAccess): NoteMergeResult {
+  if (access?.shared && !(local.deleted && server.deleted)) {
+    // The delete of a shared note wins, or someone who keeps typing in theirs could bring it back. They keep theirs, and the history has this one
+    if (local.deleted) {
+      return { fields: local, conflict: false }
+    }
+    // Also a delete on another device of the user, unless there is text here that nobody else has
+    if (server.deleted && base && isSameContent(local, base)) {
+      return { fields: server, conflict: false }
+    }
+  }
+
+  if (access?.readOnly && !local.deleted && !server.deleted) {
+    return mergeReadOnlyNote(base, local, server)
+  }
+
   const shortcut = mergeShortcut(base, local, server, notesEqual)
   if (shortcut) {
     return { fields: shortcut, conflict: false }
@@ -198,6 +230,26 @@ export function mergeNote(base: NoteFields | null, local: NoteFields, server: No
       ...content
     },
     conflict: false
+  }
+}
+
+/**
+ * Merges a note whose content only its owner may change: the server's stands. Text written here before the note became read-only goes to a conflict copy.
+ * The rest of the note (group, order, pin, collapsed entries) is the user's own and merges as usual.
+ */
+function mergeReadOnlyNote(base: NoteFields | null, local: NoteFields, server: NoteFields): NoteMergeResult {
+  const common = base?.deleted ? null : base
+  const isEdited = !isSameContent(local, server) && !(common && isSameContent(local, common))
+  return {
+    fields: {
+      deleted: false,
+      groupId: pick(common?.groupId, local.groupId, server.groupId),
+      title: server.title,
+      sortKey: pick(common?.sortKey, local.sortKey, server.sortKey),
+      pinned: pick(common?.pinned, local.pinned, server.pinned),
+      ...(isEdited ? undefined : mergeContent(common, local, server)) ?? contentOf(server)
+    },
+    conflict: isEdited
   }
 }
 

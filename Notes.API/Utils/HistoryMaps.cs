@@ -118,6 +118,7 @@ public static class HistoryMaps
             SessionKind = version.SessionKind,
             DeviceName  = version.DeviceName,
             UserAgent   = version.UserAgent,
+            AuthorName  = version.AuthorName,
             CreatedAt   = version.CreatedAt,
             UpdatedAt   = version.UpdatedAt,
             NoteCount   = version.NoteCount,

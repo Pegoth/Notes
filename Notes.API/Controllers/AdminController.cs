@@ -31,6 +31,8 @@ public class AdminController
     PasswordService          passwords,
     PasswordResetService     passwordReset,
     TwoFactorService         twoFactor,
+    SharingService           sharing,
+    LinkedNotesService       linkedNotes,
     TimeProvider             time,
     ILogger<AdminController> logger
 ) : ControllerWithUserBase
@@ -148,10 +150,18 @@ public class AdminController
         }
 
         await db.SaveChangesAsync(cancellationToken);
+
+        // The notes that others received from the user show the name
+        var renamed = request.UserName is null
+                          ? null
+                          : await sharing.RenameUser(user, cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
 
         // The user name and admin flag are part of the cached sessions
         sessions.InvalidateCache();
+        if (renamed is not null)
+            linkedNotes.NotifyOthers(renamed);
 
         logger.LogInformation("Admin {AdminId} updated user {UserId} (admin: {IsAdmin}).", UserId, id, user.IsAdmin);
 
@@ -205,7 +215,7 @@ public class AdminController
     }
 
     /// <summary>
-    ///     Deletes a user with all of their sessions, groups and notes. The last admin can't be deleted.
+    ///     Deletes a user with all of their sessions, groups and notes. Whoever received a note from them keeps it. The last admin can't be deleted.
     /// </summary>
     [HttpDelete("Users/{id}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -215,7 +225,7 @@ public class AdminController
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
+        var user = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, cancellationToken);
         if (user is null)
             return UserNotFound();
 
@@ -225,10 +235,13 @@ public class AdminController
         if (id == UserId)
             return SelfError();
 
+        // First, because the notes of the others must not lose their sharing without a word
+        var removed = await sharing.RemoveUser(user, cancellationToken);
         await db.Users.Where(u => u.Id == id).ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         sessions.InvalidateCache();
+        linkedNotes.NotifyOthers(removed);
 
         logger.LogInformation("Admin {AdminId} deleted user {UserId}.", UserId, id);
 

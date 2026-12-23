@@ -32,4 +32,5 @@ README.md
 !.git/config
 !.git/packed-refs
 !.git/refs/heads/**
+docs/
 Notes.Droid/

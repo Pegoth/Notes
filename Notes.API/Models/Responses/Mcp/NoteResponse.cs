@@ -23,6 +23,21 @@ public class NoteResponse
     public required bool CanChange { get; set; }
 
     /// <summary>
+    ///     The user who shared the note, so its text is theirs. Null for the user's own notes.
+    /// </summary>
+    public string? SharedBy { get; set; }
+
+    /// <summary>
+    ///     Set when the user got the note as read-only: only its group, pin and place can change.
+    /// </summary>
+    public bool? ReadOnly { get; set; }
+
+    /// <summary>
+    ///     Set when other people see the changes of the note.
+    /// </summary>
+    public bool? SharedWithOthers { get; set; }
+
+    /// <summary>
     ///     What <c>update_note</c> needs, so it doesn't overwrite a change the AI hasn't seen.
     /// </summary>
     public required long Revision { get; set; }

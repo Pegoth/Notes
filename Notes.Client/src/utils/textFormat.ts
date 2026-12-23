@@ -279,6 +279,22 @@ function isCodeBlock(text: string, open: Range, close: Range): boolean {
     close.start >= open.end + 2 && text[close.start - 1] === "\n" && (close.end === text.length || text[close.end] === "\n")
 }
 
+// For each tag the next one that could close it with only text between them: a code tag's next closing tag, and otherwise the next tag of the command (-1: none).
+// It is one pass, because a search from every tag would take seconds in a text with thousands of unclosed ones.
+function findNextTags(tags: readonly Tag[]): number[] {
+  const next = tags.map(() => -1)
+  const latest = new Map<Tag["command"], number>()
+  for (let index = tags.length - 1; index >= 0; index--) {
+    const { closing, command } = tags[index]!
+    next[index] = latest.get(command) ?? -1
+    if (command !== "code" || closing) {
+      latest.set(command, index)
+    }
+  }
+
+  return next
+}
+
 /**
  * The tags of the text that pair up, ordered by their opening tags. A code pair's text is raw, so the tags inside it pair with nothing.
  */
@@ -290,11 +306,12 @@ export function findFormatPairs(text: string): FormatPair[] {
   const open = new Map<FormatCommand, Tag[]>()
   const pairs: FormatPair[] = []
   const tags = readTags(text)
+  const nextTags = findNextTags(tags)
   for (let index = 0; index < tags.length; index++) {
     const tag = tags[index]!
     if (tag.command === "code") {
       // An opening code tag pairs with the next closing one and skips the tags between; without one it stays as text
-      const end = tag.closing ? -1 : tags.findIndex((other, at) => at > index && other.command === "code" && other.closing)
+      const end = tag.closing ? -1 : nextTags[index]!
       if (end !== -1) {
         const close = tags[end]!
         const range = { open: { start: tag.start, end: tag.end }, close: { start: close.start, end: close.end } }
@@ -312,7 +329,7 @@ export function findFormatPairs(text: string): FormatPair[] {
       }
 
       // The next tag of the command ends it when that is a closing tag on the same line; the tags between are text
-      const next = tags.findIndex((other, at) => at > index && other.command === tag.command)
+      const next = nextTags[index]!
       const close = next === -1 ? undefined : tags[next]!
       const closed = close?.closing === true && !text.slice(tag.end, close.start).includes("\n")
       pairs.push({
@@ -512,6 +529,10 @@ export function parseFormatted(text: string): FormatRun[] {
 
   // Plain addresses are links of their own, except in code and in a link's text
   function addText(part: string) {
+    if (part === "") {
+      return
+    }
+
     const style = styleOf(active)
     const link = active.findLast(pair => pair.command === "link")
     let start = 0

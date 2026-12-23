@@ -22,6 +22,7 @@ import {
   restoreGroup,
   restoreNote
 } from "@/db/database.ts"
+import { useApi } from "@/services/api.ts"
 import { useAppStore } from "@/stores/app.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 import { compareByKey } from "@/sync/keys.ts"
@@ -113,11 +114,22 @@ export const useNotesStore = defineStore("notes", {
     },
     /**
      * Changes some fields of a note. A function receives the current record, for changes that depend on it.
+     * @returns False when nothing was changed: the note is gone, or it is read-only.
      */
     async updateNote(id: string, changes: NoteChanges | ((note: NoteRecord) => NoteChanges)) {
-      if (await editNote(currentDatabase(), id, changes)) {
+      const changed = await editNote(currentDatabase(), id, changes)
+      if (changed) {
         useSyncStore().schedule()
       }
+
+      return changed
+    },
+    /**
+     * Makes a received note that is no longer shared the user's own. The server decides it, so the note changes with the next sync.
+     */
+    async adoptNote(id: string) {
+      await useApi().sharesApi.adopt(id)
+      await useSyncStore().syncNow()
     },
     /**
      * Deletes a note. With `onlyIf` it looks at the current record first.

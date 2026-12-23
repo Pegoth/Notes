@@ -14,6 +14,11 @@ public class NoteSummaryData
 
     public required bool Pinned { get; set; }
 
+    /// <summary>
+    ///     The user who shared the note. Null for the user's own notes.
+    /// </summary>
+    public string? SharedBy { get; set; }
+
     public required DateTime UpdatedAt { get; set; }
 
     /// <summary>

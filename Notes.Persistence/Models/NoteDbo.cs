@@ -56,4 +56,21 @@ public class NoteDbo
     ///     The entries of checklists. Empty for text notes and tombstones.
     /// </summary>
     public virtual ICollection<NoteEntryDbo> Entries { get; set; } = [];
+
+    /// <summary>
+    ///     Set when the user got the note from someone else, until they adopt it.
+    /// </summary>
+    public virtual ShareDbo? ReceivedShare { get; set; }
+
+    /// <summary>
+    ///     Who the user shares the note with, open invitations included. Those that ended don't belong to the note any more.
+    /// </summary>
+    public virtual ICollection<ShareDbo> Shares { get; set; } = [];
+
+    public virtual ICollection<ShareLinkDbo> ShareLinks { get; set; } = [];
+
+    /// <summary>
+    ///     Whether the user shares the note or received it. The three above must be loaded.
+    /// </summary>
+    public bool IsShared => ReceivedShare is not null || Shares.Count > 0 || ShareLinks.Count > 0;
 }

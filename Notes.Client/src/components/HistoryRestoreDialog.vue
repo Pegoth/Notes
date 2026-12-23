@@ -94,7 +94,7 @@
 </script>
 
 <script setup lang="ts">
-  import type { NoteRecord } from "@/db/database.ts"
+  import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import {
@@ -197,9 +197,10 @@
 
     const { mode, change: { before, after } } = shown.value
     const now = note.value ? noteState(note.value) : null
+    const readOnly = note.value !== undefined && isReadOnly(note.value)
     return mode === "undo" && before && after && now
-      ? planNoteUndo(before, after, now, liveGroupIds.value)
-      : planNoteRestore(now, (after ?? before)!, liveGroupIds.value)
+      ? planNoteUndo(before, after, now, liveGroupIds.value, readOnly)
+      : planNoteRestore(now, (after ?? before)!, liveGroupIds.value, readOnly)
   })
   const groupPlan = computed(() => {
     if (shown.value?.type !== "group") {
@@ -381,7 +382,8 @@
   "conflict": "This change can't be undone on its own: later edits changed the same parts. You can restore how it was after this change instead.",
   "blocked": {
     "changedLater": "A later edit changed this too, so it can't be undone on its own.",
-    "groupGone": "This group no longer exists."
+    "groupGone": "This group no longer exists.",
+    "readOnly": "This note is shared with you as read only."
   },
   "parts": {
     "title": "Title",
@@ -433,7 +435,8 @@
   "conflict": "Ez a változás nem vonható vissza önmagában: a későbbi szerkesztések ugyanazokat a részeket változtatták meg. Helyette visszaállíthatja a változás utáni állapotot.",
   "blocked": {
     "changedLater": "Ezt egy későbbi szerkesztés is megváltoztatta, ezért nem vonható vissza önmagában.",
-    "groupGone": "Ez a csoport már nem létezik."
+    "groupGone": "Ez a csoport már nem létezik.",
+    "readOnly": "Ezt a jegyzetet csak olvasásra osztották meg Önnel."
   },
   "parts": {
     "title": "Cím",

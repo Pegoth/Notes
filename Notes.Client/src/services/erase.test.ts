@@ -6,6 +6,7 @@ import { alerts } from "@/services/alert.ts"
 import { useSessionStore } from "@/stores/session.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 import { FakeSyncServer } from "@/test/fakeSyncServer.ts"
+import { ApiError } from "./apiError.ts"
 import { confirmErase, eraseDevice } from "./erase.ts"
 
 const userId = 7
@@ -139,7 +140,7 @@ describe("eraseDevice", () => {
 })
 
 describe("notices", () => {
-  const notice = { id: 1, kind: "NewLogin" as const, at: "2026-12-22T10:00:00Z" }
+  const notice = { id: 1, kind: "NewLogin" as const, at: "2026-12-22T10:00:00Z", read: false }
 
   it("hides the ones answered here until their device logs in again", async() => {
     const fake = new FakeSyncServer()
@@ -158,5 +159,39 @@ describe("notices", () => {
     await syncStore.syncNow()
     expect(syncStore.openNotices.map(n => n.id)).toEqual([1])
     expect(sessionStore.hiddenNotices).toEqual([])
+  })
+
+  it("shows the ones marked as read here as read, until their device logs in again", async() => {
+    const fake = new FakeSyncServer()
+    fake.notices = [notice, { ...notice, id: 2 }, { ...notice, id: 3, read: true }]
+    server.pull = since => fake.pull(since)
+    const syncStore = useSyncStore()
+    const sessionStore = useSessionStore()
+    await syncStore.start(userId)
+    expect(syncStore.openNotices.map(n => n.read)).toEqual([false, false, true])
+
+    // The server keeps the first one unread for the other devices
+    sessionStore.markNoticesRead([fake.notices[0]!])
+    await syncStore.syncNow()
+    expect(syncStore.openNotices.map(n => n.read)).toEqual([true, false, true])
+
+    fake.notices = [{ ...notice, at: "2026-12-22T11:00:00Z" }]
+    await syncStore.syncNow()
+    expect(syncStore.openNotices.map(n => n.read)).toEqual([false])
+    expect(sessionStore.readNotices).toEqual([])
+  })
+
+  it("shows the last ones after a start without a connection", async() => {
+    const fake = new FakeSyncServer()
+    fake.notices = [notice]
+    server.pull = since => fake.pull(since)
+    const syncStore = useSyncStore()
+    await syncStore.start(userId)
+    syncStore.stop()
+    expect(syncStore.openNotices).toEqual([])
+
+    server.pull = () => Promise.reject(new ApiError("Offline"))
+    await syncStore.start(userId)
+    await vi.waitFor(() => expect(syncStore.openNotices.map(n => n.id)).toEqual([1]))
   })
 })

@@ -231,6 +231,12 @@ export interface HistoryPullResponse {
     groups: VersionGroupData[];
 }
 
+export interface IgnoredUserData {
+    id: number;
+    userName: string;
+    createdAt: string;
+}
+
 export interface InfoResponse {
     version: string;
     protocolVersion: number;
@@ -281,7 +287,11 @@ export interface NoteData {
     createdAt: string;
     updatedAt: string;
     deleted: boolean;
+    sharedBy?: SharedByData | null;
+    sharing?: NoteSharing | null;
 }
+
+export type NoteSharing = "People" | "Public";
 
 export interface NoteSnapshotData {
     type: NoteType;
@@ -310,9 +320,21 @@ export interface NoticeData {
     userAgent?: string | null;
     ipAddress?: string | null;
     at: string;
+    read: boolean;
+    shareId?: number | null;
+    noteId?: string | null;
+    userName?: string | null;
+    noteTitle?: string | null;
+    canEdit?: boolean | null;
+    expiresAt?: string | null;
+    endReason?: ShareEndReason | null;
 }
 
-export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded";
+export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded" | "ShareInvited" | "ShareAccepted" | "ShareDeclined" | "ShareLeft" | "ShareEnded" | "LinkOpened";
+
+export interface NoticesReadRequest {
+    ids: number[];
+}
 
 export interface PasskeyAddRequest {
     passkey: PasskeyAnswerData;
@@ -360,6 +382,29 @@ export interface PasskeysResponse {
     passkeys: PasskeyData[];
 }
 
+export interface PublicItemData {
+    text: string;
+    checked: boolean;
+    children: PublicItemData[];
+}
+
+export interface PublicNoteData {
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: PublicItemData[] | null;
+}
+
+export interface PublicNoteRequest {
+    token: string;
+    useUp: boolean;
+}
+
+export interface PublicNoteResponse {
+    singleUse: boolean;
+    note?: PublicNoteData | null;
+}
+
 export interface ReauthenticateRequest {
     password?: string | null;
     code?: string | null;
@@ -389,6 +434,83 @@ export interface SessionData {
 }
 
 export type SessionKind = "Web" | "App" | "Device" | "Connector";
+
+export interface ShareAcceptResponse {
+    noteId: string;
+}
+
+export interface ShareCreateRequest {
+    noteId: string;
+    userName: string;
+    canEdit: boolean;
+    expiresAt?: string | null;
+}
+
+export interface ShareData {
+    id: number;
+    noteId: string;
+    userName: string;
+    canEdit: boolean;
+    accepted: boolean;
+    createdAt: string;
+    expiresAt?: string | null;
+    acceptedAt?: string | null;
+}
+
+export interface SharedByData {
+    userName: string;
+    canEdit: boolean;
+    ended: boolean;
+}
+
+export type ShareEndReason = "Stopped" | "Deleted" | "AccountDeleted";
+
+export interface ShareLinkCreateRequest {
+    noteId: string;
+    isPublic: boolean;
+    canEdit: boolean;
+    singleUse: boolean;
+    expiresAt?: string | null;
+}
+
+export interface ShareLinkData {
+    id: number;
+    noteId: string;
+    token: string;
+    isPublic: boolean;
+    canEdit: boolean;
+    singleUse: boolean;
+    createdAt: string;
+    expiresAt?: string | null;
+    openCount: number;
+    lastOpenedAt?: string | null;
+}
+
+export interface ShareLinkOfferResponse {
+    userName: string;
+    noteTitle: string;
+    canEdit: boolean;
+    singleUse: boolean;
+    expiresAt?: string | null;
+    isOwn: boolean;
+    noteId?: string | null;
+}
+
+export interface ShareLinkRequest {
+    token: string;
+}
+
+export interface SharesResponse {
+    people: ShareData[];
+    links: ShareLinkData[];
+    publicLinks: boolean;
+    ignored: IgnoredUserData[];
+}
+
+export interface ShareUpdateRequest {
+    canEdit: boolean;
+    expiresAt?: string | null;
+}
 
 export interface SyncEventData {
     revision: number;
@@ -451,6 +573,7 @@ export interface VersionData {
     sessionKind?: SessionKind | null;
     deviceName?: string | null;
     userAgent?: string | null;
+    authorName?: string | null;
     createdAt: string;
     updatedAt: string;
     noteCount: number;

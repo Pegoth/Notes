@@ -5,6 +5,7 @@ using Notes.API.Interfaces;
 using Notes.API.Models.Configs;
 using Notes.Persistence;
 using Notes.Persistence.Constants;
+using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
 using OpenIddict.EntityFrameworkCore.Models;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -17,6 +18,7 @@ public class MaintenanceService
     IOptionsMonitor<MaintenanceConfig> config,
     IOptionsMonitor<HistoryConfig>     historyConfig,
     IDbContextFactory<NotesDbContext>  dbFactory,
+    ISyncNotifier                      notifier,
     TimeProvider                       time
 ) : BackgroundService, IMaintenanceService
 {
@@ -76,6 +78,7 @@ public class MaintenanceService
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await DeleteExpiredSessions(db, cancellationToken);
         await DeleteOldNotices(db, cancellationToken);
+        await DeleteExpiredShares(db, cancellationToken);
         await DeleteOldOAuthTokens(db, cancellationToken);
 
         // First, because a note's tombstone goes only once its versions are gone
@@ -126,7 +129,7 @@ public class MaintenanceService
 
     /// <summary>
     ///     Deletes notices of new logins when the device's cookie ends too: without its notice the device would count as the user's own. Others go after
-    ///     <c>Maintenance:KeepDeletedForDays</c>.
+    ///     <c>Maintenance:KeepDeletedForDays</c>, except open invitations, which last as long as their sender wanted.
     /// </summary>
     private async Task DeleteOldNotices(NotesDbContext db, CancellationToken cancellationToken)
     {
@@ -136,7 +139,8 @@ public class MaintenanceService
         var loginCutoff = now - KnownDeviceService.Lifetime;
         var cutoff      = now - TimeSpan.FromDays(config.CurrentValue.KeepDeletedForDays ?? DefaultKeepDeletedForDays);
         var deleted = await db.Notices
-                              .Where(n => n.UpdatedAt
+                              .Where(n => n.Kind != NoticeKind.ShareInvited
+                                       && n.UpdatedAt
                                         < (n.Kind == NoticeKind.NewLogin
                                                ? loginCutoff
                                                : cutoff))
@@ -144,6 +148,55 @@ public class MaintenanceService
 
         activity?.SetTag("deleted", deleted);
         logger.LogInformation("Deleted {Count} old notices.", deleted);
+    }
+
+    /// <summary>
+    ///     Deletes invitations and links whose own time is over. They stopped working then, so this only cleans up, and tells the devices of both sides.
+    /// </summary>
+    private async Task DeleteExpiredShares(NotesDbContext db, CancellationToken cancellationToken)
+    {
+        using var activity = Telemetry.StartActivity("maintenance.delete_expired_shares");
+
+        var now = time.GetUtcNow().UtcDateTime;
+
+        // Immediate transaction, so nobody gives one more time meanwhile
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var shares = await db.Shares
+                             .AsTracking()
+                             .Include(s => s.Note)
+                             .Include(s => s.Owner)
+                             .Include(s => s.Recipient)
+                             .Where(s => s.ExpiresAt <= now)
+                             .ToListAsync(cancellationToken);
+
+        var links = await db.ShareLinks
+                            .AsTracking()
+                            .Include(l => l.Note!)
+                            .ThenInclude(n => n.User)
+                            .Where(l => l.ExpiresAt <= now)
+                            .ToListAsync(cancellationToken);
+
+        // The owner's note no longer counts as shared, and the recipient's notice goes with the invitation
+        var owners = shares.Select(s => s.Owner).Concat(links.Select(l => l.Note!.User)).OfType<UserDbo>().ToHashSet();
+        var users  = shares.Select(s => s.Recipient).OfType<UserDbo>().Concat(owners).ToHashSet();
+        foreach (var user in users)
+            user.SyncRevision++;
+
+        foreach (var note in shares.Select(s => s.Note).Concat(links.Select(l => l.Note)).OfType<NoteDbo>().Distinct())
+            note.Revision = owners.Single(u => u.Id == note.UserId).SyncRevision;
+
+        db.Shares.RemoveRange(shares);
+        db.ShareLinks.RemoveRange(links);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        foreach (var user in users)
+            notifier.Notify(user.Id);
+
+        activity?.SetTag("shares", shares.Count);
+        activity?.SetTag("links", links.Count);
+        logger.LogInformation("Deleted {ShareCount} invitations and {LinkCount} links whose time was over.", shares.Count, links.Count);
     }
 
     /// <summary>

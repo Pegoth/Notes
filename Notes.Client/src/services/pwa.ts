@@ -84,6 +84,8 @@ export async function updateOutdatedClient(): Promise<boolean> {
     return false
   }
 
+  // A public page doesn't start it
+  startServiceWorker()
   updateWhenReady = true
   if (needRefresh.value) {
     await applyUpdate()

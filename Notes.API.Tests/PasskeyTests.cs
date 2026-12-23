@@ -232,6 +232,7 @@ public class PasskeyTests
 
     [Theory]
     [InlineData("DISABLE_PASSKEYS", "yes")]
+    [InlineData("DISABLE_PUBLIC_SHARING", "yes")]
     [InlineData("Passkeys:AndroidCertificates:0", "AB:CD")]
     public async Task WrongSettings_StopTheStart(string key, string value)
     {

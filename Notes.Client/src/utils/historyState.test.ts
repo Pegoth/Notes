@@ -1,5 +1,6 @@
 import type { GroupRecord, NoteRecord, VersionGroupRecord, VersionNoteRecord } from "@/db/database.ts"
 import type { GroupSnapshotData, NoteSnapshotData, VersionChangeKind } from "@/models/api.ts"
+import type { NoteFields } from "@/sync/merge.ts"
 import { describe, expect, it } from "vitest"
 import { unsyncedChanges, versionChanges } from "./historyState.ts"
 
@@ -64,9 +65,9 @@ describe("versionChanges", () => {
 })
 
 describe("unsyncedChanges", () => {
-  const sync = { createdAt: "", updatedAt: "", localVersion: 1, serverRevision: 1, sent: null, pendingServer: null, syncError: null }
+  const sync = { sharedBy: null, sharing: null, createdAt: "", updatedAt: "", localVersion: 1, serverRevision: 1, sent: null, pendingServer: null, syncError: null }
 
-  function localNote(id: string, now: Partial<NoteRecord>, base: Partial<NoteRecord> | null, dirty: 0 | 1 = 1): NoteRecord {
+  function localNote(id: string, now: Partial<NoteFields>, base: Partial<NoteFields> | null, dirty: 0 | 1 = 1): NoteRecord {
     const fields = { ...note(), text: "x", items: null, groupId: null, deleted: false }
     return { ...sync, id, dirty, ...fields, ...now, base: base && { ...fields, ...base } }
   }

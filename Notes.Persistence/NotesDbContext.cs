@@ -70,6 +70,12 @@ public class NotesDbContext : DbContext
 
     public DbSet<ConnectionGroupDbo> ConnectionGroups { get; set; } = null!;
 
+    public DbSet<ShareDbo> Shares { get; set; } = null!;
+
+    public DbSet<ShareLinkDbo> ShareLinks { get; set; } = null!;
+
+    public DbSet<IgnoredUserDbo> IgnoredUsers { get; set; } = null!;
+
     public DbSet<StateStorageDbo> StateStorage { get; set; } = null!;
     #endregion
 

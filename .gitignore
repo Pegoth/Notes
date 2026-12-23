@@ -440,3 +440,7 @@ Notes.API/wwwroot/*
 
 # Playwright MCP output
 .playwright-mcp/
+
+# Documentation site
+docs/.vitepress/cache/
+docs/.vitepress/dist/

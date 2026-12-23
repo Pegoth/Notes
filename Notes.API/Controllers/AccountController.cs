@@ -9,6 +9,7 @@ using Notes.API.Models.Requests.Account;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Account;
 using Notes.API.Models.Responses.Account.Sub;
+using Notes.API.Models.Sync;
 using Notes.API.Services;
 using Notes.API.Utils;
 using Notes.Persistence;
@@ -25,6 +26,8 @@ public class AccountController
     ISessionService            sessions,
     PasswordService            passwords,
     NoticeService              notices,
+    SharingService             sharing,
+    LinkedNotesService         linkedNotes,
     TimeProvider               time,
     ILogger<AccountController> logger
 ) : ControllerWithUserBase
@@ -66,9 +69,14 @@ public class AccountController
         user.UserName           = userName;
         user.NormalizedUserName = normalizedUserName;
 
+        // Immediate transaction: the notes that others received from the user get the new name with it
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        PushState       renamed;
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            renamed = await sharing.RenameUser(user, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -81,6 +89,7 @@ public class AccountController
 
         // The user name is part of the cached sessions
         sessions.InvalidateCache();
+        linkedNotes.NotifyOthers(renamed);
 
         logger.LogInformation("User {UserId} changed their user name.", userId);
 
@@ -219,8 +228,22 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Answers a notice of the sync pull with "it was me" or "OK", which removes it for all devices. Asked from a device that is newer than the notice, it stays for
-    ///     the others, and the client only hides it on its own.
+    ///     Marks notices of the sync pull as read, for all devices. Those that are newer than the asking device stay unread for the others, and the client only marks them on
+    ///     its own.
+    /// </summary>
+    [HttpPost("Notices/Read")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> NoticesRead([FromBody] NoticesReadRequest request, CancellationToken cancellationToken = default)
+    {
+        await notices.MarkAsRead(UserId, SessionId, request.Ids, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    ///     Dismisses a notice of the sync pull, which removes it for all devices. For a new login that means "it was me". Asked from a device that is newer than the notice,
+    ///     it stays for the others, and the client only hides it on its own.
     /// </summary>
     [HttpPost("Notices/{id}/Seen")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

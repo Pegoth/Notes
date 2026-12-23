@@ -27,10 +27,21 @@ import type {
   PasskeyOptionsRequest,
   PasskeyOptionsResponse,
   PasskeysResponse,
+  PublicNoteRequest,
+  PublicNoteResponse,
   ReauthenticateRequest,
   ReauthenticateResponse,
   RecoveryCodesResponse,
   SessionData,
+  ShareAcceptResponse,
+  ShareCreateRequest,
+  ShareData,
+  ShareLinkCreateRequest,
+  ShareLinkData,
+  ShareLinkOfferResponse,
+  ShareLinkRequest,
+  SharesResponse,
+  ShareUpdateRequest,
   SyncPullResponse,
   SyncPushRequest,
   SyncPushResponse,
@@ -50,9 +61,10 @@ import { eraseDevice } from "@/services/erase.ts"
 import { updateOutdatedClient } from "@/services/pwa.ts"
 import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
+import { getLoginRoute } from "@/utils/loginRedirect.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 6
+export const PROTOCOL_VERSION = 7
 
 export { ApiError } from "@/services/apiError.ts"
 
@@ -162,14 +174,18 @@ async function onUnauthorized() {
   const session = useSessionStore()
   const route = router.currentRoute.value
 
-  // Already handled by a concurrent request, or nothing to leave
-  if (route.meta.public || !session.isLoggedIn) {
+  // Already handled by a concurrent request
+  if (!session.isLoggedIn) {
     return
   }
 
   session.clear()
   addAlert({ type: "warning", message: i18n.global.t("errors.Unauthorized") })
-  await router.replace({ path: "/login", query: { redirect: route.fullPath } })
+
+  // A page that opens without a session stays, and asks for the login itself
+  if (!route.meta.public) {
+    await router.replace(getLoginRoute(route.fullPath))
+  }
 }
 
 const outdatedReloadKey = "notes-outdated-reload"
@@ -248,6 +264,9 @@ const accountApi = {
   // erase: also deletes the notes stored on the device, the next time it is online
   async revokeSession(id: number, erase = false) {
     await client.delete(`Account/Sessions/${id}`, { params: erase ? { erase } : undefined })
+  },
+  async noticesRead(ids: number[]) {
+    await client.post("Account/Notices/Read", { ids })
   },
   // NotFound: it was answered on another device meanwhile
   async noticeSeen(id: number) {
@@ -332,6 +351,65 @@ const connectionsApi = {
   }
 }
 
+// Sharing notes with other users
+const sharesApi = {
+  // Who shows it reports a failure itself
+  async list() {
+    const resp = await client.get<SharesResponse>("Shares", { background: true })
+    return resp.data
+  },
+  async invite(request: ShareCreateRequest) {
+    const resp = await client.post<ShareData>("Shares/People", request)
+    return resp.data
+  },
+  async update(id: number, request: ShareUpdateRequest) {
+    const resp = await client.put<ShareData>(`Shares/People/${id}`, request)
+    return resp.data
+  },
+  async stop(id: number) {
+    await client.delete(`Shares/People/${id}`)
+  },
+  // The answers to an invitation. ShareEnded: it was withdrawn or answered meanwhile
+  async answer(id: number, answer: "Accept" | "Decline" | "Ignore") {
+    await client.post(`Shares/Invitations/${id}/${answer}`)
+  },
+  async stopIgnoring(id: number) {
+    await client.delete(`Shares/Ignored/${id}`)
+  },
+  // A received note that is no longer shared becomes the user's own
+  async adopt(noteId: string) {
+    await client.post(`Shares/Received/${noteId}/Adopt`)
+  },
+  async createLink(request: ShareLinkCreateRequest) {
+    const resp = await client.post<ShareLinkData>("Shares/Links", request)
+    return resp.data
+  },
+  async updateLink(id: number, request: ShareUpdateRequest) {
+    const resp = await client.put<ShareLinkData>(`Shares/Links/${id}`, request)
+    return resp.data
+  },
+  async revokeLink(id: number) {
+    await client.delete(`Shares/Links/${id}`)
+  },
+  // The page of the link says it when it doesn't work (ShareEnded)
+  async linkOffer(token: string) {
+    const resp = await client.post<ShareLinkOfferResponse>("Shares/Link", { token } satisfies ShareLinkRequest, { background: true, expectedCode: "ShareEnded" })
+    return resp.data
+  },
+  async acceptLink(token: string) {
+    const resp = await client.post<ShareAcceptResponse>("Shares/Link/Accept", { token } satisfies ShareLinkRequest, { expectedCode: "ShareEnded" })
+    return resp.data
+  }
+}
+
+// What visitors without an account may ask for. The page reports the failures itself.
+const publicApi = {
+  async note(request: PublicNoteRequest) {
+    const resp = await client.post<PublicNoteResponse>("Public/Note", request, { background: true, expectedCode: "ShareEnded" })
+    return resp.data
+  }
+}
+
 const adminApi = {
   async users() {
     const resp = await client.get<AdminUserData[]>("Admin/Users")
@@ -379,7 +457,7 @@ const infoApi = {
 }
 
 export function useApi() {
-  return { authApi, accountApi, connectionsApi, syncApi, adminApi, infoApi }
+  return { authApi, accountApi, connectionsApi, sharesApi, publicApi, syncApi, adminApi, infoApi }
 }
 // #endregion
 

@@ -19,6 +19,9 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
 {
     public const int MaxVersionsPerPage = 100;
 
+    // After the name of someone who shares the note, in place of a device
+    private const string OtherUser = " (another user)";
+
     private const string NotAllowedToOrganize = "the user hasn't allowed this connection to organize notes.";
 
     public async Task<VersionListResponse> List
@@ -65,7 +68,9 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                                                            c.After.Text != null || c.After.Items != null,
                                                            c.Version!.SessionId,
                                                            c.Version.SessionKind,
-                                                           c.Version.DeviceName,
+                                                           c.Version.AuthorName != null
+                                                               ? c.Version.AuthorName + OtherUser
+                                                               : c.Version.DeviceName,
                                                            c.Version.CreatedAt,
                                                            c.Version.UpdatedAt))
                                .ToListAsync(cancellationToken);
@@ -129,6 +134,7 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
 
             var stored = await db.Notes
                                  .Include(n => n.Entries)
+                                 .Include(n => n.ReceivedShare)
                                  .AsSingleQuery()
                                  .FirstOrDefaultAsync(n => n.Id == version.NoteId, cancellationToken);
 
@@ -146,6 +152,21 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                 change.Type  = snapshot.Type;
                 change.Text  = snapshot.Text;
                 change.Items = snapshot.Items;
+            }
+
+            // A received note that the user may only read keeps what its owner wrote
+            if (!state.Deleted && stored.ReceivedShare is { CanEdit: false })
+            {
+                if (change.Title != stored.Title)
+                    leftOut.Add($"Title: {ConnectorStore.ReadOnlyNote}");
+
+                change.Title = stored.Title;
+                if (NoteContent.HasChanged(stored, change))
+                    leftOut.Add($"Body: {ConnectorStore.ReadOnlyNote}");
+
+                change.Type  = stored.Type;
+                change.Text  = stored.Text;
+                change.Items = SyncMaps.ToItemData(stored);
             }
 
             if (state.Deleted)
@@ -251,7 +272,9 @@ public class ConnectorHistoryService(NotesDbContext db, ConnectorStore store)
                                      change.After is { Text: not null } or { Items: not null },
                                      version.SessionId,
                                      version.SessionKind,
-                                     version.DeviceName,
+                                     version.AuthorName is {} author
+                                         ? author + OtherUser
+                                         : version.DeviceName,
                                      version.CreatedAt,
                                      version.UpdatedAt);
 

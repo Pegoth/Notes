@@ -9,6 +9,7 @@ using Notes.API.Models.Responses.Sync.Sub;
 using Notes.API.Utils;
 using Notes.Persistence;
 using Notes.Persistence.Models;
+using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Services;
 
@@ -24,6 +25,8 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
     public const string NoGroup = "none";
 
     private const int MaxAttempts = 3;
+
+    public const string ReadOnlyNote = "Another user shared this note with the user as read-only, so its title and content can't be changed. It can be moved, pinned and deleted.";
 
     private const string Disconnected = "This app was disconnected from Notes.";
 
@@ -100,6 +103,8 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
         // One query, so the entries match the revision
         var note = await db.Notes
                            .Include(n => n.Entries)
+                           .Include(n => n.ReceivedShare!)
+                           .ThenInclude(s => s.Owner)
                            .AsSingleQuery()
                            .FirstOrDefaultAsync(n => n.Id == id && n.UserId == access.UserId && n.DeletedAt == null, cancellationToken);
 
@@ -123,6 +128,8 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
         var notes = await db.Notes
                             .Where(n => n.UserId == access.UserId && n.DeletedAt == null)
                             .Include(n => n.Entries)
+                            .Include(n => n.ReceivedShare!)
+                            .ThenInclude(s => s.Owner)
                             .AsSingleQuery()
                             .ToListAsync(cancellationToken);
 
@@ -152,6 +159,23 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
     }
 
     /// <summary>
+    ///     Whether other people see the changes of a note from <see cref="GetNote" />.
+    /// </summary>
+    public async Task<bool> IsSharedWithOthers(NoteDbo note, CancellationToken cancellationToken)
+        => note.ReceivedShare is {} received
+               ? received.State is ShareState.Accepted
+               : await db.Shares.AnyAsync(s => s.NoteId == note.Id, cancellationToken) || await db.ShareLinks.AnyAsync(l => l.NoteId == note.Id, cancellationToken);
+
+    /// <summary>
+    ///     Refuses a new title or content for a note that the user may only read. Sync would answer with a conflict, which says less.
+    /// </summary>
+    public static void CheckContent(NoteDbo note, NoteChangeData change)
+    {
+        if (note.ReceivedShare is { CanEdit: false } && !change.Deleted && NoteContent.HasChanged(note, change))
+            throw new ConnectorException(ReadOnlyNote);
+    }
+
+    /// <summary>
     ///     Saves a change of a note that the caller just read, or a new note.
     /// </summary>
     /// <returns>The saved note, or null when the note changed meanwhile.</returns>
@@ -175,8 +199,10 @@ public class ConnectorStore(NotesDbContext db, ISyncService sync, IHttpContextAc
     public Task<NoteData> EditNote(Guid id, Func<NoteChangeData, Task> edit, CancellationToken cancellationToken)
         => Retry(async () =>
         {
-            var change = ToChange(await GetNote(id, true, cancellationToken));
+            var note   = await GetNote(id, true, cancellationToken);
+            var change = ToChange(note);
             await edit(change);
+            CheckContent(note, change);
             return await TryPushNote(change, cancellationToken);
         });
 

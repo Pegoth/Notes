@@ -226,6 +226,9 @@ public static partial class TextFormat
         // Plain addresses are links of their own, except in code and in a link's text
         void AddText(int start, int end)
         {
+            if (start == end)
+                return;
+
             var part = StyleOf(active, text[start..end]);
             var link = active.FindLast(pair => pair.Command == Command.Link);
             if (link is null && part.Code == FormatCode.None)
@@ -649,6 +652,23 @@ public static partial class TextFormat
         && text[close.Start - 1] == '\n'
         && (close.End == text.Length || text[close.End] == '\n');
 
+    // For each tag the next one that could close it with only text between them: a code tag's next closing tag, and otherwise the next tag of the command (-1: none).
+    // It is one pass, because a search from every tag would take seconds in a text with thousands of unclosed ones.
+    private static int[] FindNextTags(List<Tag> tags)
+    {
+        var next   = new int[tags.Count];
+        var latest = new Dictionary<Command, int>();
+        for (var index = tags.Count - 1; index >= 0; index--)
+        {
+            var tag = tags[index];
+            next[index] = latest.GetValueOrDefault(tag.Command, -1);
+            if (tag.Command != Command.Code || tag.Closing)
+                latest[tag.Command] = index;
+        }
+
+        return next;
+    }
+
     // The tags that pair up, ordered by their opening tags. A code pair's text is raw, so the tags inside it pair with nothing.
     private static List<Pair> FindPairs(string text)
     {
@@ -656,8 +676,9 @@ public static partial class TextFormat
         if (!text.Contains("${", StringComparison.Ordinal))
             return pairs;
 
-        var open = new Dictionary<Command, Stack<Tag>>();
-        var tags = ReadTags(text).ToList();
+        var open     = new Dictionary<Command, Stack<Tag>>();
+        var tags     = ReadTags(text).ToList();
+        var nextTags = FindNextTags(tags);
         for (var index = 0; index < tags.Count; index++)
         {
             var tag = tags[index];
@@ -666,7 +687,7 @@ public static partial class TextFormat
                 // An opening code tag pairs with the next closing one and skips the tags between; without one it stays as text
                 var end = tag.Closing
                               ? -1
-                              : tags.FindIndex(index + 1, other => other is { Command: Command.Code, Closing: true });
+                              : nextTags[index];
 
                 if (end != -1)
                 {
@@ -692,7 +713,7 @@ public static partial class TextFormat
                     continue;
 
                 // The next tag of the command ends it when that is a closing tag on the same line; the tags between are text
-                var next   = tags.FindIndex(index + 1, other => other.Command == tag.Command);
+                var next   = nextTags[index];
                 var closed = next != -1 && tags[next].Closing && text.IndexOf('\n', tag.End, tags[next].Start - tag.End) == -1;
                 pairs.Add(new(tag.Command,
                               null,

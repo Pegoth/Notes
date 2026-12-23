@@ -15,6 +15,7 @@ using Notes.Droid.Work;
 using _Microsoft.Android.Resource.Designer;
 using AndroidSettings = Android.Provider.Settings;
 using Object = Java.Lang.Object;
+using String = Java.Lang.String;
 
 namespace Notes.Droid;
 
@@ -38,6 +39,7 @@ namespace Notes.Droid;
                                | ConfigChanges.Density
                                | ConfigChanges.Locale
                                | ConfigChanges.LayoutDirection)]
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable], DataScheme = ShareLink.Scheme, DataHost = "open")]
 public sealed class MainActivity : Activity
 {
     public const string LogTag = "Notes";
@@ -65,6 +67,9 @@ public sealed class MainActivity : Activity
 
     // The page that waits for the answer to the local network permission
     private string? pendingUrl;
+
+    // The sharing link that waits until the app has a server
+    private Target? waitingTarget;
 
     #region Back
     /// <summary>
@@ -169,30 +174,34 @@ public sealed class MainActivity : Activity
         ApplyTheme();
         ApplyLocale();
 
-        // A restored activity must not open the widget's note again
+        // A restored activity must not open the widget's note or the sharing link again
         LoadServer(savedInstanceState is null
-                       ? GetWidgetTarget(Intent)
+                       ? GetTarget(Intent)
                        : null);
 
         // The job follows the widgets and the refresh setting, also after an app update
         WidgetScheduler.Update(this);
     }
 
-    // A widget was tapped while the activity was running (it is single-task)
+    // A widget was tapped, or the browser handed a sharing link over, while the activity was running (it is single-task)
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);
         Intent = intent;
 
-        if (GetWidgetTarget(intent) is not {} target)
+        if (GetTarget(intent) is not {} target)
             return;
 
         if (loadedOrigin is null || loadedOrigin != settings.ServerUrl)
             LoadServer(target);
-        else if (bridge.IsConnected)
-            bridge.PostOpen(target.Type, target.Id);
-        else
+        else if (IsOfAnotherServer(target, loadedOrigin))
+            ShowOtherServer(target.Link!, loadedOrigin);
+        else if (!bridge.IsConnected)
             Load(loadedOrigin + GetPath(target));
+        else if (target.Link is {} link)
+            bridge.PostOpenShare(link.Token);
+        else
+            bridge.PostOpen(target.Type, target.Id);
     }
 
     protected override void OnResume()
@@ -200,7 +209,7 @@ public sealed class MainActivity : Activity
         base.OnResume();
 
         if (loadedOrigin != settings.ServerUrl)
-            LoadServer(null);
+            LoadServer(waitingTarget);
         else
             bridge.PostSyncNow();
 
@@ -222,16 +231,23 @@ public sealed class MainActivity : Activity
     }
     #endregion
 
-    #region Widget intents
-    private readonly record struct WidgetTarget(string Type, Guid Id);
+    #region Intents
+    // Link is set for openShare, the id for the others
+    private readonly record struct Target(string Type, Guid Id, ShareLink? Link = null);
 
     /// <summary>
-    ///     The note or group a widget intent opens; null for other intents and for the task's first intent relaunched from Recents.
+    ///     The note or group that a widget opens, or the sharing link of the browser; null for other intents and for the task's first intent relaunched
+    ///     from Recents.
     /// </summary>
-    private static WidgetTarget? GetWidgetTarget(Intent? intent)
+    private static Target? GetTarget(Intent? intent)
     {
         if (intent is null || intent.Flags.HasFlag(ActivityFlags.LaunchedFromHistory))
             return null;
+
+        if (intent.Action == Intent.ActionView)
+            return ShareLink.Parse(intent.GetStringExtra(ShareLink.AddressExtra)) is {} link
+                       ? new(MessageTypes.OpenShare, Guid.Empty, link)
+                       : null;
 
         if (Guid.TryParse(intent.GetStringExtra(WidgetIntents.NoteIdExtra), out var noteId))
             return new(MessageTypes.OpenNote, noteId);
@@ -242,14 +258,25 @@ public sealed class MainActivity : Activity
         return null;
     }
 
-    // The SPA's address of a note or group (the editor follows the note query)
-    private static string GetPath(WidgetTarget? target)
+    // The SPA's address of a note, a group or a sharing link (the editor follows the note query)
+    private static string GetPath(Target? target)
         => target switch
         {
+            { Link: {} link }                    => link.Path,
             { Type: MessageTypes.OpenNote } note => $"/?note={note.Id}",
             {} group                             => $"/groups/{group.Id}",
             null                                 => "/"
         };
+
+    // The app knows one server, and is logged in only there
+    private static bool IsOfAnotherServer(Target? target, string origin)
+        => target?.Link is {} link && link.Server != origin;
+
+    private void ShowOtherServer(ShareLink link, string origin)
+        => new AlertDialog.Builder(this).SetTitle(ResourceConstant.String.share_other_server_title)!
+                                        .SetMessage(GetString(ResourceConstant.String.share_other_server_text, new String(link.Server), new String(origin)))!
+                                        .SetPositiveButton(ResourceConstant.String.close, (_, _) => {})!
+                                        .Show();
     #endregion
 
     #region WebView
@@ -276,14 +303,22 @@ public sealed class MainActivity : Activity
         #endif
     }
 
-    private void LoadServer(WidgetTarget? target)
+    private void LoadServer(Target? target)
     {
         // A build without a default server asks for one: the settings open, and the view behind them leads back there
         if (settings.ServerUrl is not {} origin)
         {
+            waitingTarget = target ?? waitingTarget;
             ShowError(ResourceConstant.String.no_server_title, ResourceConstant.String.no_server_text, false);
             OpenSettings();
             return;
+        }
+
+        waitingTarget = null;
+        if (IsOfAnotherServer(target, origin))
+        {
+            ShowOtherServer(target!.Value.Link!, origin);
+            target = null;
         }
 
         // The bridge is injected only into pages of this origin, so it is registered before loading
@@ -340,7 +375,7 @@ public sealed class MainActivity : Activity
     private void Retry()
     {
         if (loadedOrigin is null || loadedOrigin != settings.ServerUrl)
-            LoadServer(null);
+            LoadServer(waitingTarget);
         else
             Load(webView.Url is {} url && IsAppUrl(url)
                      ? url

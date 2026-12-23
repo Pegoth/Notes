@@ -1,3 +1,5 @@
+using Notes.API.Utils;
+
 namespace Notes.API.Models.Configs;
 
 /// <summary>
@@ -26,15 +28,10 @@ public class PasskeysConfig
     public string[]? AndroidCertificates { get; set; }
 
     /// <summary>
-    ///     Applies the value of <c>DISABLE_PASSKEYS</c>. An unknown value stops the start, because someone who set it wants them off.
+    ///     Applies the value of <c>DISABLE_PASSKEYS</c>.
     /// </summary>
     public void ReadDisabled(string? value)
-        => Enabled = value?.Trim().ToLowerInvariant() switch
-        {
-            null or "" or "false" or "0" => true,
-            "true" or "1"                => false,
-            _                            => throw new InvalidOperationException("DISABLE_PASSKEYS must be true or false.")
-        };
+        => Enabled = !EnvironmentSwitch.IsOn("DISABLE_PASSKEYS", value);
 
     public void Validate()
     {

@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Notes.API.Models.Responses.Sync.Enums;
 using Notes.API.Models.Responses.Sync.Sub;
 using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
@@ -62,7 +63,7 @@ public static class SyncMaps
         };
 
     /// <summary>
-    ///     Maps a note whose <see cref="NoteDbo.Entries" /> are loaded.
+    ///     Maps a note whose <see cref="NoteDbo.Entries" /> and sharing (<c>IncludeSharing</c>) are loaded.
     /// </summary>
     public static NoteData ToData(NoteDbo note)
         => new()
@@ -78,8 +79,29 @@ public static class SyncMaps
             Revision  = note.Revision,
             CreatedAt = note.CreatedAt,
             UpdatedAt = note.UpdatedAt,
-            Deleted   = note.DeletedAt != null
+            Deleted   = note.DeletedAt != null,
+            SharedBy = note is { DeletedAt: null, ReceivedShare: {} received }
+                           ? new()
+                           {
+                               UserName = received.Owner?.UserName ?? received.OwnerName,
+                               CanEdit  = received.CanEdit,
+                               Ended    = received.State is ShareState.Ended
+                           }
+                           : null,
+            Sharing = note.DeletedAt is null
+                          ? GetSharing(note)
+                          : null
         };
+
+    private static NoteSharing? GetSharing(NoteDbo note)
+    {
+        if (note.ShareLinks.Any(l => l.IsPublic))
+            return NoteSharing.Public;
+
+        return note.Shares.Count > 0 || note.ShareLinks.Count > 0
+                   ? NoteSharing.People
+                   : null;
+    }
 
     /// <summary>
     ///     The checklist tree of a note whose <see cref="NoteDbo.Entries" /> are loaded. Null for text notes and tombstones.

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Notes.API.Interfaces;
 using Notes.API.Models.Responses.Sync.Sub;
+using Notes.API.Services;
 using Notes.API.Tests.Infrastructure;
 using Notes.API.Utils;
 using Notes.Persistence.Constants;
@@ -37,6 +38,9 @@ public class NoticeTests
     private static async Task Answer(HttpClient client, uint id, string answer, HttpStatusCode expected = HttpStatusCode.NoContent)
         => Assert.Equal(expected, (await client.PostJson($"/api/Account/Notices/{id}/{answer}")).StatusCode);
 
+    private static async Task MarkAsRead(HttpClient client, params uint[] ids)
+        => Assert.Equal(HttpStatusCode.NoContent, (await client.PostJson("/api/Account/Notices/Read", new { ids })).StatusCode);
+
     [Fact]
     public async Task Cookie_From1_14_1_IsAKnownDevice()
     {
@@ -50,6 +54,19 @@ public class NoticeTests
         await LoginLater(factory, client);
 
         Assert.Empty(await GetNotices(owner));
+    }
+
+    [Fact]
+    public async Task FirstLogin_AfterANotice_LeavesNone()
+    {
+        await using var factory = new NotesApiFactory();
+        await using (var db = factory.CreateDbContext())
+        {
+            // A notice from someone else raises the revision, which doesn't mean that the account was used
+            await db.Users.ExecuteUpdateAsync(s => s.SetProperty(u => u.SyncRevision, 1), Ct);
+        }
+
+        Assert.Empty(await GetNotices(await LoginLater(factory)));
     }
 
     [Fact]
@@ -101,6 +118,20 @@ public class NoticeTests
         await Answer(owner, Assert.Single(await GetNotices(owner)).Id, "LogOut");
 
         await (await lost.Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.DeviceErased);
+    }
+
+    [Fact]
+    public async Task Login_AfterEverySessionEnded_IsNoticed()
+    {
+        await using var factory = new NotesApiFactory();
+        var             owner   = await LoginLater(factory);
+        await owner.Push([Changes.Group(Guid.CreateVersion7(), "Work")]);
+        await owner.PostJson("/api/Auth/LogoutEverywhere");
+
+        await LoginLater(factory);
+
+        await LoginLater(factory, owner);
+        Assert.Single(await GetNotices(owner));
     }
 
     [Fact]
@@ -186,6 +217,69 @@ public class NoticeTests
     }
 
     [Fact]
+    public async Task Pages_HearOfThemAtOnce()
+    {
+        await using var factory = new NotesApiFactory();
+        var             owner   = await LoginLater(factory);
+        using var       page    = await EventStream.Open(owner);
+        Assert.Equal(0, await page.Next());
+
+        await LoginLater(factory);
+        Assert.Equal(1, await page.Next());
+        var pull = await owner.Pull(0);
+        Assert.Equal(1, pull.Cursor);
+        var id = Assert.Single(pull.Notices).Id;
+
+        await MarkAsRead(owner, id);
+        Assert.Equal(2, await page.Next());
+
+        // Nothing changes the second time
+        await MarkAsRead(owner, id);
+        Assert.True(await page.IsSilent());
+
+        await Answer(owner, id, "Seen");
+        Assert.Equal(3, await page.Next());
+    }
+
+    [Fact]
+    public async Task Read_MarksThemOnEveryDevice_UntilTheDeviceLogsInAgain()
+    {
+        await using var factory = new NotesApiFactory();
+        var             owner   = await LoginLater(factory);
+        var             second  = await LoginLater(factory);
+        await Answer(owner, Assert.Single(await GetNotices(owner)).Id, "Seen");
+        var third = await LoginLater(factory);
+        await LoginLater(factory);
+
+        // Newest first
+        var notices = await GetNotices(owner);
+        Assert.Equal(2, notices.Length);
+        Assert.True(notices[0].At > notices[1].At);
+        Assert.All(notices, n => Assert.False(n.Read));
+
+        // Unknown ones don't matter: another device may have dismissed them
+        await MarkAsRead(owner, notices[1].Id, 999);
+        Assert.Equal([false, true], (await GetNotices(second)).Select(n => n.Read));
+
+        await MarkAsRead(owner, [.. notices.Select(n => n.Id)]);
+        Assert.All(await GetNotices(second), n => Assert.True(n.Read));
+
+        await LoginLater(factory, third);
+        Assert.Equal([false, true], (await GetNotices(owner)).Select(n => n.Read));
+    }
+
+    [Fact]
+    public async Task Read_TakesOnlyAsManyAsAreShown()
+    {
+        await using var factory = new NotesApiFactory();
+        var             owner   = await LoginLater(factory);
+
+        await MarkAsRead(owner, [.. Enumerable.Range(1, NoticeService.MaxNotices * 2).Select(i => (uint) i)]);
+        await (await owner.PostJson("/api/Account/Notices/Read", new { ids = Enumerable.Range(1, NoticeService.MaxNotices * 2 + 1) }))
+           .AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
+    }
+
+    [Fact]
     public async Task Seen_ClosesItEverywhere_AndTheDeviceIsKnown()
     {
         await using var factory = new NotesApiFactory();
@@ -244,9 +338,14 @@ public class NoticeTests
         var another = await LoginLater(factory);
         Assert.Equal(id, Assert.Single(await GetNotices(another)).Id);
         await Answer(stranger, Assert.Single(await GetNotices(stranger)).Id, "Seen");
+        await MarkAsRead(stranger, id);
+        await MarkAsRead(another, id);
+        Assert.False(Assert.Single(await GetNotices(another)).Read);
         await Answer(another, id, "Seen");
         await Answer(another, id, "LogOut");
 
-        Assert.Equal(id, Assert.Single(await GetNotices(owner)).Id);
+        var notice = Assert.Single(await GetNotices(owner));
+        Assert.Equal(id, notice.Id);
+        Assert.False(notice.Read);
     }
 }

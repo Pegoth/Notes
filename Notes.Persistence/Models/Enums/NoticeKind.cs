@@ -15,5 +15,35 @@ public enum NoticeKind
     /// <summary>
     ///     A device added a passkey, which can log in from then on.
     /// </summary>
-    PasskeyAdded
+    PasskeyAdded,
+
+    /// <summary>
+    ///     Another user wants to share a note.
+    /// </summary>
+    ShareInvited,
+
+    /// <summary>
+    ///     Someone accepted a note that the user shares.
+    /// </summary>
+    ShareAccepted,
+
+    /// <summary>
+    ///     Someone declined a note that the user wanted to share.
+    /// </summary>
+    ShareDeclined,
+
+    /// <summary>
+    ///     Someone deleted the note that the user shared with them, or their account is gone.
+    /// </summary>
+    ShareLeft,
+
+    /// <summary>
+    ///     A note that the user received is no longer shared.
+    /// </summary>
+    ShareEnded,
+
+    /// <summary>
+    ///     Someone opened a public link that works once.
+    /// </summary>
+    LinkOpened
 }
