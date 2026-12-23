@@ -1,10 +1,13 @@
 using System.Net.Mime;
+using System.Net.ServerSentEvents;
+using System.Runtime.CompilerServices;
 using Microsoft.AspNetCore.Mvc;
 using Notes.API.Controllers.Base;
 using Notes.API.Interfaces;
 using Notes.API.Models.Requests.Sync;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Sync;
+using Notes.API.Models.Responses.Sync.Sub;
 using Notes.API.Services;
 using Notes.API.Utils;
 
@@ -12,8 +15,18 @@ namespace Notes.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class SyncController(ISyncService sync) : ControllerWithUserBase
+public class SyncController(ISyncService sync, ISyncNotifier notifier, IHostApplicationLifetime lifetime) : ControllerWithUserBase
 {
+    /// <summary>
+    ///     The path of <see cref="Events" />.
+    /// </summary>
+    public const string EventsPath = "/api/Sync/Events";
+
+    /// <summary>
+    ///     How often an open connection repeats itself. Proxies cut one that is silent for long (nginx after a minute), and the page takes a silent one for dead.
+    /// </summary>
+    private static readonly TimeSpan RepeatInterval = TimeSpan.FromSeconds(25);
+
     /// <summary>
     ///     Returns the groups and notes changed after <paramref name="since" />, tombstones included. Returns every live one instead (<c>full</c>) when
     ///     <paramref name="since" /> is 0, older than the last tombstone purge, or newer than the server's revision.
@@ -54,5 +67,46 @@ public class SyncController(ISyncService sync) : ControllerWithUserBase
         return response is null
                    ? Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized)
                    : Ok(response);
+    }
+
+    /// <summary>
+    ///     Stays open and tells the page the user's revision (server-sent events): at once, after every change, and every 25 seconds. Ends with the session, and when the
+    ///     server stops.
+    /// </summary>
+    [HttpGet("Events")]
+    [DisableHttpMetrics]
+    [ProducesResponseType<SyncEventData>(StatusCodes.Status200OK, MediaTypeNames.Text.EventStream)]
+    public async Task<IActionResult> Events(CancellationToken cancellationToken = default)
+    {
+        using var listener = notifier.Listen(UserId);
+        if (listener is null)
+            return Error(StatusCodes.Status429TooManyRequests, ErrorCodes.RateLimited, "Too many open connections.");
+
+        // An open connection would hold up the stop of the server
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.ApplicationStopping);
+
+        // nginx collects a response before it passes it on, unless told otherwise
+        Response.Headers["X-Accel-Buffering"] = "no";
+
+        try
+        {
+            await TypedResults.ServerSentEvents(GetEvents(listener, stop.Token)).ExecuteAsync(HttpContext);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // The page is gone, or the server stops
+        }
+
+        return new EmptyResult();
+    }
+
+    private async IAsyncEnumerable<SseItem<SyncEventData>> GetEvents(ISyncListener listener, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        // Listening since before the first read, so no change falls in between
+        while (await sync.GetRevision(UserId, SessionId, cancellationToken) is {} revision)
+        {
+            yield return new(new() { Revision = revision });
+            await listener.Wait(RepeatInterval, cancellationToken);
+        }
     }
 }

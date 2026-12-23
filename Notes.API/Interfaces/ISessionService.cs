@@ -121,7 +121,7 @@ public interface ISessionService
     DateTime? GetFreshUntil(DateTime? reauthenticatedAt);
 
     /// <summary>
-    ///     Drops every cached session, so changed users and sessions are read again on their next request.
+    ///     Drops every cached session, so changed users and sessions are read again on their next request, and wakes the open pages, whose session may be gone.
     /// </summary>
     void InvalidateCache();
 

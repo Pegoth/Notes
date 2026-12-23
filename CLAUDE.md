@@ -42,6 +42,8 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 - **Released:** server and web app 1.16.1 (`v1.16.1` on `aba6392`, 2026-12-22); Android app 1.7.0 (`android-v1.7.0` on `a19bcab`, 2026-12-22).
 - **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. It runs 1.16.0 since 2026-12-22 (updated by the user). Updating it is up to the user, and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
+- **To set on the Unraid server with 1.17.0 (asked for by the user on 2026-12-23):** a shorter pause than the default 1500 ms before a device sends its changes, only there; the default stays. When the user asks for the release, include these steps in the answer, and keep this line until they say that it is set: Docker → the Notes container → Edit → "Add another Path, Port, Variable, Label or Device" → Config Type `Variable`, Key `Sync__SendAfterMilliseconds`, Value for example `500` (250 to 60000) → Add → Apply. An older version ignores the variable.
+- **In progress on `dev`:** P27, live updates, planned in `docs/live-updates-plan.md` (its Progress section says how far it is), to be released as server and web app 1.17.0.
 - **Not checked yet:**
   - 1.4.1 and 1.5.0 were checked in the browser at desktop and phone sizes (1.5.0 in the built-in browser at 800 px and 375×812, also by the user), not on the phone.
   - The widget changes of app 1.4.1 (wrapped entries, code) were checked on the emulator only, with the launcher's default font.

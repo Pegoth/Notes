@@ -20,6 +20,7 @@ public class SessionService
     IDbContextFactory<NotesDbContext> dbFactory,
     IMemoryCache                      cache,
     IOptionsMonitor<AuthConfig>       config,
+    ISyncNotifier                     notifier,
     TimeProvider                      time
 ) : ISessionService
 {
@@ -394,7 +395,12 @@ public class SessionService
         => reauthenticatedAt + ReauthenticationWindow;
 
     public void InvalidateCache()
-        => Interlocked.Increment(ref _generation);
+    {
+        Interlocked.Increment(ref _generation);
+
+        // The open pages don't ask by themselves
+        notifier.NotifyAll();
+    }
     #endregion
 
     #region Cookie

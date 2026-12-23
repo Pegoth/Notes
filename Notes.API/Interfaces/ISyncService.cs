@@ -21,4 +21,10 @@ public interface ISyncService
     /// </summary>
     /// <returns>Null when the user no longer exists.</returns>
     Task<SyncPushResponse?> Push(uint userId, uint sessionId, SyncPushRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    ///     The user's sync revision, for a connection that has been open for a while and must check its session itself.
+    /// </summary>
+    /// <returns>Null when the session is gone or expired, or its device is waiting to be erased.</returns>
+    Task<long?> GetRevision(uint userId, uint sessionId, CancellationToken cancellationToken);
 }
