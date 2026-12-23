@@ -23,7 +23,7 @@ The documentation is Markdown in `docs/`, one page per topic. It can be read on 
 - `bun install` once, then `bun run docs:dev` shows the site at http://localhost:5173/Notes/ and follows every change.
 - `bun run docs:build` builds it into `.vitepress/dist`, and `bun run docs:preview` shows that build at http://localhost:4173/Notes/.
 
-VitePress 1 still uses Vite 5, whose development server has known security holes that aren't fixed any more: while it runs, a malicious web page in your browser could reach it. So run `docs:dev` only while you are writing, and never with `--host`. Building the site and the published pages aren't affected.
+VitePress 1 asks for Vite 5, which gets no security fixes any more. The `overrides` entry in `docs/package.json` gives it Vite 6 instead, the newest one that its Vue plugin accepts; with Vite 8 the build fails. VitePress 2, still an alpha, brings Vite 8: once it is out, the entry can go.
 
 `docs.yml` publishes it on GitHub Pages when a push to `master` changes something in `docs/` (other than `internal/`), so the site describes the released version. It can also be started by hand on GitHub's Actions page. The repo needs one setting for it: Settings → Pages → Source → "GitHub Actions".
 

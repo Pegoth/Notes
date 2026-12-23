@@ -35,13 +35,6 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 @docs/development/conventions.md
 
-## Reference project
-
-`E:\Sources\Watched\` is the project these conventions come from.
-- Use it for guidance when a detail isn't settled: config file shapes, component markup, workflow steps, debug setup.
-- This file and the docs above take precedence where they differ.
-- It is read-only: never change it.
-
 ## Workflow (requested by the user)
 
 - Run the formatting pass ("Formatting" in the conventions) at the end of every task, not after individual changes, then build, type-check and test again. Step 1 covers only the C# files changed since the task began; the full pass runs before a release. The full versions of steps 1 and 2 are the user's VS Code task "ReSharper: Full Cleanup" (`%APPDATA%\Code\User\tasks.json`), which the user's other projects share; re-read it if it changed.
