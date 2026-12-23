@@ -5,8 +5,8 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.Persistence.Models;
 
 /// <summary>
-///     Something about the account that the user's devices show until the user answers it. An answered notice is deleted, except a login that wasn't the user's
-///     (<see cref="RejectedAt" />).
+///     Something about the account or a shared note that the user's devices show until the user answers it. An answered notice is deleted, except a login that wasn't the
+///     user's (<see cref="RejectedAt" />).
 /// </summary>
 public class NoticeDbo
 {
@@ -57,5 +57,29 @@ public class NoticeDbo
     /// </summary>
     public DateTime? ReadAt { get; set; }
 
+    /// <summary>
+    ///     The sharing that an invitation or an ended sharing is about, for its buttons. Null for the other kinds.
+    /// </summary>
+    public uint? ShareId { get; set; }
+
+    /// <summary>
+    ///     The user's own note that the notice is about. Null for an invitation, and it isn't a foreign key, because the notice may outlive the note.
+    /// </summary>
+    public Guid? NoteId { get; set; }
+
+    /// <summary>
+    ///     A copy of the other user's name.
+    /// </summary>
+    [MaxLength(64)]
+    public string? UserName { get; set; }
+
+    /// <summary>
+    ///     A copy of the shared note's title.
+    /// </summary>
+    [MaxLength(500)]
+    public string? NoteTitle { get; set; }
+
     public virtual UserDbo? User { get; set; }
+
+    public virtual ShareDbo? Share { get; set; }
 }

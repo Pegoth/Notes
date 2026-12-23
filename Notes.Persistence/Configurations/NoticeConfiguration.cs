@@ -12,5 +12,11 @@ public class NoticeConfiguration : IEntityTypeConfiguration<NoticeDbo>
                .WithMany(u => u.Notices)
                .HasForeignKey(n => n.UserId)
                .OnDelete(DeleteBehavior.Cascade);
+
+        // Its buttons need the sharing, so it goes with it
+        builder.HasOne(n => n.Share)
+               .WithMany()
+               .HasForeignKey(n => n.ShareId)
+               .OnDelete(DeleteBehavior.Cascade);
     }
 }

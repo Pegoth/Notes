@@ -23,6 +23,11 @@ public class VersionData
 
     public string? UserAgent { get; set; }
 
+    /// <summary>
+    ///     The other user who changed the shared notes of this version, instead of a session of the user. Null for the user's own changes.
+    /// </summary>
+    public string? AuthorName { get; set; }
+
     public required DateTime CreatedAt { get; set; }
 
     /// <summary>

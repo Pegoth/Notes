@@ -26,4 +26,39 @@ public class NoticeData
     ///     Whether it was marked as read on one of the user's devices.
     /// </summary>
     public required bool Read { get; set; }
+
+    /// <summary>
+    ///     The invitation or the ended sharing that the buttons are for.
+    /// </summary>
+    public uint? ShareId { get; set; }
+
+    /// <summary>
+    ///     The user's own note that it is about. Null for an invitation.
+    /// </summary>
+    public Guid? NoteId { get; set; }
+
+    /// <summary>
+    ///     The other user, for notices about shared notes.
+    /// </summary>
+    public string? UserName { get; set; }
+
+    /// <summary>
+    ///     The title of the shared note at that time.
+    /// </summary>
+    public string? NoteTitle { get; set; }
+
+    /// <summary>
+    ///     What an invitation allows.
+    /// </summary>
+    public bool? CanEdit { get; set; }
+
+    /// <summary>
+    ///     Until when an invitation can be accepted. Null without an end.
+    /// </summary>
+    public DateTime? ExpiresAt { get; set; }
+
+    /// <summary>
+    ///     Why a sharing ended.
+    /// </summary>
+    public ShareEndReason? EndReason { get; set; }
 }

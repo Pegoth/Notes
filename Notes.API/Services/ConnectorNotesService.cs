@@ -90,6 +90,13 @@ public class ConnectorNotesService(ConnectorStore store)
                             : null,
             Pinned    = note.Pinned,
             CanChange = access.CanWrite(note.GroupId),
+            SharedBy  = GetSender(note),
+            ReadOnly = note.ReceivedShare is { CanEdit: false }
+                           ? true
+                           : null,
+            SharedWithOthers = await store.IsSharedWithOthers(note, cancellationToken)
+                                   ? true
+                                   : null,
             Revision  = note.Revision,
             CreatedAt = note.CreatedAt,
             UpdatedAt = note.UpdatedAt,
@@ -161,6 +168,14 @@ public class ConnectorNotesService(ConnectorStore store)
         return words.All(w => text.Contains(w, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    ///     Who the user got the note from, or null for their own notes.
+    /// </summary>
+    private static string? GetSender(NoteDbo note)
+        => note.ReceivedShare is {} received
+               ? received.Owner?.UserName ?? received.OwnerName
+               : null;
+
     private static NoteSummaryData ToSummary(NoteDbo note, string[] words)
     {
         var items = SyncMaps.ToItemData(note);
@@ -180,6 +195,7 @@ public class ConnectorNotesService(ConnectorStore store)
             Type      = note.Type,
             GroupId   = note.GroupId,
             Pinned    = note.Pinned,
+            SharedBy  = GetSender(note),
             UpdatedAt = note.UpdatedAt,
             Preview   = SearchText.GetPreview(text, words, MaxPreviewCharacters),
             Entries = items is null
@@ -268,7 +284,8 @@ public class ConnectorNotesService(ConnectorStore store)
         if (title is null && text is null)
             throw new ConnectorException("Give a new title, a new text, or both.");
 
-        var change = ConnectorStore.ToChange(await store.GetNote(id, true, cancellationToken));
+        var note   = await store.GetNote(id, true, cancellationToken);
+        var change = ConnectorStore.ToChange(note);
         if (change.BaseRevision != revision)
             throw new ConnectorException(NoteChanged);
 
@@ -281,6 +298,7 @@ public class ConnectorNotesService(ConnectorStore store)
             change.Text = ChecklistEdits.CleanText(text);
         }
 
+        ConnectorStore.CheckContent(note, change);
         return ToChanged(await store.TryPushNote(change, cancellationToken) ?? throw new ConnectorException(NoteChanged));
     }
 

@@ -5,6 +5,6 @@ namespace Notes.API.Models.Requests.Account;
 
 public class NoticesReadRequest
 {
-    [MaxLength(NoticeService.MaxNotices)]
+    [MaxLength(NoticeService.MaxNotices * 2)]
     public required uint[] Ids { get; set; }
 }

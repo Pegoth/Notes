@@ -57,16 +57,6 @@ public class NoticeTests
     }
 
     [Fact]
-    public async Task FirstLogin_LeavesNone()
-    {
-        await using var factory = new NotesApiFactory();
-        await LoginLater(factory);
-
-        await using var db = factory.CreateDbContext();
-        Assert.Empty(db.Notices);
-    }
-
-    [Fact]
     public async Task FirstLogin_AfterANotice_LeavesNone()
     {
         await using var factory = new NotesApiFactory();
@@ -80,17 +70,13 @@ public class NoticeTests
     }
 
     [Fact]
-    public async Task Login_AfterEverySessionEnded_IsNoticed()
+    public async Task FirstLogin_LeavesNone()
     {
         await using var factory = new NotesApiFactory();
-        var             owner   = await LoginLater(factory);
-        await owner.Push([Changes.Group(Guid.CreateVersion7(), "Work")]);
-        await owner.PostJson("/api/Auth/LogoutEverywhere");
-
         await LoginLater(factory);
 
-        await LoginLater(factory, owner);
-        Assert.Single(await GetNotices(owner));
+        await using var db = factory.CreateDbContext();
+        Assert.Empty(db.Notices);
     }
 
     [Fact]
@@ -132,6 +118,20 @@ public class NoticeTests
         await Answer(owner, Assert.Single(await GetNotices(owner)).Id, "LogOut");
 
         await (await lost.Get("/api/Auth/Me")).AssertError(HttpStatusCode.Unauthorized, ErrorCodes.DeviceErased);
+    }
+
+    [Fact]
+    public async Task Login_AfterEverySessionEnded_IsNoticed()
+    {
+        await using var factory = new NotesApiFactory();
+        var             owner   = await LoginLater(factory);
+        await owner.Push([Changes.Group(Guid.CreateVersion7(), "Work")]);
+        await owner.PostJson("/api/Auth/LogoutEverywhere");
+
+        await LoginLater(factory);
+
+        await LoginLater(factory, owner);
+        Assert.Single(await GetNotices(owner));
     }
 
     [Fact]
@@ -261,7 +261,7 @@ public class NoticeTests
         await MarkAsRead(owner, notices[1].Id, 999);
         Assert.Equal([false, true], (await GetNotices(second)).Select(n => n.Read));
 
-        await MarkAsRead(owner, [..notices.Select(n => n.Id)]);
+        await MarkAsRead(owner, [.. notices.Select(n => n.Id)]);
         Assert.All(await GetNotices(second), n => Assert.True(n.Read));
 
         await LoginLater(factory, third);
@@ -274,8 +274,8 @@ public class NoticeTests
         await using var factory = new NotesApiFactory();
         var             owner   = await LoginLater(factory);
 
-        await MarkAsRead(owner, [..Enumerable.Range(1, NoticeService.MaxNotices).Select(i => (uint) i)]);
-        await (await owner.PostJson("/api/Account/Notices/Read", new { ids = Enumerable.Range(1, NoticeService.MaxNotices + 1) }))
+        await MarkAsRead(owner, [.. Enumerable.Range(1, NoticeService.MaxNotices * 2).Select(i => (uint) i)]);
+        await (await owner.PostJson("/api/Account/Notices/Read", new { ids = Enumerable.Range(1, NoticeService.MaxNotices * 2 + 1) }))
            .AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
     }
 

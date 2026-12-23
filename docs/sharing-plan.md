@@ -7,7 +7,7 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 | Step | State |
 |---|---|
 | P28.1 the bell and the language icon | done (2026-12-23) |
-| P28.2 server: sharing with people | in progress |
+| P28.2 server: sharing with people | done (2026-12-23) |
 | P28.3 web app: sharing with people | not started |
 | P28.4 links and the public page | not started |
 | P28.5 Android app: opening sharing links | not started |

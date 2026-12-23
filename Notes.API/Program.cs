@@ -65,6 +65,10 @@ var passkeysConfig = builder.Configuration.GetSection("Passkeys").Get<PasskeysCo
 passkeysConfig.ReadDisabled(builder.Configuration.GetValue<string?>("DISABLE_PASSKEYS"));
 passkeysConfig.Validate();
 
+var sharingConfig = builder.Configuration.GetSection("Sharing").Get<SharingConfig>() ?? new();
+sharingConfig.Validate();
+builder.Services.AddSingleton(sharingConfig);
+
 // Setup DB connection
 var dbLocation = builder.Configuration.GetValue<string?>("Database");
 if (string.IsNullOrEmpty(dbLocation))
@@ -141,6 +145,9 @@ builder.Services
        .AddScoped<PasswordResetService>()
        .AddScoped<TwoFactorService>()
        .AddScoped<NoticeService>()
+       .AddScoped<VersionRecorder>()
+       .AddScoped<LinkedNotesService>()
+       .AddScoped<SharingService>()
        .AddScoped<ISyncService, SyncService>()
        .AddSingleton<ISyncNotifier, SyncNotifier>()
        .AddScoped<IHistoryService, HistoryService>()
@@ -239,6 +246,14 @@ builder.Services.AddRateLimiter(options =>
 
     options.AddPolicy(RateLimitPolicies.Login,
                       context => RateLimitPartition.GetFixedWindowLimiter(context.GetRateLimitAddress() ?? "",
+                                                                          _ => new()
+                                                                          {
+                                                                              PermitLimit = 10,
+                                                                              Window      = TimeSpan.FromMinutes(1)
+                                                                          }));
+
+    options.AddPolicy(RateLimitPolicies.Sharing,
+                      context => RateLimitPartition.GetFixedWindowLimiter(context.User.GetUserId()?.ToString() ?? "",
                                                                           _ => new()
                                                                           {
                                                                               PermitLimit = 10,
@@ -424,7 +439,7 @@ try
     if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
         app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
 
-    var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? SyncService.DefaultMergeWithinMinutes);
+    var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? VersionRecorder.DefaultMergeWithinMinutes);
     if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
         app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
 

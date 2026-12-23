@@ -9,24 +9,27 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.API.Services;
 
 /// <summary>
-///     The notices about new logins, erased devices and new passkeys: who sees them, and who may answer them. <see cref="ISessionService" /> and
-///     <see cref="PasskeyService" /> write them.
-///     Someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login and passkeys, also after logging in
+///     The notices about the account (new logins, erased devices and new passkeys) and about shared notes: who sees them, and who may answer them.
+///     <see cref="ISessionService" />, <see cref="PasskeyService" /> and <see cref="LinkedNotesService" /> write them.
+///     Those about shared notes are the same on all devices. For those about the account, someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login and passkeys, also after logging in
 ///     again, and only devices that were known before a notice can answer it, or mark it as read, for all devices. For a newer one the client does it on that device alone.
 /// </summary>
 public class NoticeService
 (
     NotesDbContext         db,
     ISessionService        sessions,
+    SharingService         sharing,
     ISyncNotifier          notifier,
     TimeProvider           time,
     ILogger<NoticeService> logger
 )
 {
     /// <summary>
-    ///     The newest ones, if there are more.
+    ///     The newest ones, if there are more. Those about the account and those about shared notes are counted apart, so invitations can't push out the notice of a login.
     /// </summary>
     public const int MaxNotices = 100;
+
+    private static readonly NoticeKind[] AccountKinds = [NoticeKind.NewLogin, NoticeKind.DeviceErased, NoticeKind.PasskeyAdded];
 
     /// <summary>
     ///     The notices that the session's device should show, newest first.
@@ -36,22 +39,38 @@ public class NoticeService
         if (await GetDevice(sessionId, cancellationToken) is not {} device)
             return [];
 
-        return await GetVisible(userId, device)
-                    .OrderByDescending(n => n.UpdatedAt)
-                    .ThenByDescending(n => n.Id)
-                    .Take(MaxNotices)
-                    .Select(n => new NoticeData
-                     {
-                         Id         = n.Id,
-                         Kind       = n.Kind,
-                         DeviceName = n.DeviceName,
-                         UserAgent  = n.UserAgent,
-                         IpAddress  = n.IpAddress,
-                         At         = n.UpdatedAt,
-                         Read       = n.ReadAt != null
-                     })
-                    .ToArrayAsync(cancellationToken);
+        var visible = GetVisible(userId, device);
+        return (await GetNewest(visible.Where(n => AccountKinds.Contains(n.Kind)), cancellationToken))
+              .Concat(await GetNewest(visible.Where(n => !AccountKinds.Contains(n.Kind)), cancellationToken))
+              .OrderByDescending(n => n.At)
+              .ThenByDescending(n => n.Id)
+              .ToArray();
     }
+
+    private static Task<List<NoticeData>> GetNewest(IQueryable<NoticeDbo> notices, CancellationToken cancellationToken)
+        => notices.OrderByDescending(n => n.UpdatedAt)
+                  .ThenByDescending(n => n.Id)
+                  .Take(MaxNotices)
+                  .Select(n => new NoticeData
+                   {
+                       Id         = n.Id,
+                       Kind       = n.Kind,
+                       DeviceName = n.DeviceName,
+                       UserAgent  = n.UserAgent,
+                       IpAddress  = n.IpAddress,
+                       At         = n.UpdatedAt,
+                       Read       = n.ReadAt != null,
+                       ShareId    = n.ShareId,
+                       NoteId     = n.NoteId,
+                       UserName   = n.UserName,
+                       NoteTitle  = n.NoteTitle,
+                       CanEdit = n.Kind == NoticeKind.ShareInvited
+                                     ? n.Share!.CanEdit
+                                     : null,
+                       ExpiresAt = n.Share!.ExpiresAt,
+                       EndReason = n.Share.EndReason
+                   })
+                  .ToListAsync(cancellationToken);
 
     /// <summary>
     ///     Marks notices as read on all devices. Those that the session's device may not answer for the others stay as they are, and so do unknown ones.
@@ -63,7 +82,9 @@ public class NoticeService
 
         var now = time.GetUtcNow().UtcDateTime;
         var read = await GetVisible(userId, device)
-                        .Where(n => noticeIds.Contains(n.Id) && n.ReadAt == null && (device.KnownSince == null || device.KnownSince < n.CreatedAt))
+                        .Where(n => noticeIds.Contains(n.Id)
+                                 && n.ReadAt == null
+                                 && (!AccountKinds.Contains(n.Kind) || device.KnownSince == null || device.KnownSince < n.CreatedAt))
                         .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAt, now), cancellationToken);
 
         if (read > 0)
@@ -71,7 +92,8 @@ public class NoticeService
     }
 
     /// <summary>
-    ///     Answers a notice. When <paramref name="logOut" /> is set, it also logs the new device out and deletes the passkeys that it added.
+    ///     Answers a notice. When <paramref name="logOut" /> is set, it also logs the new device out, deletes the passkeys that it added, and ends what it shared.
+    ///     Dismissing an invitation declines it.
     /// </summary>
     /// <returns>False when the session's device has no such notice.</returns>
     public async Task<bool> Answer(uint userId, uint sessionId, uint noticeId, bool logOut, CancellationToken cancellationToken)
@@ -83,6 +105,10 @@ public class NoticeService
         if (notice is null || logOut && notice.Kind is not NoticeKind.NewLogin)
             return false;
 
+        // The notice goes with the invitation. One that was withdrawn or answered meanwhile took it along
+        if (notice is { Kind: NoticeKind.ShareInvited, ShareId: {} shareId })
+            return await sharing.Decline(userId, sessionId, shareId, cancellationToken) is null;
+
         // Every session of the device, because it can have logged in more than once. One that waits for the device to be erased is logged out already, and must stay
         if (logOut)
         {
@@ -90,9 +116,10 @@ public class NoticeService
 
             // After the sessions, which could add another one
             await db.DeletePasskeys(userId, notice.CreatedAt, cancellationToken);
+            await sharing.EndSharedByDevice(userId, notice.CreatedAt, cancellationToken);
         }
 
-        if (device.KnownSince is null || device.KnownSince < notice.CreatedAt)
+        if (!AccountKinds.Contains(notice.Kind) || device.KnownSince is null || device.KnownSince < notice.CreatedAt)
         {
             // Not when the device logged in again meanwhile: that login wasn't what the user answered
             var answered = db.Notices.Where(n => n.Id == noticeId && n.UpdatedAt == notice.UpdatedAt);
@@ -121,10 +148,17 @@ public class NoticeService
         notifier.Notify(userId);
     }
 
+    /// <summary>
+    ///     What the device may see: not the account notices that it caused itself, and no invitation whose time is over.
+    /// </summary>
     private IQueryable<NoticeDbo> GetVisible(uint userId, Device device)
     {
         var deviceTime = SessionDbo.GetDeviceTime(device.KnownSince, device.CreatedAt);
-        return db.Notices.Where(n => n.UserId == userId && n.RejectedAt == null && n.CreatedAt != deviceTime);
+        var now        = time.GetUtcNow().UtcDateTime;
+        return db.Notices.Where(n => n.UserId == userId
+                                  && (AccountKinds.Contains(n.Kind)
+                                          ? n.RejectedAt == null && n.CreatedAt != deviceTime
+                                          : n.ShareId == null || n.Share!.ExpiresAt == null || n.Share.ExpiresAt > now));
     }
 
     /// <summary>

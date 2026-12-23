@@ -43,6 +43,18 @@ public class VersionDbo
     [MaxLength(512)]
     public string? UserAgent { get; set; }
 
+    /// <summary>
+    ///     The other user who changed the shared notes of this version. It has no session or device then: those are nobody else's business. Null for the user's own changes,
+    ///     and once the account is gone.
+    /// </summary>
+    public uint? AuthorId { get; set; }
+
+    /// <summary>
+    ///     A copy of the other user's name, so the version keeps it.
+    /// </summary>
+    [MaxLength(64)]
+    public string? AuthorName { get; set; }
+
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
@@ -63,6 +75,8 @@ public class VersionDbo
     public virtual UserDbo? User { get; set; }
 
     public virtual SessionDbo? Session { get; set; }
+
+    public virtual UserDbo? Author { get; set; }
 
     public virtual ICollection<VersionNoteDbo> Notes { get; set; } = [];
 

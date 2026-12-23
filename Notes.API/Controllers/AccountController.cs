@@ -9,6 +9,7 @@ using Notes.API.Models.Requests.Account;
 using Notes.API.Models.Responses;
 using Notes.API.Models.Responses.Account;
 using Notes.API.Models.Responses.Account.Sub;
+using Notes.API.Models.Sync;
 using Notes.API.Services;
 using Notes.API.Utils;
 using Notes.Persistence;
@@ -25,6 +26,8 @@ public class AccountController
     ISessionService            sessions,
     PasswordService            passwords,
     NoticeService              notices,
+    SharingService             sharing,
+    LinkedNotesService         linkedNotes,
     TimeProvider               time,
     ILogger<AccountController> logger
 ) : ControllerWithUserBase
@@ -66,9 +69,14 @@ public class AccountController
         user.UserName           = userName;
         user.NormalizedUserName = normalizedUserName;
 
+        // Immediate transaction: the notes that others received from the user get the new name with it
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        PushState       renamed;
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            renamed = await sharing.RenameUser(user, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
@@ -81,6 +89,7 @@ public class AccountController
 
         // The user name is part of the cached sessions
         sessions.InvalidateCache();
+        linkedNotes.NotifyOthers(renamed);
 
         logger.LogInformation("User {UserId} changed their user name.", userId);
 

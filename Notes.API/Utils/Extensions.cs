@@ -9,7 +9,9 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Notes.API.Authentication;
 using Notes.API.Interfaces;
 using Notes.API.Models.Responses;
+using Notes.API.Models.Sync;
 using Notes.Persistence;
+using Notes.Persistence.Models;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Utils;
@@ -134,6 +136,14 @@ public static class Extensions
         }
 
         /// <summary>
+        ///     The session that changes something, or null when it was revoked meanwhile.
+        /// </summary>
+        public async Task<PushSession?> GetPushSession(uint userId, uint sessionId, CancellationToken cancellationToken)
+            => await db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId && s.UserId == userId, cancellationToken) is {} session
+                   ? new PushSession(session.Id, session.Kind, session.DeviceName, session.UserAgent, SessionDbo.GetDeviceTime(session.DeviceKnownSince, session.CreatedAt))
+                   : null;
+
+        /// <summary>
         ///     Raises the user's sync revision at once, for changes without a revision of their own, such as the notices: the open pages pull when they hear of another
         ///     revision (<see cref="ISyncNotifier.Notify" />, after the commit).
         /// </summary>
@@ -141,6 +151,18 @@ public static class Extensions
             => db.Users
                  .Where(u => u.Id == userId)
                  .ExecuteUpdateAsync(s => s.SetProperty(u => u.SyncRevision, u => u.SyncRevision + 1), cancellationToken);
+    }
+
+    extension(IQueryable<NoteDbo> notes)
+    {
+        /// <summary>
+        ///     Loads what <see cref="SyncMaps.ToData(NoteDbo)" /> and <see cref="NoteDbo.IsShared" /> need to know about the sharing of the notes.
+        /// </summary>
+        public IQueryable<NoteDbo> IncludeSharing()
+            => notes.Include(n => n.ReceivedShare!)
+                    .ThenInclude(s => s.Owner)
+                    .Include(n => n.Shares)
+                    .Include(n => n.ShareLinks);
     }
 
     extension(DatabaseFacade database)

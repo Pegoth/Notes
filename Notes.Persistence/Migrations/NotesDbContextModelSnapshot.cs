@@ -16,7 +16,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223171437_NoticeRead";
+    public override string LastMigrationId => "20261223172904_Sharing";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -191,6 +191,32 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Groups");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.IgnoredUserDbo", b =>
+            {
+                b.Property<uint>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<uint>("IgnoredUserId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<uint>("UserId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("IgnoredUserId");
+
+                b.HasIndex("UserId", "IgnoredUserId")
+                    .IsUnique();
+
+                b.ToTable("IgnoredUsers");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.NoteDbo", b =>
             {
                 b.Property<Guid>("Id")
@@ -301,11 +327,21 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Kind")
                     .HasColumnType("INTEGER");
 
+                b.Property<Guid?>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NoteTitle")
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ReadAt")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("RejectedAt")
                     .HasColumnType("TEXT");
+
+                b.Property<uint?>("ShareId")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("UpdatedAt")
                     .IsRequired()
@@ -318,7 +354,13 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Property<uint>("UserId")
                     .HasColumnType("INTEGER");
 
+                b.Property<string>("UserName")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
                 b.HasKey("Id");
+
+                b.HasIndex("ShareId");
 
                 b.HasIndex("UserId");
 
@@ -460,6 +502,121 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Sessions");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.ShareDbo", b =>
+            {
+                b.Property<uint>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("AcceptedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("CanEdit")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DeviceTime")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int?>("EndReason")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ExpiresAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<uint?>("OwnerId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("OwnerName")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<uint?>("RecipientId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RecipientName")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid?>("RecipientNoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("State")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NoteId");
+
+                b.HasIndex("OwnerId");
+
+                b.HasIndex("RecipientId");
+
+                b.HasIndex("RecipientNoteId")
+                    .IsUnique();
+
+                b.ToTable("Shares");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ShareLinkDbo", b =>
+            {
+                b.Property<uint>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("CanEdit")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedAt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DeviceTime")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ExpiresAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("IsPublic")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("LastOpenedAt")
+                    .HasColumnType("TEXT");
+
+                b.Property<Guid>("NoteId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("OpenCount")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("SingleUse")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Token")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NoteId");
+
+                b.HasIndex("Token")
+                    .IsUnique();
+
+                b.ToTable("ShareLinks");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.StateStorageDbo", b =>
             {
                 b.Property<string>("Key")
@@ -555,6 +712,13 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("INTEGER");
 
+                b.Property<uint?>("AuthorId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("AuthorName")
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("CreatedAt")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -590,6 +754,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Id");
+
+                b.HasIndex("AuthorId");
 
                 b.HasIndex("SessionId");
 
@@ -1009,6 +1175,25 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.IgnoredUserDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "IgnoredUser")
+                    .WithMany()
+                    .HasForeignKey("IgnoredUserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Notes.Persistence.Models.UserDbo", "User")
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("IgnoredUser");
+
+                b.Navigation("User");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.NoteDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.GroupDbo", "Group")
@@ -1045,11 +1230,18 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Notes.Persistence.Models.NoticeDbo", b =>
             {
+                b.HasOne("Notes.Persistence.Models.ShareDbo", "Share")
+                    .WithMany()
+                    .HasForeignKey("ShareId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Notes.Persistence.Models.UserDbo", "User")
                     .WithMany("Notices")
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.Navigation("Share");
 
                 b.Navigation("User");
             });
@@ -1094,6 +1286,48 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("User");
             });
 
+        modelBuilder.Entity("Notes.Persistence.Models.ShareDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.NoteDbo", "Note")
+                    .WithMany("Shares")
+                    .HasForeignKey("NoteId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Notes.Persistence.Models.UserDbo", "Owner")
+                    .WithMany()
+                    .HasForeignKey("OwnerId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Notes.Persistence.Models.UserDbo", "Recipient")
+                    .WithMany()
+                    .HasForeignKey("RecipientId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Notes.Persistence.Models.NoteDbo", "RecipientNote")
+                    .WithOne("ReceivedShare")
+                    .HasForeignKey("Notes.Persistence.Models.ShareDbo", "RecipientNoteId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Note");
+
+                b.Navigation("Owner");
+
+                b.Navigation("Recipient");
+
+                b.Navigation("RecipientNote");
+            });
+
+        modelBuilder.Entity("Notes.Persistence.Models.ShareLinkDbo", b =>
+            {
+                b.HasOne("Notes.Persistence.Models.NoteDbo", "Note")
+                    .WithMany("ShareLinks")
+                    .HasForeignKey("NoteId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Note");
+            });
+
         modelBuilder.Entity("Notes.Persistence.Models.TwoFactorDbo", b =>
             {
                 b.HasOne("Notes.Persistence.Models.UserDbo", "User")
@@ -1107,6 +1341,11 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Notes.Persistence.Models.VersionDbo", b =>
             {
+                b.HasOne("Notes.Persistence.Models.UserDbo", "Author")
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Notes.Persistence.Models.SessionDbo", "Session")
                     .WithMany()
                     .HasForeignKey("SessionId")
@@ -1117,6 +1356,8 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.Navigation("Author");
 
                 b.Navigation("Session");
 
@@ -1203,6 +1444,12 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Notes.Persistence.Models.NoteDbo", b =>
             {
                 b.Navigation("Entries");
+
+                b.Navigation("ReceivedShare");
+
+                b.Navigation("ShareLinks");
+
+                b.Navigation("Shares");
             });
 
         modelBuilder.Entity("Notes.Persistence.Models.SessionDbo", b =>

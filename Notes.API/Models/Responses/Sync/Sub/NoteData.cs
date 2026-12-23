@@ -1,3 +1,4 @@
+using Notes.API.Models.Responses.Sync.Enums;
 using Notes.Persistence.Models.Enums;
 
 namespace Notes.API.Models.Responses.Sync.Sub;
@@ -39,4 +40,14 @@ public class NoteData
     ///     True for tombstones.
     /// </summary>
     public required bool Deleted { get; set; }
+
+    /// <summary>
+    ///     Who the user got the note from. Null for their own notes, also once they adopted it.
+    /// </summary>
+    public SharedByData? SharedBy { get; set; }
+
+    /// <summary>
+    ///     How the user shares the note. Null when they don't.
+    /// </summary>
+    public NoteSharing? Sharing { get; set; }
 }
