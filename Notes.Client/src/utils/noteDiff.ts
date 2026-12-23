@@ -66,10 +66,16 @@ export interface Gap<T> {
 
 // #region Words and lines
 /**
+ * The pieces of a text that are compared: its words, and the spaces and each punctuation mark between them.
+ */
+export function tokens(text: string): string[] {
+  return text.match(/[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? []
+}
+
+/**
  * Compares two strings word by word: words, spaces and each punctuation mark are compared apart.
  */
 export function diffWords(before: string, after: string): Segment[] {
-  const tokens = (text: string) => text.match(/[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]/gu) ?? []
   const segments: Segment[] = []
   const add = (kind: DiffKind, words: readonly string[]) => {
     const text = words.join("")

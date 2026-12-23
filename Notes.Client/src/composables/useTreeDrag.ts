@@ -1,6 +1,7 @@
 import type { ShallowRef } from "vue"
 import { nextTick, onScopeDispose, ref } from "vue"
 import { type DropPosition, type FlatEntry, projectDrop } from "@/utils/checklistTree.ts"
+import { scrollParent } from "@/utils/scrollParent.ts"
 
 // The horizontal distance of one depth level, in pixels
 export const INDENT_WIDTH = 24
@@ -47,17 +48,6 @@ interface DragState {
   position?: DropPosition
   scroller?: HTMLElement
   frame?: number
-}
-
-function scrollParent(element: HTMLElement | null): HTMLElement | undefined {
-  for (let current = element?.parentElement; current; current = current.parentElement) {
-    const { overflowY } = getComputedStyle(current)
-    if (overflowY === "auto" || overflowY === "scroll") {
-      return current
-    }
-  }
-
-  return undefined
 }
 
 /**

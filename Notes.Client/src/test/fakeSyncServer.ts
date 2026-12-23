@@ -36,6 +36,7 @@ export class FakeSyncServer {
   readonly dashboards = new Map<string, DashboardData>()
   // Sent with every pull
   notices: NoticeData[] = []
+  sendAfterMilliseconds = 1500
   // Every push received, in order
   readonly pushes: SyncPushRequest[] = []
   // Returns an error code to reject a note change
@@ -61,7 +62,15 @@ export class FakeSyncServer {
     const rows = <T extends { revision: number, deleted: boolean }>(values: Iterable<T>) =>
       [...values].filter(row => full ? !row.deleted : row.revision > since).toSorted((a, b) => a.revision - b.revision)
 
-    return structuredClone({ cursor: this.revision, full, groups: rows(this.groups.values()), notes: rows(this.notes.values()), dashboards: rows(this.dashboards.values()), notices: this.notices })
+    return structuredClone({
+      cursor: this.revision,
+      full,
+      groups: rows(this.groups.values()),
+      notes: rows(this.notes.values()),
+      dashboards: rows(this.dashboards.values()),
+      notices: this.notices,
+      sendAfterMilliseconds: this.sendAfterMilliseconds
+    })
   }
 
   push(request: SyncPushRequest, sessionId = 1): SyncPushResponse {
@@ -380,6 +389,8 @@ export class FakeSyncClient implements SyncApi {
   // The session the server records in the history
   readonly sessionId = nextSessionId++
   offline = false
+  // How often the notes were pulled
+  pulls = 0
   // Fails the history pulls only
   historyOffline = false
   // Fails them after this many pages
@@ -395,6 +406,7 @@ export class FakeSyncClient implements SyncApi {
   }
 
   async pull(since: number): Promise<SyncPullResponse> {
+    this.pulls++
     this.checkNetwork()
     return this.server.pull(since)
   }

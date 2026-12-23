@@ -79,6 +79,8 @@
     "update:items": [items: ChecklistItemData[]]
     // Shift+Tab on a root entry: the focus goes back to the note's title
     "focus-title": []
+    // An entry is being dragged, or not any more
+    "drag": [dragging: boolean]
   }>()
 
   defineExpose({ focusFirst })
@@ -102,6 +104,9 @@
       }
     }
   })
+
+  // While an entry is dragged, the parent leaves the entries as they are
+  watch(draggedId, id => emit("drag", id !== undefined))
 
   // During a drag the dragged entry's descendants are hidden
   const rows = computed(() => flattenVisible(tree.value, Infinity, draggedId.value))

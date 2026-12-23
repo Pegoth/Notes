@@ -20,11 +20,14 @@ public class SyncService
     NotesDbContext                 db,
     NoticeService                  notices,
     TimeProvider                   time,
+    ISyncNotifier                  notifier,
+    IOptionsMonitor<SyncConfig>    syncConfig,
     IOptionsMonitor<HistoryConfig> historyConfig,
     ILogger<SyncService>           logger
 ) : ISyncService
 {
-    public const int DefaultMergeWithinMinutes = 10;
+    public const int DefaultSendAfterMilliseconds = 1500;
+    public const int DefaultMergeWithinMinutes    = 10;
 
     public async Task<SyncPullResponse?> Pull(uint userId, uint sessionId, long since, CancellationToken cancellationToken)
     {
@@ -70,12 +73,13 @@ public class SyncService
 
         var response = new SyncPullResponse
         {
-            Cursor     = user.SyncRevision,
-            Full       = full,
-            Groups     = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
-            Notes      = noteRows.Select(SyncMaps.ToData).ToArray(),
-            Dashboards = dashboardRows.Select(SyncMaps.ToData).ToArray(),
-            Notices    = await notices.Get(userId, sessionId, cancellationToken)
+            Cursor                = user.SyncRevision,
+            Full                  = full,
+            Groups                = await groups.OrderBy(g => g.Revision).Select(SyncMaps.GetGroupMap()).ToArrayAsync(cancellationToken),
+            Notes                 = noteRows.Select(SyncMaps.ToData).ToArray(),
+            Dashboards            = dashboardRows.Select(SyncMaps.ToData).ToArray(),
+            Notices               = await notices.Get(userId, sessionId, cancellationToken),
+            SendAfterMilliseconds = syncConfig.CurrentValue.SendAfterMilliseconds ?? DefaultSendAfterMilliseconds
         };
 
         activity?.SetTag("user.id", userId);
@@ -128,6 +132,9 @@ public class SyncService
 
         await transaction.CommitAsync(cancellationToken);
 
+        if (push.NewRevision is not null)
+            notifier.Notify(userId);
+
         var conflicts = groups.Count(r => r.Status is SyncResultStatus.Conflict)
                       + notes.Count(r => r.Status is SyncResultStatus.Conflict)
                       + dashboards.Count(r => r.Status is SyncResultStatus.Conflict);
@@ -158,6 +165,15 @@ public class SyncService
             Notes      = notes,
             Dashboards = dashboards
         };
+    }
+
+    public Task<long?> GetRevision(uint userId, uint sessionId, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        return db.Sessions
+                 .Where(s => s.Id == sessionId && s.UserId == userId && s.EraseRequestedAt == null && s.ExpiresAt > now)
+                 .Select(s => (long?) s.User!.SyncRevision)
+                 .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>

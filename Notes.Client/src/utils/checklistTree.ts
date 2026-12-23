@@ -29,6 +29,37 @@ export function itemsEqual(a: readonly ChecklistItemData[] | null | undefined, b
 }
 
 /**
+ * The tree `items`, made of the objects of `previous` wherever an entry and everything below it is the same. Shown in place of `previous`, it draws only the
+ * changed entries again.
+ */
+export function reuseItems(previous: readonly ChecklistItemData[], items: readonly ChecklistItemData[]): ChecklistItemData[] {
+  const known = new Map<string, ChecklistItemData>()
+  function collect(list: readonly ChecklistItemData[]) {
+    for (const item of list) {
+      known.set(item.id, item)
+      collect(item.children)
+    }
+  }
+
+  function reuse(list: readonly ChecklistItemData[]): ChecklistItemData[] {
+    return list.map(item => {
+      const children = reuse(item.children)
+      const old = known.get(item.id)
+      const isSame = old &&
+        old.text === item.text &&
+        old.checked === item.checked &&
+        old.collapsed === item.collapsed &&
+        old.children.length === children.length &&
+        children.every((child, i) => child === old.children[i])
+      return isSame ? old : { ...item, children }
+    })
+  }
+
+  collect(previous)
+  return reuse(items)
+}
+
+/**
  * The number of entries in a checklist tree, at every depth.
  */
 export function countItems(items: readonly ChecklistItemData[]): number {

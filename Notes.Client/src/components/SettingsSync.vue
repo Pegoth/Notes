@@ -38,7 +38,7 @@
 
       <v-btn
         color="primary"
-        :loading="syncStore.status === 'syncing'"
+        :loading="syncStore.shownStatus === 'syncing'"
         prepend-icon="mdi-sync"
         :text="t('syncNow')"
         variant="tonal"

@@ -323,10 +323,14 @@ export async function editNote(
   })
 }
 
-export async function removeNote(db: NotesDatabase, id: string) {
+/**
+ * Deletes a note.
+ * @param onlyIf Looks at the current record first: false leaves it as it is.
+ */
+export async function removeNote(db: NotesDatabase, id: string, onlyIf?: (note: NoteRecord) => boolean) {
   await db.transaction("rw", db.notes, async() => {
     const record = await db.notes.get(id)
-    if (!record || record.deleted) {
+    if (!record || record.deleted || onlyIf?.(record) === false) {
       return
     }
 

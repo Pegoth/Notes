@@ -8,7 +8,13 @@
     scrollable
     @update:model-value="value => !value && close()"
   >
-    <v-card v-if="model" ref="editorCard" class="note-editor">
+    <v-card
+      v-if="model"
+      ref="editorCard"
+      class="note-editor"
+      @compositionend="composing = false"
+      @compositionstart="composing = true"
+    >
       <v-toolbar color="surface" density="comfortable" :extended="xs">
         <!-- New notes of both types start in the title -->
         <v-text-field
@@ -131,7 +137,14 @@
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
         <div v-if="preview" class="note-editor__formatted">
           <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" /></div>
-          <ChecklistPreview v-else :items="model.items ?? []" :movable="movable" :note-id="noteId ?? ''" />
+
+          <ChecklistPreview
+            v-else
+            :items="model.items ?? []"
+            :movable="movable"
+            :note-id="noteId ?? ''"
+            @drag="dragging = $event"
+          />
 
           <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis font-italic">{{ t("previewEmpty") }}</div>
         </div>
@@ -154,6 +167,7 @@
           v-else
           ref="checklistEditor"
           :items="model.items ?? []"
+          @drag="dragging = $event"
           @focus-title="focusTitle"
           @update:items="setItems"
         />
@@ -188,11 +202,14 @@
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
+  import { mergeChecklist } from "@/sync/checklistMerge.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
-  import { itemsEqual, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
+  import { holdCaret } from "@/utils/caret.ts"
+  import { itemsEqual, MAX_ITEM_TEXT_LENGTH, reuseItems } from "@/utils/checklistTree.ts"
   import { applyEdit, canHoldLink, editedLength, findLink, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
   import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
+  import { rebaseEdit } from "@/utils/textRebase.ts"
 
   // The fields the editor changes
   type EditorModel = Pick<NoteFields, "type" | "title" | "text" | "items" | "groupId" | "pinned">
@@ -212,8 +229,6 @@
     // The record was seen in the database, so its disappearance means it was deleted
     seen: boolean
     deleted: boolean
-    // The fields as the editor last wrote or loaded them
-    synced: EditorModel
     // Writes that haven't finished
     pending: number
     // The record's localVersion after the editor's last write; older versions are stale reads
@@ -230,6 +245,11 @@
   const NEW_GROUP = "new"
   // How long the editor waits for a note to appear after syncing for it (ms)
   const NOTE_WAIT = 1000
+  // Changes from elsewhere show once nothing was typed for this long (ms), or longer while a word is being composed: phone keyboards keep the last word open
+  const IDLE_AFTER = 1000
+  const COMPOSED_AFTER = 3000
+  // A dropped entry is saved first (ms), so its new place shows together with the changes that waited for the drag
+  const DROPPED_AFTER = 100
   const noteTypes: NoteType[] = ["Text", "Checklist"]
   const typeIcons: Record<NoteType, string> = { Text: "mdi-note-text-outline", Checklist: "mdi-checkbox-marked-outline" }
 
@@ -270,6 +290,11 @@
   let sliderTarget: { textarea: HTMLTextAreaElement, start: number, end: number } | undefined
   let session: Session | undefined
   let closeRequestedAt = 0
+  // What puts off showing the changes from elsewhere: something was done here just now, a word is being composed, or a checklist entry is being dragged
+  let activeAt = 0
+  let composing = false
+  const dragging = ref(false)
+  let showTimer: ReturnType<typeof setTimeout> | undefined
   // The missing note the editor synced for, so it gives up after one sync
   let syncedFor: string | undefined
 
@@ -319,7 +344,7 @@
 
     if (query === NEW_NOTE) {
       const fields: EditorModel = { ...emptyContent(newType.value), title: "", groupId: props.groupId ?? null, pinned: false }
-      begin({ isNew: true, createdHere: false, seen: false, deleted: false, synced: fieldsOf(fields), pending: 0, lastOwnVersion: 0 })
+      begin({ isNew: true, createdHere: false, seen: false, deleted: false, pending: 0, lastOwnVersion: 0 }, fields)
       return
     }
 
@@ -342,7 +367,7 @@
     }
 
     syncStore.hold(note.id)
-    begin({ id: note.id, isNew: false, createdHere: false, seen: true, deleted: false, synced: fieldsOf(note), pending: 0, lastOwnVersion: note.localVersion })
+    begin({ id: note.id, isNew: false, createdHere: false, seen: true, deleted: false, pending: 0, lastOwnVersion: note.localVersion }, note)
   }
 
   // Syncs once, then looks for the note again
@@ -355,37 +380,39 @@
     }
   }
 
-  function begin(next: Session) {
+  function begin(next: Session, fields: EditorModel) {
     session = next
     noteId.value = next.id
     isNew.value = next.isNew
-    model.value = fieldsOf(next.synced)
+    model.value = fieldsOf(fields)
     preview.value = false
     formatTarget = undefined
+    activeAt = 0
+    composing = false
+    dragging.value = false
   }
 
-  // Ends the open session: a new note left empty is discarded, and server changes kept while it was open are merged
+  // Ends the open session: a new note left empty is discarded, and a server version that waited for it is merged
   function end() {
     const ended = session
-    const fields = model.value
+    clearTimeout(showTimer)
     session = undefined
     noteId.value = undefined
     model.value = undefined
-    if (!ended || !fields) {
-      return
+    if (ended) {
+      void finish(ended)
     }
-
-    void finish(ended, fields)
   }
 
-  async function finish(ended: Session, fields: EditorModel) {
+  async function finish(ended: Session) {
     const id = ended.id ?? await ended.creating
     if (id === undefined) {
       return
     }
 
-    if (ended.createdHere && !ended.deleted && isNoteEmpty(fields)) {
-      await notesStore.deleteNote(id)
+    if (ended.createdHere && !ended.deleted) {
+      // The stored note decides: another device may have filled it in
+      await notesStore.deleteNote(id, isNoteEmpty)
     }
 
     await syncStore.release(id)
@@ -405,39 +432,82 @@
   // #endregion
 
   // #region Changes from elsewhere
-  // Another tab or the sync engine changed the note: show the changed fields. The editor's own writes are recognized by their version.
-  watch(record, note => {
+  // Another device, another tab or the preview changed the note. What was typed here meanwhile is in the stored note too (setText, setItems), so it can always be
+  // shown as it is; only the moment is chosen, so nothing moves under someone who types.
+  watch(record, show)
+  // These work on places in the shown text, or on the shown entries. Afterwards the text gets its focus back first.
+  watch([dragging, linkDialog, sliderDialog], () => {
+    activeAt = Date.now()
+    clearTimeout(showTimer)
+    showTimer = setTimeout(show, DROPPED_AFTER)
+  })
+  // The list that was dragged in is gone
+  watch([preview, () => model.value?.type], () => {
+    dragging.value = false
+  })
+
+  // Shows what differs in the stored note, or waits until that doesn't disturb
+  async function show() {
+    clearTimeout(showTimer)
     const current = session
     const fields = model.value
     if (!current || !fields || current.id === undefined || current.id !== noteId.value) {
       return
     }
 
+    const note = record.value
     if (!note || note.deleted) {
       if (current.seen && !current.deleted) {
+        current.deleted = true
+        // Without the local data the user is being logged out
+        if (notesStore.loaded) {
+          addAlert({ type: "info", message: t("deletedElsewhere") })
+        }
         close()
       }
       return
     }
 
     current.seen = true
+    // The editor's own changes come with the record of its last write
     if (current.pending > 0 || note.localVersion < current.lastOwnVersion) {
       return
     }
 
-    const { synced } = current
+    const changes = changesOf(note, fields)
+    if (!changes || dragging.value || linkDialog.value || sliderDialog.value) {
+      return
+    }
+
+    const wait = activeAt + (composing ? COMPOSED_AFTER : (preview.value ? 0 : IDLE_AFTER)) - Date.now()
+    if (wait > 0) {
+      showTimer = setTimeout(show, wait)
+      return
+    }
+
+    const card = unrefElement(editorCard) as HTMLElement | null | undefined
+    const restoreCaret = card ? holdCaret(card) : undefined
+    Object.assign(fields, changes)
+    await nextTick()
+    restoreCaret?.()
+  }
+
+  // The fields of the stored note that the editor shows differently
+  function changesOf(note: NoteRecord, fields: EditorModel): Partial<EditorModel> | undefined {
+    const changes: Partial<EditorModel> = {}
     for (const key of ["type", "title", "text", "groupId", "pinned"] as const) {
-      if (note[key] !== synced[key]) {
-        Object.assign(synced, { [key]: note[key] })
-        Object.assign(fields, { [key]: note[key] })
+      if (note[key] !== fields[key]) {
+        Object.assign(changes, { [key]: note[key] })
       }
     }
 
-    if (!itemsEqual(note.items, synced.items)) {
-      synced.items = note.items
-      fields.items = note.items
+    const items = toRaw(fields.items)
+    if (!itemsEqual(note.items, items)) {
+      changes.items = note.items && items ? reuseItems(items, note.items) : note.items
     }
-  })
+
+    return Object.keys(changes).length > 0 ? changes : undefined
+  }
   // #endregion
 
   // #region Editing
@@ -454,12 +524,12 @@
       await notesStore.updateNote(id, note => {
         written = changes(note)
         current.lastOwnVersion = note.localVersion + 1
-        Object.assign(current.synced, written)
         return written
       })
       return written
     } finally {
       current.pending--
+      void show()
     }
   }
 
@@ -472,7 +542,6 @@
         current.id = id
         current.createdHere = true
         current.lastOwnVersion = 1
-        current.synced = values
         if (session === current) {
           noteId.value = id
           syncStore.hold(id)
@@ -490,13 +559,15 @@
       })
   }
 
-  function setFields(changes: Partial<EditorModel>) {
+  // Shows a change and saves it. `stored` makes the same change in the stored note, which can hold more than the editor shows.
+  function setFields(changes: Partial<EditorModel>, stored: (note: NoteRecord) => Partial<EditorModel> = () => changes) {
     const current = session
     const fields = model.value
     if (!current || !fields) {
       return
     }
 
+    activeAt = Date.now()
     Object.assign(fields, changes)
     if (current.id === undefined && !current.creating) {
       if (!isNoteEmpty(fields)) {
@@ -505,20 +576,37 @@
       return
     }
 
-    void write(current, () => changes)
+    void write(current, stored)
   }
 
   function setTitle(title: string) {
     setFields({ title })
   }
 
+  // The edit is made again in the stored text, so it never takes back what another device wrote and the editor doesn't show yet. When that device has just
+  // converted the note, the one who goes on typing keeps their type.
   function setText(text: string) {
-    setFields({ text })
+    const before = model.value?.text ?? ""
+    setFields({ text }, note => {
+      const stored = convertContent(note, "Text")
+      const rebased = stored ? rebaseEdit(before, text, stored.text ?? "") : text
+      // Too long together: what is stored stays, and shows once the typing pauses
+      return rebased.length > MAX_TEXT_LENGTH ? {} : { type: "Text", text: rebased, items: null }
+    })
   }
 
-  // ChecklistEditor hands over a new tree for every change
+  // ChecklistEditor hands over a new tree for every change. It is merged with the stored one like the versions of two devices.
   function setItems(items: ChecklistItemData[]) {
-    setFields({ items })
+    const before = toRaw(model.value?.items) ?? []
+    setFields({ items }, note => {
+      const stored = convertContent(note, "Checklist")
+      if (!stored || itemsEqual(stored.items, before)) {
+        return { type: "Checklist", text: null, items }
+      }
+
+      const merged = mergeChecklist(before, items, stored.items ?? [])
+      return merged.ok ? { type: "Checklist", text: null, items: merged.items } : {}
+    })
   }
 
   // Keeps the note's key, so it keeps its place relative to the other notes
@@ -806,7 +894,8 @@
   "tooLong": "This note is too long to convert.",
   "formatTooLong": "The text would be too long with the format tags.",
   "previewEmpty": "Nothing to show yet.",
-  "notFound": "This note doesn't exist any more."
+  "notFound": "This note doesn't exist any more.",
+  "deletedElsewhere": "This note was deleted elsewhere."
 }
 </i18n>
 
@@ -828,6 +917,7 @@
   "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz.",
   "formatTooLong": "A formázó címkékkel túl hosszú lenne a szöveg.",
   "previewEmpty": "Még nincs mit megjeleníteni.",
-  "notFound": "Ez a jegyzet már nem létezik."
+  "notFound": "Ez a jegyzet már nem létezik.",
+  "deletedElsewhere": "Ezt a jegyzetet máshol törölték."
 }
 </i18n>

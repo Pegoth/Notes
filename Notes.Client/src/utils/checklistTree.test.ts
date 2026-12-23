@@ -14,6 +14,7 @@ import {
   outdentItem,
   projectDrop,
   removeItem,
+  reuseItems,
   setItemText,
   splitItem,
   toggleItemChecked,
@@ -80,6 +81,34 @@ function sample() {
 describe("flattenVisible", () => {
   it("can hide the children of one entry", () => {
     expect(flattenVisible(sample(), Infinity, "A").map(row => `${row.item.id}:${row.depth}`)).toEqual(["A:0", "B:0", "C:0", "C1:1"])
+  })
+})
+
+describe("reuseItems", () => {
+  it("keeps the objects of the entries that are the same, with all below them", () => {
+    const shown = frozen([item("A", [item("A1"), item("A2")]), item("B", [item("B1")]), item("C")])
+    const stored = frozen(structuredClone([item("C"), item("A", [item("A1"), { ...item("A2"), text: "new" }]), item("B", [item("B1")]), item("D")]))
+    const result = reuseItems(shown, stored)
+    expect(result).toEqual(stored)
+    expect(result[0]).toBe(shown[2])
+    expect(result[1]).not.toBe(shown[0])
+    expect(result[1]!.children.at(0)).toBe(shown[0]!.children.at(0))
+    expect(result[2]).toBe(shown[1])
+  })
+
+  it("notices ticks, collapsing, and entries that came, went or changed their place below", () => {
+    const shown = frozen([item("A", [item("A1"), item("A2")])])
+    for (const stored of [
+      [item("A", [item("A1"), item("A2")], { checked: true })],
+      [item("A", [item("A1"), item("A2")], { collapsed: true })],
+      [item("A", [item("A2"), item("A1")])],
+      [item("A", [item("A1")])],
+      [item("A", [item("A1"), item("A2"), item("A3")])]
+    ]) {
+      const result = reuseItems(shown, stored)
+      expect(result).toEqual(stored)
+      expect(result[0]).not.toBe(shown[0])
+    }
   })
 })
 

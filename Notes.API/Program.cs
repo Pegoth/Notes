@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using Notes.API.Authentication;
+using Notes.API.Controllers;
 using Notes.API.Diagnostics;
 using Notes.API.Interfaces;
 using Notes.API.Mcp;
@@ -50,6 +51,7 @@ builder.Services
        .Configure<AuthConfig>(builder.Configuration.GetSection("Auth"))
        .Configure<MaintenanceConfig>(builder.Configuration.GetSection("Maintenance"))
        .Configure<HistoryConfig>(builder.Configuration.GetSection("History"))
+       .Configure<SyncConfig>(builder.Configuration.GetSection("Sync"))
        .Configure<ForwardedHeadersConfig>(builder.Configuration.GetSection("ForwardedHeaders"));
 
 // AI apps may connect only when this is on. It decides what gets registered, so it is read once
@@ -93,8 +95,9 @@ builder.Services
                                       .AddHttpClientInstrumentation()
                                       .AddRuntimeInstrumentation())
        .WithTracing(tracing => tracing.AddSource(Telemetry.ActivitySourceName)
-                                      .AddAspNetCoreInstrumentation(options => options.Filter = context => context.Request.Path.StartsWithSegments("/api")
-                                                                                                        || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath))
+                                      .AddAspNetCoreInstrumentation(options => options.Filter = context => (context.Request.Path.StartsWithSegments("/api")
+                                                                                                         || context.Request.Path.StartsWithSegments(ConnectorDefaults.McpPath))
+                                                                                                        && !context.Request.Path.StartsWithSegments(SyncController.EventsPath))
                                       .AddHttpClientInstrumentation()
                                       .AddEntityFrameworkCoreInstrumentation());
 
@@ -139,6 +142,7 @@ builder.Services
        .AddScoped<TwoFactorService>()
        .AddScoped<NoticeService>()
        .AddScoped<ISyncService, SyncService>()
+       .AddSingleton<ISyncNotifier, SyncNotifier>()
        .AddScoped<IHistoryService, HistoryService>()
        .AddScoped<ConnectionService>()
        .AddSingleton<IMaintenanceService, MaintenanceService>()
@@ -406,6 +410,7 @@ if (passkeysConfig.Enabled)
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<MaintenanceConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.Validate();
+app.Services.GetRequiredService<IOptions<SyncConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<ForwardedHeadersConfig>>().Value.Validate();
 
 // Check the database file against DATABASE_KEY, then apply DB migrations

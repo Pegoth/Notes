@@ -70,6 +70,7 @@ const MAX_MERGES_PER_RUN = 3
 const MAX_UNCONFIRMED = 5
 // Push and pull passes per run; another pass runs when something changed during the last one
 const MAX_PASSES = 5
+// How long after the last edit it is sent, until the first pull brings the server's setting
 const EDIT_DELAY = 1500
 const POLL_INTERVAL = 60_000
 const MIN_BACKOFF = 2000
@@ -124,6 +125,11 @@ export class SyncEngine {
   private stopped = false
   private listening = false
   private failures = 0
+  // The server's setting for EDIT_DELAY
+  private editDelay = EDIT_DELAY
+  // The newest revision that the server announced and nobody looked at yet
+  private announced: number | undefined
+  private following: Promise<void> | undefined
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private editTimer: ReturnType<typeof setTimeout> | undefined
   private pollTimer: ReturnType<typeof setInterval> | undefined
@@ -237,7 +243,7 @@ export class SyncEngine {
   /**
    * Runs after a local edit, once the edits pause. While waiting to retry after a failure, the retry runs instead.
    */
-  schedule(delay = EDIT_DELAY) {
+  schedule() {
     if (this.stopped || this.retryTimer) {
       return
     }
@@ -246,15 +252,32 @@ export class SyncEngine {
     this.editTimer = setTimeout(() => {
       this.editTimer = undefined
       void this.run()
-    }, delay)
+    }, this.editDelay)
+  }
+
+  /**
+   * The server announced that the user's data is at this revision. Runs unless this device is there already, as after its own changes.
+   */
+  announce(revision: number): Promise<void> {
+    this.announced = revision
+    return this.following ??= this.follow().finally(() => {
+      this.following = undefined
+    })
+  }
+
+  /**
+   * Looks for changes, unless a run is in progress or waiting to be retried.
+   */
+  poll() {
+    if (!this.stopped && !this.retryTimer && !this.running) {
+      void this.run()
+    }
   }
 
   /**
    * Runs now, even while waiting to retry after a failure.
    */
   syncNow(): Promise<boolean> {
-    clearTimeout(this.retryTimer)
-    this.retryTimer = undefined
     this.failures = 0
     return this.run()
   }
@@ -315,17 +338,34 @@ export class SyncEngine {
     return this.running
   }
 
+  private async follow() {
+    while (this.announced !== undefined) {
+      // A run in progress may bring it
+      await this.running
+      const revision = this.announced
+      this.announced = undefined
+
+      // Its last run failed, but the server is there now. A revision below the cursor is news too: the database was restored
+      if (!this.stopped && (this.retryTimer || await this.cursor() !== revision)) {
+        await this.run()
+      }
+    }
+  }
+
   private readonly onOnline = () => {
     void this.syncNow()
   }
 
   private readonly onVisible = () => {
-    if (document.visibilityState === "visible" && !this.retryTimer && !this.running) {
-      void this.run()
+    if (document.visibilityState === "visible") {
+      this.poll()
     }
   }
 
   private async runExclusive(): Promise<boolean> {
+    clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
+
     if (this.options.isOnline?.() === false) {
       this.setState({ status: "offline" })
       return false
@@ -547,9 +587,11 @@ export class SyncEngine {
    */
   private async pull(): Promise<boolean> {
     const { db, api } = this.options
-    const since = this.fullPull ? 0 : Number((await db.meta.get(MetaKeys.cursor))?.value ?? 0)
-    const response = await api.pull(since)
+    const response = await api.pull(this.fullPull ? 0 : await this.cursor())
     this.options.onNotices?.(response.notices)
+
+    // A server before 1.17 doesn't say it
+    this.editDelay = response.sendAfterMilliseconds ?? EDIT_DELAY
 
     return db.transaction("rw", db.groups, db.notes, db.dashboards, db.meta, async() => {
       for (const group of response.groups) {
@@ -576,6 +618,11 @@ export class SyncEngine {
       this.fullPull = false
       return repaired
     })
+  }
+
+  // The server revision that the local data is at
+  private async cursor() {
+    return Number((await this.options.db.meta.get(MetaKeys.cursor))?.value ?? 0)
   }
 
   private async applyPulled<F extends { deleted: boolean }, D extends EntityData, C>(kind: Kind<F, D, C>, entity: D, full: boolean) {
@@ -622,27 +669,7 @@ export class SyncEngine {
     await db.dashboards.filter(dashboard => !dashboard.dirty && !dashboardIds.has(dashboard.id)).delete()
 
     const noteIds = new Set(response.notes.map(note => note.id))
-    for (const note of await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).toArray()) {
-      if (this.held.has(note.id)) {
-        note.pendingServer = {
-          id: note.id,
-          groupId: null,
-          type: note.type,
-          title: "",
-          text: null,
-          items: null,
-          sortKey: note.sortKey,
-          pinned: note.pinned,
-          revision: note.serverRevision ?? 0,
-          createdAt: note.createdAt,
-          updatedAt: note.updatedAt,
-          deleted: true
-        }
-        await db.notes.put(note)
-      } else {
-        await db.notes.delete(note.id)
-      }
-    }
+    await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).delete()
   }
 
   /**
@@ -710,14 +737,20 @@ export class SyncEngine {
     const sent = record.sent
     const echo = sent ? [sent.payload, ...sent.unconfirmed].map(payload => kind.fields(payload)).find(fields => kind.equal(fields, server)) : undefined
 
-    if (!echo && this.held.has(record.id)) {
+    // A conflict copy would take the text away from under someone who is typing it, so it waits until the editor closes
+    if (!echo && this.held.has(record.id) && record.dirty && kind.merge(record.base, kind.fields(record), server).conflict) {
       record.sent = null
       record.pendingServer = entity
       await kind.table.put(record)
       return
     }
 
+    const waited = record.pendingServer !== null
     await this.reconcile(kind, record, entity, echo ?? record.base)
+    // Its edits weren't pushed meanwhile
+    if (waited && record.dirty) {
+      this.again = true
+    }
   }
 
   /**

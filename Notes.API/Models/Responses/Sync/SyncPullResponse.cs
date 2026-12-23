@@ -24,4 +24,9 @@ public class SyncPullResponse
     ///     Every notice that this device should show, oldest first, whatever the cursor is.
     /// </summary>
     public required NoticeData[] Notices { get; set; }
+
+    /// <summary>
+    ///     How long after its last edit the page should send its changes (<c>Sync:SendAfterMilliseconds</c>).
+    /// </summary>
+    public required int SendAfterMilliseconds { get; set; }
 }
