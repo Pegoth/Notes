@@ -70,11 +70,11 @@ public class SyncNotifier : ISyncNotifier
         // Holds one wake at most: what woke it more often is read in one go
         private readonly SemaphoreSlim _wakes = new(0, 1);
 
-        public Task Wait(TimeSpan timeout, CancellationToken cancellationToken)
-            => _wakes.WaitAsync(timeout, cancellationToken);
-
         public void Dispose()
             => notifier.Remove(this);
+
+        public Task Wait(TimeSpan timeout, CancellationToken cancellationToken)
+            => _wakes.WaitAsync(timeout, cancellationToken);
 
         public void Wake()
         {

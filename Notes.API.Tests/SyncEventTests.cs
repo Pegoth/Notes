@@ -18,85 +18,6 @@ namespace Notes.API.Tests;
 /// </summary>
 public class SyncEventTests
 {
-    [Fact]
-    public async Task Events_TellTheRevision_AtOnceAndAfterEveryChange()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             other   = factory.CreateApiClient();
-        await client.LoginAsAdmin();
-        await other.LoginAsAdmin();
-        await client.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-
-        using var page = await EventStream.Open(client);
-        Assert.Equal(MediaTypeNames.Text.EventStream, page.Response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal(["no"], page.Response.Headers.GetValues("X-Accel-Buffering"));
-        Assert.True(page.Response.Headers.CacheControl?.NoStore);
-        Assert.Equal(1, await page.Next());
-
-        await other.Push([Changes.Group(Guid.CreateVersion7(), "Group")]);
-        Assert.Equal(2, await page.Next());
-
-        await other.Push(dashboards: [Changes.Dashboard(Guid.CreateVersion7())]);
-        Assert.Equal(3, await page.Next());
-
-        // Its own changes too, which it recognizes by its cursor
-        await client.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-        Assert.Equal(4, await page.Next());
-
-        // One page that leaves doesn't end the others
-        using (var second = await EventStream.Open(other))
-        {
-            Assert.Equal(4, await second.Next());
-        }
-
-        await other.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-        Assert.Equal(5, await page.Next());
-    }
-
-    [Fact]
-    public async Task Events_TellWhatAnAiAppChanged()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        await client.LoginAsAdmin();
-        await using var ai = await McpSession.Connect(factory, client);
-
-        using var page = await EventStream.Open(client);
-        Assert.Equal(0, await page.Next());
-
-        Assert.False((await ai.CallRaw("create_note", new { title = "From the AI", text = "Text" })).IsError is true);
-
-        Assert.Equal(1, await page.Next());
-    }
-
-    [Fact]
-    public async Task Events_SayNothing_WhenNothingOfTheUserChanged()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        var             bob     = factory.CreateApiClient();
-        var             id      = Guid.CreateVersion7();
-        await client.LoginAsAdmin();
-        await client.CreateUser("bob", "bob-password");
-        await bob.Login("bob", "bob-password");
-        await client.Push(notes: [Changes.Note(id)]);
-
-        using var page = await EventStream.Open(client);
-        Assert.Equal(1, await page.Next());
-
-        // The same again, a conflict, a refused change, and one of another user
-        await client.Push(notes: [Changes.Note(id, 1)]);
-        await client.Push(notes: [Changes.Note(id, 7, "Conflict")]);
-        await client.Push(notes: [Changes.Note(id, 1, "Refused", sortKey: "!")]);
-        await bob.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
-
-        Assert.True(await page.IsSilent());
-
-        await client.Push(notes: [Changes.Note(id, 1, "Changed")]);
-        Assert.Equal(2, await page.Next());
-    }
-
     [Theory]
     [InlineData("logout")]
     [InlineData("session")]
@@ -147,6 +68,53 @@ public class SyncEventTests
         Assert.Null(await page.Next());
     }
 
+    [Theory]
+    [InlineData(null, 1500)]
+    [InlineData("250", 250)]
+    public async Task Pull_TellsThePauseBeforeSending(string? setting, int expected)
+    {
+        await using var factory = new NotesApiFactory(settings: setting is null
+                                                                    ? null
+                                                                    : new Dictionary<string, string> { ["Sync:SendAfterMilliseconds"] = setting });
+
+        var client = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        Assert.Equal(expected, (await client.Pull(0)).SendAfterMilliseconds);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(250, true)]
+    [InlineData(60_000, true)]
+    [InlineData(249, false)]
+    [InlineData(60_001, false)]
+    [InlineData(0, false)]
+    [InlineData(-1, false)]
+    public void SendAfterMilliseconds_IsValidated(int? sendAfter, bool valid)
+    {
+        var config = new SyncConfig { SendAfterMilliseconds = sendAfter };
+        if (valid)
+            config.Validate();
+        else
+            Assert.Throws<InvalidOperationException>(config.Validate);
+    }
+
+    [Fact]
+    public async Task Events_End_WhenTheServerStops()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+
+        using var page = await EventStream.Open(client);
+        Assert.Equal(0, await page.Next());
+
+        factory.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        Assert.Null(await page.Next());
+    }
+
     [Fact]
     public async Task Events_GoOn_InTheSessionThatIsKept()
     {
@@ -191,6 +159,90 @@ public class SyncEventTests
     }
 
     [Fact]
+    public async Task Events_SayNothing_WhenNothingOfTheUserChanged()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             bob     = factory.CreateApiClient();
+        var             id      = Guid.CreateVersion7();
+        await client.LoginAsAdmin();
+        await client.CreateUser("bob", "bob-password");
+        await bob.Login("bob", "bob-password");
+        await client.Push(notes: [Changes.Note(id)]);
+
+        using var page = await EventStream.Open(client);
+        Assert.Equal(1, await page.Next());
+
+        // The same again, a conflict, a refused change, and one of another user
+        await client.Push(notes: [Changes.Note(id, 1)]);
+        await client.Push(notes: [Changes.Note(id, 7, "Conflict")]);
+        await client.Push(notes: [Changes.Note(id, 1, "Refused", sortKey: "!")]);
+        await bob.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
+
+        Assert.True(await page.IsSilent());
+
+        await client.Push(notes: [Changes.Note(id, 1, "Changed")]);
+        Assert.Equal(2, await page.Next());
+    }
+
+    [Fact]
+    public async Task Events_TellTheRevision_AtOnceAndAfterEveryChange()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        var             other   = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        await other.LoginAsAdmin();
+        await client.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
+
+        using var page = await EventStream.Open(client);
+        Assert.Equal(MediaTypeNames.Text.EventStream, page.Response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(["no"], page.Response.Headers.GetValues("X-Accel-Buffering"));
+        Assert.True(page.Response.Headers.CacheControl?.NoStore);
+        Assert.Equal(1, await page.Next());
+
+        await other.Push([Changes.Group(Guid.CreateVersion7(), "Group")]);
+        Assert.Equal(2, await page.Next());
+
+        await other.Push(dashboards: [Changes.Dashboard(Guid.CreateVersion7())]);
+        Assert.Equal(3, await page.Next());
+
+        // Its own changes too, which it recognizes by its cursor
+        await client.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
+        Assert.Equal(4, await page.Next());
+
+        // One page that leaves doesn't end the others
+        using (var second = await EventStream.Open(other))
+        {
+            Assert.Equal(4, await second.Next());
+        }
+
+        await other.Push(notes: [Changes.Note(Guid.CreateVersion7())]);
+        Assert.Equal(5, await page.Next());
+    }
+
+    [Fact]
+    public async Task Events_TellWhatAnAiAppChanged()
+    {
+        await using var factory = new NotesApiFactory();
+        var             client  = factory.CreateApiClient();
+        await client.LoginAsAdmin();
+        await using var ai = await McpSession.Connect(factory, client);
+
+        using var page = await EventStream.Open(client);
+        Assert.Equal(0, await page.Next());
+
+        Assert.False((await ai.CallRaw("create_note",
+                                       new
+                                       {
+                                           title = "From the AI",
+                                           text  = "Text"
+                                       })).IsError is true);
+
+        Assert.Equal(1, await page.Next());
+    }
+
+    [Fact]
     public async Task Events_TooManyOfOneUser_Return429()
     {
         await using var factory = new NotesApiFactory();
@@ -212,21 +264,6 @@ public class SyncEventTests
     }
 
     [Fact]
-    public async Task Events_End_WhenTheServerStops()
-    {
-        await using var factory = new NotesApiFactory();
-        var             client  = factory.CreateApiClient();
-        await client.LoginAsAdmin();
-
-        using var page = await EventStream.Open(client);
-        Assert.Equal(0, await page.Next());
-
-        factory.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
-
-        Assert.Null(await page.Next());
-    }
-
-    [Fact]
     public async Task Listener_IsWokenOnce_ForSignalsBetweenTwoWaits()
     {
         var       notifier = new SyncNotifier();
@@ -245,38 +282,6 @@ public class SyncEventTests
 
         notifier.Notify(1);
         await next.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken);
-    }
-
-    [Theory]
-    [InlineData(null, 1500)]
-    [InlineData("250", 250)]
-    public async Task Pull_TellsThePauseBeforeSending(string? setting, int expected)
-    {
-        await using var factory = new NotesApiFactory(settings: setting is null
-                                                                    ? null
-                                                                    : new Dictionary<string, string> { ["Sync:SendAfterMilliseconds"] = setting });
-
-        var client = factory.CreateApiClient();
-        await client.LoginAsAdmin();
-
-        Assert.Equal(expected, (await client.Pull(0)).SendAfterMilliseconds);
-    }
-
-    [Theory]
-    [InlineData(null, true)]
-    [InlineData(250, true)]
-    [InlineData(60_000, true)]
-    [InlineData(249, false)]
-    [InlineData(60_001, false)]
-    [InlineData(0, false)]
-    [InlineData(-1, false)]
-    public void SendAfterMilliseconds_IsValidated(int? sendAfter, bool valid)
-    {
-        var config = new SyncConfig { SendAfterMilliseconds = sendAfter };
-        if (valid)
-            config.Validate();
-        else
-            Assert.Throws<InvalidOperationException>(config.Validate);
     }
 
     [Fact]

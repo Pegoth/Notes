@@ -81,6 +81,10 @@ In the Android app they can't succeed with a local server, because Google can't 
 
 After a rebuild, open pages keep running the previous build from the service worker until its "New version" prompt is accepted.
 
+### Live updates locally
+
+Every visible page keeps a request to `/api/Sync/Events` open, so Playwright's `networkidle` never comes: wait for an element instead. The dev server passes the messages on. `$env:Sync__SendAfterMilliseconds = "250"` before starting the API makes changes arrive sooner. Every page of a user counts towards its 30 requests a second, so a script with more than about five pages of one user gets 429s: give it more users.
+
 ### Connecting an AI app locally
 
 Start the API and `bun dev`: the sign-in goes through the web app on :9853.

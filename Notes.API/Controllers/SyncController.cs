@@ -106,6 +106,7 @@ public class SyncController(ISyncService sync, ISyncNotifier notifier, IHostAppl
         while (await sync.GetRevision(UserId, SessionId, cancellationToken) is {} revision)
         {
             yield return new(new() { Revision = revision });
+
             await listener.Wait(RepeatInterval, cancellationToken);
         }
     }

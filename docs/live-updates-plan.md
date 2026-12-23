@@ -1,6 +1,6 @@
 # P27: Live updates (changes show at once on your other open devices)
 
-The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code). Its decisions are folded into the other docs at the end; until then this file wins where they differ.
+The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code). Its decisions are folded into the other docs, which win where they differ.
 
 ## Progress
 
@@ -9,7 +9,7 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 | P27.1 server: the setting and the connection | done |
 | P27.2 web app: the connection | done |
 | P27.3 web app: the open editor | done |
-| P27.4 finish | open |
+| P27.4 finish | done, not released |
 
 **Known so far:**
 - On the dev stack a change shows on another open page about 50 ms after the pause (measured in the page itself).
@@ -17,6 +17,7 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 - With a short pause the icon also flipped between "waiting" and "synced" on the device where someone types slowly (46 changes in 10 seconds at 250 ms). So it now goes back to "synced" only after a second without another edit, which the plan didn't mention.
 - When a waiting server version can be merged after all (a newer one fits), the note is sent in the same run; before, its edits would have waited for the next regular sync.
 - A changed entry in a list of 2000 draws only itself again (51 ms in the dev build instead of 535 ms for all rows).
+- From the change to the other page: about 1.6 s with the default pause, 0.57 s with 500 and 0.32 s with 250. With three pages open and one typing for 15 seconds, 250 made 29 syncs on each page, without a 429.
 
 ## Context
 
