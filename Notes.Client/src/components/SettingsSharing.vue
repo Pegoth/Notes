@@ -56,14 +56,26 @@
         <v-list-item-subtitle>{{ t("since", { date: d(new Date(user.createdAt), "shortDateTime") }) }}</v-list-item-subtitle>
 
         <template #append>
-          <v-btn
-            :disabled="!online"
-            :loading="busyId === user.id"
-            size="small"
-            :text="t('stopIgnoring')"
-            variant="tonal"
-            @click="stopIgnoring(user)"
-          />
+          <ConfirmDialog
+            confirm-color="primary"
+            confirm-icon="mdi-account-check-outline"
+            :confirm-text="t('stopIgnoring')"
+            :title="t('stopIgnoring')"
+            @confirm="stopIgnoring(user)"
+          >
+            <template #activator="{ props: confirmProps }">
+              <v-btn
+                :disabled="!online"
+                :loading="busyId === user.id"
+                size="small"
+                :text="t('stopIgnoring')"
+                variant="tonal"
+                v-bind="confirmProps"
+              />
+            </template>
+
+            {{ t("stopIgnoringMessage", { name: user.userName }) }}
+          </ConfirmDialog>
         </template>
       </v-list-item>
     </v-list>
@@ -155,6 +167,7 @@
   "noneIgnored": "You don't ignore anyone.",
   "since": "Since {date}",
   "stopIgnoring": "Stop ignoring",
+  "stopIgnoringMessage": "Get invitations from {name} again? Earlier ones don't come back, and you can only ignore {name} again when they next invite you.",
   "stopped": "New invitations from {name} reach you again."
 }
 </i18n>
@@ -174,6 +187,7 @@
   "noneIgnored": "Senkit sem mellőz.",
   "since": "{date} óta",
   "stopIgnoring": "Mellőzés vége",
+  "stopIgnoringMessage": "Ismét megkapja {name} meghívásait? A korábbiak nem jönnek vissza, és {name} csak a következő meghívásánál mellőzhető újra.",
   "stopped": "{name} új meghívásai ismét eljutnak Önhöz."
 }
 </i18n>

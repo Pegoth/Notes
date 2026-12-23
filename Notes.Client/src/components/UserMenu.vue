@@ -1,5 +1,6 @@
 <template>
-  <v-menu location="bottom end">
+  <!-- The scrim takes the click that closes the menu (see NotificationBell) -->
+  <v-menu location="bottom end" scrim="transparent">
     <template #activator="{ props }">
       <v-btn :aria-label="t('account')" icon="mdi-account" v-bind="props" />
     </template>

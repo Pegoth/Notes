@@ -1,5 +1,6 @@
 <template>
-  <v-menu v-model="visible" :close-on-content-click="false" location="bottom end">
+  <!-- The invisible scrim takes the click that closes the menu, so it doesn't open a note as well -->
+  <v-menu v-model="visible" :close-on-content-click="false" location="bottom end" scrim="transparent">
     <template #activator="{ props }">
       <v-btn :aria-label="t('open', unread.length)" icon v-bind="props">
         <v-badge color="error" :content="unread.length" max="99" :model-value="unread.length > 0">
@@ -234,7 +235,7 @@
   }
 
   function confirmText(notice: NoticeData, action: ConfirmedAction) {
-    const text = t(`confirm.${action}.text`, namesOf(notice))
+    const text = t(`confirm.${action}.text`, { ...namesOf(notice), device: getDeviceName(notice) })
     return action === "accept" ? `${text} ${notice.canEdit ? t("confirm.accept.edit", namesOf(notice)) : t("confirm.accept.read", namesOf(notice))}` : text
   }
   // #endregion
@@ -272,15 +273,15 @@
     if (action === "showPasskeys") {
       visible.value = false
       await router.push("/settings/account")
-    } else if (isConfirmed(action)) {
-      await answer(notice, action)
-    } else {
+    } else if (action === "itWasMe" || action === "logOut") {
       await dismiss(notice, action)
+    } else {
+      await answer(notice, action)
     }
   }
 
   // The buttons of the notifications about shared notes
-  async function answer(notice: NoticeData, action: ConfirmedAction) {
+  async function answer(notice: NoticeData, action: Exclude<ConfirmedAction, "logOut">) {
     if (busyId.value !== undefined) return
 
     busyId.value = notice.id
@@ -462,6 +463,10 @@
     "adopt": "Adopt"
   },
   "confirm": {
+    "logOut": {
+      "title": "Log out the device",
+      "text": "{device} is logged out, the passkeys it added are deleted, and what it shared is no longer shared. This can't be undone."
+    },
     "accept": {
       "title": "Accept the note",
       "text": "“{note}” appears at the top of your notes, in a colour of its own. {name} is told that you accepted.",
@@ -560,6 +565,10 @@
     "adopt": "Megtartás"
   },
   "confirm": {
+    "logOut": {
+      "title": "Az eszköz kijelentkeztetése",
+      "text": "{device} kijelentkezik, az általa hozzáadott azonosítókulcsok törlődnek, és amit megosztott, az már nem lesz megosztva. Ez nem vonható vissza."
+    },
     "accept": {
       "title": "A jegyzet elfogadása",
       "text": "„{note}” megjelenik a jegyzetei tetején, saját színnel. {name} értesítést kap arról, hogy elfogadta.",

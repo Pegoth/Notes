@@ -13,4 +13,5 @@ Things learned while building the web app that the other pages don't say.
 - Vuetify 4 puts its styles, utility classes included, in cascade layers without `!important`, so a component's scoped rule beats them (`flex-grow-1` did nothing on an element whose scoped CSS sets `flex`). Use a modifier class of the component instead.
 - A template ref on a component inside `Tooltip`'s activator slot stays null; `NoteEditorDialog` finds its Close button by the `note-editor__close` class.
 - Vuetify's `mobile` is anything below 1145 px, so `Tooltip` uses its long-press version in narrow desktop windows too. That version makes its menu on the first press, because a note can have thousands of links.
+- A click outside a `v-menu` closes it and also reaches what is under it. The menus of the top bar have `scrim="transparent"`, whose invisible layer takes that click.
 - `virtual:pwa-register` is a no-op stub in `bun dev` and vitest, so no service worker is registered there.

@@ -6,6 +6,12 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.18.1: server and web app (2026-12-23)
+
+- **Fixed** (web app): after an update of the server, a second tab that was in the background now updates itself too, instead of asking for a reload.
+- **Changed** (web app): a click outside an open menu of the top bar (notifications, language, user) only closes it, instead of also opening the note under it.
+- **Changed** (web app): "Log it out" on a login notification and "Stop ignoring" in Settings, Sharing now ask first, because they can't easily be undone.
+
 ## 1.18.0: server and web app (2026-12-23)
 
 - **Sharing notes** (server and web app): share a note with another user of your server by their user name, with the Share button in the note. They can accept, decline or ignore it, and from then on both of you see the same title and content, whoever changes it. You choose whether they can edit or only read, and can change that or stop sharing at any time. A received note is tinted and says who it is from; group, pin and order stay with each side, and so does the history, where changes of the other person show under their name. When a note is deleted or no longer shared, the other one keeps theirs and can adopt it. Settings, Sharing lists everything you share, and the people you ignore. `Sharing:MaxPeoplePerNote` limits how many people a note can be shared with (20).
