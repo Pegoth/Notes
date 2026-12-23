@@ -17,6 +17,7 @@ For Playwright MCP and the built-in browser.
 - Checklist entry drags (`useTreeDrag`, pointer events): `page.mouse` moves work, and so do CDP touches without a hold, because the drag starts after 4 px.
 - The "second device" for conflict checks is Windows PowerShell 5.1 (there is no `pwsh`): `Invoke-RestMethod` with `-SessionVariable` against `https://localhost:9852` works because the dev certificate is trusted; send `X-Notes-Client: 2`.
 - The `login` rate limit (10 a minute per address) counts logins, passkey options, passkey logins, reauthentications and every password check, so a script that does more needs a pause of a minute. A new dev database asks for the password again after 1 minute (`ReauthenticationMinutes` of Development).
+- In Development a server started from its build output also serves the web app in the repo's `Notes.API/wwwroot`, whatever its own folder holds, so a check can run an old build after a reload. Start it from a copy of the output without `Notes.API.staticwebassets.*`, and compare the name of the served `index-*.js`.
 - With `ForwardedHeaders__KnownProxies__0=::1` (and `127.0.0.1` as the second), an `X-Forwarded-For` header of a Playwright context gives each session an address, and so a login limit of its own.
 - A virtual authenticator holds one passkey per account and site: `WebAuthn.clearCredentials` before adding a second one to the same user.
 - After an edit, `await import("/src/…")` can return a second copy of the module (hot reload adds a query to its address), whose state is empty. Reload the page first.

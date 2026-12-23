@@ -3,10 +3,11 @@ import type { NoticeData, NoticeKind } from "@/models/api.ts"
 // What a notification offers beside reading and dismissing it. The bell knows what each does, and has its text
 export type NoticeAction = "itWasMe" | "logOut" | "showPasskeys" | "ignore" | "decline" | "accept" | "delete" | "adopt"
 
-// These ask first, and say what will happen
-export type ConfirmedAction = "ignore" | "decline" | "accept" | "delete" | "adopt"
+// These can't easily be undone, or do more than the button says: they ask first, and say what will happen
+export type ConfirmedAction = "logOut" | "ignore" | "decline" | "accept" | "delete" | "adopt"
 
 export const confirmations: Record<ConfirmedAction, { icon: string, color: string }> = {
+  logOut: { icon: "mdi-logout", color: "error" },
   ignore: { icon: "mdi-account-cancel-outline", color: "error" },
   decline: { icon: "mdi-close", color: "error" },
   accept: { icon: "mdi-check", color: "primary" },

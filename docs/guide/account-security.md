@@ -52,6 +52,6 @@ A password change logs out all other devices too, but doesn't delete anything on
 
 **When someone logs in on a new device,** your other devices get a [notification](web-app.md#notifications) with the browser or the phone's name, its address and the time, at once while Notes is open.
 - **It was me** closes the notification on all your devices.
-- **Log it out** ends that device's sessions, deletes the passkeys that it added, stops what it shared and offers to change your password. If the device logs in again, the notification comes back.
+- **Log it out** ends that device's sessions, deletes the passkeys that it added, stops what it shared and offers to change your password. It asks first, because this can't be undone. If the device logs in again, the notification comes back.
 - The new device never sees the notification about itself, and can't close it for the others.
 - A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notification.

@@ -30,7 +30,7 @@ Run the formatting pass after a change, then build, type-check and test again:
 - Pinia stores use the options syntax. Components, Vue, vue-i18n, router and Pinia APIs are auto-imported; the generated `.d.ts` files are committed.
 - ESLint (`eslint-config-vuetify`): double quotes, no semicolons, no trailing commas, no space before function parentheses, attributes in alphabetical order, top-level `function` declarations.
 - Never render note content with `v-html`.
-- Look: Vuetify 4 defaults, MDI icons, square corners (only pills and circles are round), Roboto. Dialog footers put a destructive action on the left, then Cancel or Close, then the primary action. Toolbar buttons are icon-only with a tooltip on phones. Destructive actions go through `ConfirmDialog`, which skips itself when Ctrl, Shift, Alt or Meta is held.
+- Look: Vuetify 4 defaults, MDI icons, square corners (only pills and circles are round), Roboto. Dialog footers put a destructive action on the left, then Cancel or Close, then the primary action. Toolbar buttons are icon-only with a tooltip on phones. Every action that can't easily be undone asks first, through `ConfirmDialog`, which skips itself when Ctrl, Shift, Alt or Meta is held.
 - In ESLint's `unicorn/consistent-compound-words`, `userName` is a rejected local name: use `username` for locals and keep `userName` where the API's DTOs use it.
 
 ## API
