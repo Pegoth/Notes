@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Notifications** (server and web app): a bell in the top bar shows what the banner above the pages showed before (new logins, new passkeys, erased devices), with the number of unread ones. Each can be marked as read or dismissed, on all of your devices at once, except a login or passkey notice on a device newer than it: that device only changes it for itself.
+- **Changed** (web app): the language choice in the top bar is an icon.
+
 ## 1.17.0: server and web app (2026-12-23)
 
 - **Live updates** (server and web app): while Notes is open on several devices, a change made on one shows on the others at once instead of within a minute. Logging out or erasing a device that has Notes open works at once too. A reverse proxy must not hold back `/api/Sync/Events`; nginx needs no setting for it.

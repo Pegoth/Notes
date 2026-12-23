@@ -80,8 +80,9 @@ public class SessionService
                                    .AsTracking()
                                    .FirstOrDefaultAsync(n => n.UserId == userId && n.Kind == NoticeKind.NewLogin && n.CreatedAt == deviceKnownSince, cancellationToken);
 
-        // Without a session or a note there is nobody to tell, and nothing to protect yet
-        if (deviceKnownSince is null && await db.Users.AnyAsync(u => u.Id == userId && (u.SyncRevision > 0 || u.Sessions.Any()), cancellationToken))
+        // Without a session or anything stored there is nobody to tell, and nothing to protect yet. The revision doesn't tell: notices raise it too
+        if (deviceKnownSince is null
+         && await db.Users.AnyAsync(u => u.Id == userId && (u.Sessions.Any() || u.Notes.Any() || u.Groups.Any() || u.Dashboards.Any() || u.PurgedRevision > 0), cancellationToken))
         {
             notice = new()
             {
@@ -100,11 +101,17 @@ public class SessionService
             notice.IpAddress  = session.IpAddress;
             notice.UpdatedAt  = now;
             notice.RejectedAt = null;
+            notice.ReadAt     = null;
+
+            await db.RaiseSyncRevision(userId, cancellationToken);
         }
 
         db.Sessions.Add(session);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        if (notice is not null)
+            notifier.Notify(userId);
 
         return ToResult(session, token);
     }
@@ -349,6 +356,7 @@ public class SessionService
             UpdatedAt  = now
         });
 
+        await db.RaiseSyncRevision(session.UserId, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         InvalidateCache();

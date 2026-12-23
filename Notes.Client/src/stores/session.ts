@@ -11,7 +11,9 @@ export const useSessionStore = defineStore("session", {
     // Admin actions don't ask for the password until then (ISO date)
     freshUntil: undefined as string | undefined,
     // Notices answered here that the server may still send: a device newer than a notice can't close it for the others
-    hiddenNotices: [] as Pick<NoticeData, "id" | "at">[]
+    hiddenNotices: [] as Pick<NoticeData, "id" | "at">[],
+    // The same for those marked as read here
+    readNotices: [] as Pick<NoticeData, "id" | "at">[]
   }),
   getters: {
     isLoggedIn(): boolean {
@@ -27,6 +29,9 @@ export const useSessionStore = defineStore("session", {
     },
     hideNotice({ id, at }: NoticeData) {
       this.hiddenNotices.push({ id, at })
+    },
+    markNoticesRead(notices: NoticeData[]) {
+      this.readNotices.push(...notices.map(({ id, at }) => ({ id, at })))
     },
     clear() {
       this.$reset()

@@ -52,5 +52,10 @@ public class NoticeDbo
     /// </summary>
     public DateTime? RejectedAt { get; set; }
 
+    /// <summary>
+    ///     When the user marked it as read on one of their devices. A later login of the device makes it unread again.
+    /// </summary>
+    public DateTime? ReadAt { get; set; }
+
     public virtual UserDbo? User { get; set; }
 }

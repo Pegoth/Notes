@@ -310,9 +310,14 @@ export interface NoticeData {
     userAgent?: string | null;
     ipAddress?: string | null;
     at: string;
+    read: boolean;
 }
 
 export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded";
+
+export interface NoticesReadRequest {
+    ids: number[];
+}
 
 export interface PasskeyAddRequest {
     passkey: PasskeyAnswerData;

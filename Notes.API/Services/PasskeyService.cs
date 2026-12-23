@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Notes.API.Interfaces;
 using Notes.API.Models.Passkeys;
 using Notes.API.Models.Passkeys.Enums;
 using Notes.API.Models.Requests.Account;
@@ -25,6 +26,7 @@ public class PasskeyService
     NotesDbContext           db,
     IPasskeyHandler<UserDbo> handler,
     IMemoryCache             cache,
+    ISyncNotifier            notifier,
     TimeProvider             time,
     ILogger<PasskeyService>  logger
 )
@@ -268,7 +270,10 @@ public class PasskeyService
             return (null, ErrorCodes.InvalidPasskey);
         }
 
+        await db.RaiseSyncRevision(userId, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        notifier.Notify(userId);
+
         return (passkey, null);
     }
 

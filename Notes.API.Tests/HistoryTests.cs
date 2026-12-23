@@ -558,9 +558,10 @@ public class HistoryTests
         await pc.LoginAsAdmin();
         await phone.Login(NotesApiFactory.AdminUserName, NotesApiFactory.AdminPassword, SessionKind.App, "Phone");
 
+        // The notice of the phone's login was the first revision
         await pc.Push(notes: [Changes.Note(id, title: "pc")]);
-        await phone.Push(notes: [Changes.Note(id, 1, "phone")]);
-        await pc.Push(notes: [Changes.Note(id, 2, "pc again")]);
+        await phone.Push(notes: [Changes.Note(id, 2, "phone")]);
+        await pc.Push(notes: [Changes.Note(id, 3, "pc again")]);
 
         var history = await pc.PullHistory();
         Assert.Equal([["Created pc"], ["Edited phone"], ["Edited pc again"]], Describe(history));

@@ -3,7 +3,7 @@ import { createI18n } from "vue-i18n"
 import { en, hu } from "vuetify/locale"
 
 export const defaultLanguage = "en"
-export const supportedLanguages = ["en", "hu"]
+export const supportedLanguages: SupportedLanguages[] = ["en", "hu"]
 export type SupportedLanguages = "en" | "hu"
 export const messages: LocaleMessages = { en, hu }
 

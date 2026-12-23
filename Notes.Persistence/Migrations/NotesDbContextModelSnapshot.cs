@@ -16,7 +16,7 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222173753_Passkeys";
+    public override string LastMigrationId => "20261223171437_NoticeRead";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -300,6 +300,9 @@ partial class NotesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("Kind")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("ReadAt")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("RejectedAt")
                     .HasColumnType("TEXT");

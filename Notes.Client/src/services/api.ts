@@ -52,7 +52,7 @@ import { requestReauthentication } from "@/services/reauth.ts"
 import { useSessionStore } from "@/stores/session.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 6
+export const PROTOCOL_VERSION = 7
 
 export { ApiError } from "@/services/apiError.ts"
 
@@ -248,6 +248,9 @@ const accountApi = {
   // erase: also deletes the notes stored on the device, the next time it is online
   async revokeSession(id: number, erase = false) {
     await client.delete(`Account/Sessions/${id}`, { params: erase ? { erase } : undefined })
+  },
+  async noticesRead(ids: number[]) {
+    await client.post("Account/Notices/Read", { ids })
   },
   // NotFound: it was answered on another device meanwhile
   async noticeSeen(id: number) {

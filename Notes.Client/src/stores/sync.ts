@@ -1,7 +1,7 @@
 /* eslint-disable unicorn/no-this-outside-of-class */
 import type { NoticeData } from "@/models/api.ts"
 import { defineStore } from "pinia"
-import { closeDatabase, countUnsynced, currentDatabase, deleteDatabase, openDatabase } from "@/db/database.ts"
+import { closeDatabase, countUnsynced, currentDatabase, deleteDatabase, MetaKeys, openDatabase } from "@/db/database.ts"
 import i18n, { type SupportedLanguages } from "@/plugins/i18n.ts"
 import { useApi } from "@/services/api.ts"
 import { openSyncEvents } from "@/services/syncEvents.ts"
@@ -10,6 +10,7 @@ import { useSessionStore } from "@/stores/session.ts"
 import { useSlidersStore } from "@/stores/sliders.ts"
 import { SyncEngine, type SyncStatus } from "@/sync/engine.ts"
 import { LiveUpdates } from "@/sync/liveUpdates.ts"
+import { isSameNotice } from "@/utils/notices.ts"
 
 // The title suffix of conflict copies
 const conflictSuffixes: Record<SupportedLanguages, string> = {
@@ -26,11 +27,6 @@ let live: LiveUpdates | undefined
 let firstRun: Promise<boolean> | undefined
 let slowTimer: ReturnType<typeof setTimeout> | undefined
 
-// A notice comes back with a new time when its device logs in again
-function isSameNotice(a: Pick<NoticeData, "id" | "at">, b: Pick<NoticeData, "id" | "at">) {
-  return a.id === b.id && a.at === b.at
-}
-
 /**
  * Runs the sync engine for the signed-in user and publishes its state.
  */
@@ -43,16 +39,18 @@ export const useSyncStore = defineStore("sync", {
     shownStatus: "idle" as SyncStatus,
     // The error code of the last failed run, when the server sent one
     errorCode: undefined as string | undefined,
-    // As of the last pull
+    // As of the last pull, also after a start without a connection
     notices: [] as NoticeData[]
   }),
   getters: {
     /**
-     * The notices that weren't answered on this device yet, oldest first.
+     * The notices that weren't dismissed on this device yet, newest first.
      */
     openNotices(): NoticeData[] {
-      const { hiddenNotices } = useSessionStore()
-      return this.notices.filter(notice => !hiddenNotices.some(hidden => isSameNotice(hidden, notice)))
+      const { hiddenNotices, readNotices } = useSessionStore()
+      return this.notices
+        .filter(notice => !hiddenNotices.some(hidden => isSameNotice(hidden, notice)))
+        .map(notice => ({ ...notice, read: notice.read || readNotices.some(read => isSameNotice(read, notice)) }))
     }
   },
   actions: {
@@ -69,6 +67,12 @@ export const useSyncStore = defineStore("sync", {
       const db = openDatabase(userId)
       useNotesStore().bind(db)
       useSlidersStore().load(db).catch((error: unknown) => console.error(error))
+      let hasPulled = false
+      db.meta.get(MetaKeys.notices).then(stored => {
+        if (stored && !hasPulled && this.userId === userId) {
+          this.notices = stored.value as NoticeData[]
+        }
+      }).catch((error: unknown) => console.error(error))
       // The outcome of the last finished run
       let outcome: SyncStatus = "idle"
       const syncEngine = new SyncEngine({
@@ -99,8 +103,10 @@ export const useSyncStore = defineStore("sync", {
         },
         onNotices: notices => {
           const session = useSessionStore()
+          hasPulled = true
           this.notices = notices
           session.hiddenNotices = session.hiddenNotices.filter(hidden => notices.some(notice => isSameNotice(hidden, notice)))
+          session.readNotices = session.readNotices.filter(read => notices.some(notice => isSameNotice(read, notice)))
         }
       })
 

@@ -4,8 +4,6 @@
     <Menu :has-account="!route.meta.public" :has-drawer="!route.meta.public" />
 
     <v-main class="app-main">
-      <NoticeBanner v-if="!route.meta.public" />
-
       <router-view v-slot="{ Component }">
         <template v-if="Component">
           <Suspense>
@@ -26,7 +24,8 @@
 </template>
 
 <script lang="ts" setup>
-  import { useTheme } from "vuetify/framework"
+  import { useLocale, useTheme } from "vuetify/framework"
+  import i18n from "@/plugins/i18n.ts"
   import { refreshSession } from "@/services/api.ts"
   import { confirmErase } from "@/services/erase.ts"
   import { useAppStore } from "@/stores/app.ts"
@@ -38,11 +37,19 @@
   const sessionStore = useSessionStore()
   const syncStore = useSyncStore()
   const theme = useTheme()
+  const locale = useLocale()
   const route = useRoute()
   const router = useRouter()
 
   // Initialize settings
   theme.change(appStore.theme)
+  watch(() => appStore.locale, newLocale => {
+    if (newLocale) {
+      document.documentElement.lang = newLocale
+      locale.current.value = newLocale
+      i18n.global.locale.value = newLocale
+    }
+  }, { immediate: true })
 
   // Online, the server refreshes the cached identity; offline, the cached one is used
   router.isReady().then(refreshSession)

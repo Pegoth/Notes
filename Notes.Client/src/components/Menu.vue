@@ -7,17 +7,9 @@
     <template #append>
       <SyncStatus v-if="hasAccount" />
 
-      <v-select
-        v-model="appStore.locale"
-        density="default"
-        item-title="text"
-        item-value="value"
-        :items="languages"
-        prepend-inner-icon="mdi-earth"
-        variant="underlined"
-      />
-
+      <LanguageMenu />
       <DarkModeToggle />
+      <NotificationBell v-if="hasAccount" />
       <UserMenu v-if="hasAccount" />
     </template>
   </v-app-bar>
@@ -74,8 +66,6 @@
 </template>
 
 <script setup lang="ts">
-  import { useLocale } from "vuetify/framework"
-  import i18n, { supportedLanguages } from "@/plugins/i18n.ts"
   import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
 
@@ -91,19 +81,9 @@
   const appStore = useAppStore()
   const notesStore = useNotesStore()
   const route = useRoute()
-  const locale = useLocale()
-  const languages = supportedLanguages.map(l => ({ value: l, text: t("language", 1, { locale: l }) }))
 
   // Sorted by name
   const groups = computed(() => notesStore.liveGroups)
-
-  watch(() => appStore.locale, newLocale => {
-    if (newLocale) {
-      document.documentElement.lang = newLocale
-      locale.current.value = newLocale
-      i18n.global.locale.value = newLocale
-    }
-  }, { immediate: true })
 </script>
 
 <style scoped>
@@ -123,7 +103,6 @@
 
 <i18n lang="json" locale="en">
 {
-  "language": "English",
   "noGroups": "No groups yet",
   "hidden": "Not on the home page"
 }
@@ -131,7 +110,6 @@
 
 <i18n lang="json" locale="hu">
 {
-  "language": "Magyar",
   "noGroups": "Még nincsenek csoportok",
   "hidden": "Nem látszik a kezdőlapon"
 }

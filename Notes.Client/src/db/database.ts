@@ -56,6 +56,8 @@ export const MetaKeys = {
   cursor: "cursor",
   // When the last sync finished (ISO date)
   lastSyncAt: "lastSyncAt",
+  // The notices of the last pull, for the bell while there is no connection
+  notices: "notices",
   // The sync revision of the last history pull
   historyCursor: "historyCursor",
   // The oldest version of the copy while the server has older ones that weren't downloaded yet, otherwise null

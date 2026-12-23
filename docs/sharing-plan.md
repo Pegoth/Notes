@@ -6,8 +6,8 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 
 | Step | State |
 |---|---|
-| P28.1 the bell and the language icon | in progress |
-| P28.2 server: sharing with people | not started |
+| P28.1 the bell and the language icon | done (2026-12-23) |
+| P28.2 server: sharing with people | in progress |
 | P28.3 web app: sharing with people | not started |
 | P28.4 links and the public page | not started |
 | P28.5 Android app: opening sharing links | not started |
@@ -162,7 +162,7 @@ One migration in `Notes.Persistence`, which only adds:
 | `POST /api/Shares/Received/{noteId}/Adopt` | Makes an ended note B's own |
 | `DELETE /api/Shares/Ignored/{id}` | Stops ignoring someone |
 | `POST /api/Public/Note` | The note of a public link, without a login |
-| `POST /api/Account/Notices/{id}/Read`, `POST /api/Account/Notices/Read` | Marks one or all as read. The existing `Seen` is "Dismiss". |
+| `POST /api/Account/Notices/Read` | Marks the given notices as read. The existing `Seen` is "Dismiss". |
 
 - `SharingConfig` holds the two limits (1 or more). `DISABLE_PUBLIC_SHARING` is read like `DISABLE_PASSKEYS` (`PasskeysConfig.ReadDisabled`), so an unknown value stops the start.
 - Sharing by name always gets the same answer and is limited to 10 a minute per user. Only the user's own name, a name already in the list, and a full list are errors.

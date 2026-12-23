@@ -7,6 +7,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Notes.API.Authentication;
+using Notes.API.Interfaces;
 using Notes.API.Models.Responses;
 using Notes.Persistence;
 using Notes.Persistence.Models.Enums;
@@ -120,14 +121,26 @@ public static class Extensions
         /// <param name="cancellationToken">Cancels the database access.</param>
         public async Task<int> DeletePasskeys(uint userId, DateTime? deviceTime, CancellationToken cancellationToken)
         {
-            await db.Notices
-                    .Where(n => n.UserId == userId && n.Kind == NoticeKind.PasskeyAdded && (deviceTime == null || n.CreatedAt == deviceTime))
-                    .ExecuteDeleteAsync(cancellationToken);
+            var notices = await db.Notices
+                                  .Where(n => n.UserId == userId && n.Kind == NoticeKind.PasskeyAdded && (deviceTime == null || n.CreatedAt == deviceTime))
+                                  .ExecuteDeleteAsync(cancellationToken);
+
+            if (notices > 0)
+                await db.RaiseSyncRevision(userId, cancellationToken);
 
             return await db.Passkeys
                            .Where(p => p.UserId == userId && (deviceTime == null || p.DeviceTime == deviceTime))
                            .ExecuteDeleteAsync(cancellationToken);
         }
+
+        /// <summary>
+        ///     Raises the user's sync revision at once, for changes without a revision of their own, such as the notices: the open pages pull when they hear of another
+        ///     revision (<see cref="ISyncNotifier.Notify" />, after the commit).
+        /// </summary>
+        public Task<int> RaiseSyncRevision(uint userId, CancellationToken cancellationToken)
+            => db.Users
+                 .Where(u => u.Id == userId)
+                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.SyncRevision, u => u.SyncRevision + 1), cancellationToken);
     }
 
     extension(DatabaseFacade database)

@@ -613,7 +613,8 @@ export class SyncEngine {
       const repaired = await this.repairTies()
       await db.meta.bulkPut([
         { key: MetaKeys.cursor, value: response.cursor },
-        { key: MetaKeys.lastSyncAt, value: new Date().toISOString() }
+        { key: MetaKeys.lastSyncAt, value: new Date().toISOString() },
+        { key: MetaKeys.notices, value: response.notices }
       ])
       this.fullPull = false
       return repaired

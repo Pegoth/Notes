@@ -219,8 +219,22 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Answers a notice of the sync pull with "it was me" or "OK", which removes it for all devices. Asked from a device that is newer than the notice, it stays for
-    ///     the others, and the client only hides it on its own.
+    ///     Marks notices of the sync pull as read, for all devices. Those that are newer than the asking device stay unread for the others, and the client only marks them on
+    ///     its own.
+    /// </summary>
+    [HttpPost("Notices/Read")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> NoticesRead([FromBody] NoticesReadRequest request, CancellationToken cancellationToken = default)
+    {
+        await notices.MarkAsRead(UserId, SessionId, request.Ids, cancellationToken);
+        return NoContent();
+    }
+
+    /// <summary>
+    ///     Dismisses a notice of the sync pull, which removes it for all devices. For a new login that means "it was me". Asked from a device that is newer than the notice,
+    ///     it stays for the others, and the client only hides it on its own.
     /// </summary>
     [HttpPost("Notices/{id}/Seen")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

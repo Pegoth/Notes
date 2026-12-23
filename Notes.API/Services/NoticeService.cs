@@ -12,40 +12,62 @@ namespace Notes.API.Services;
 ///     The notices about new logins, erased devices and new passkeys: who sees them, and who may answer them. <see cref="ISessionService" /> and
 ///     <see cref="PasskeyService" /> write them.
 ///     Someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login and passkeys, also after logging in
-///     again, and only devices that were known before a notice can answer it for all devices. For a newer one the client hides it on that device alone.
+///     again, and only devices that were known before a notice can answer it, or mark it as read, for all devices. For a newer one the client does it on that device alone.
 /// </summary>
-public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProvider time, ILogger<NoticeService> logger)
+public class NoticeService
+(
+    NotesDbContext         db,
+    ISessionService        sessions,
+    ISyncNotifier          notifier,
+    TimeProvider           time,
+    ILogger<NoticeService> logger
+)
 {
     /// <summary>
     ///     The newest ones, if there are more.
     /// </summary>
-    public const int MaxNotices = 20;
+    public const int MaxNotices = 100;
 
     /// <summary>
-    ///     The notices that the session's device should show, oldest first.
+    ///     The notices that the session's device should show, newest first.
     /// </summary>
     public async Task<NoticeData[]> Get(uint userId, uint sessionId, CancellationToken cancellationToken)
     {
         if (await GetDevice(sessionId, cancellationToken) is not {} device)
             return [];
 
-        var notices = await GetVisible(userId, device)
-                           .OrderByDescending(n => n.UpdatedAt)
-                           .ThenByDescending(n => n.Id)
-                           .Take(MaxNotices)
-                           .Select(n => new NoticeData
-                            {
-                                Id         = n.Id,
-                                Kind       = n.Kind,
-                                DeviceName = n.DeviceName,
-                                UserAgent  = n.UserAgent,
-                                IpAddress  = n.IpAddress,
-                                At         = n.UpdatedAt
-                            })
-                           .ToArrayAsync(cancellationToken);
+        return await GetVisible(userId, device)
+                    .OrderByDescending(n => n.UpdatedAt)
+                    .ThenByDescending(n => n.Id)
+                    .Take(MaxNotices)
+                    .Select(n => new NoticeData
+                     {
+                         Id         = n.Id,
+                         Kind       = n.Kind,
+                         DeviceName = n.DeviceName,
+                         UserAgent  = n.UserAgent,
+                         IpAddress  = n.IpAddress,
+                         At         = n.UpdatedAt,
+                         Read       = n.ReadAt != null
+                     })
+                    .ToArrayAsync(cancellationToken);
+    }
 
-        Array.Reverse(notices);
-        return notices;
+    /// <summary>
+    ///     Marks notices as read on all devices. Those that the session's device may not answer for the others stay as they are, and so do unknown ones.
+    /// </summary>
+    public async Task MarkAsRead(uint userId, uint sessionId, uint[] noticeIds, CancellationToken cancellationToken)
+    {
+        if (await GetDevice(sessionId, cancellationToken) is not {} device)
+            return;
+
+        var now = time.GetUtcNow().UtcDateTime;
+        var read = await GetVisible(userId, device)
+                        .Where(n => noticeIds.Contains(n.Id) && n.ReadAt == null && (device.KnownSince == null || device.KnownSince < n.CreatedAt))
+                        .ExecuteUpdateAsync(s => s.SetProperty(n => n.ReadAt, now), cancellationToken);
+
+        if (read > 0)
+            await TellPages(userId, cancellationToken);
     }
 
     /// <summary>
@@ -81,11 +103,22 @@ public class NoticeService(NotesDbContext db, ISessionService sessions, TimeProv
             }
             else
                 await answered.ExecuteDeleteAsync(cancellationToken);
+
+            await TellPages(userId, cancellationToken);
         }
 
         logger.LogInformation("User {UserId} answered notice {NoticeId} ({Kind}, logged out: {LoggedOut}).", userId, noticeId, notice.Kind, logOut);
 
         return true;
+    }
+
+    /// <summary>
+    ///     Makes the open pages of the user load the notices again.
+    /// </summary>
+    private async Task TellPages(uint userId, CancellationToken cancellationToken)
+    {
+        await db.RaiseSyncRevision(userId, cancellationToken);
+        notifier.Notify(userId);
     }
 
     private IQueryable<NoticeDbo> GetVisible(uint userId, Device device)

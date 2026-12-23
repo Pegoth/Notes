@@ -3,7 +3,7 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.API.Models.Responses.Sync.Sub;
 
 /// <summary>
-///     Something about the account that the user should see, until it is answered on one of their devices.
+///     Something that the user should see, until it is dismissed on one of their devices.
 /// </summary>
 public class NoticeData
 {
@@ -21,4 +21,9 @@ public class NoticeData
     ///     When it happened: for a new login the device's latest one.
     /// </summary>
     public required DateTime At { get; set; }
+
+    /// <summary>
+    ///     Whether it was marked as read on one of the user's devices.
+    /// </summary>
+    public required bool Read { get; set; }
 }
