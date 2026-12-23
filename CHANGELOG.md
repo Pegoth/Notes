@@ -11,6 +11,7 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 - **Sharing links in the Android app** (web app, Android app): the page of a link has a button that opens it in the app, where you are logged in already. The app opens the links of its own server.
 - **Notifications** (server and web app): a bell in the top bar shows what the banner above the pages showed before (new logins, new passkeys, erased devices), with the number of unread ones. Each can be marked as read or dismissed, on all of your devices at once, except a login or passkey notice on a device newer than it: that device only changes it for itself.
 - **Changed** (web app): the language choice in the top bar is an icon.
+- **Fixed** (web app, Android app): a text with thousands of unclosed format tags could hold up the page or the widgets for a second or more.
 
 ## 1.17.0: server and web app (2026-12-23)
 

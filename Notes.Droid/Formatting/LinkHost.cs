@@ -123,20 +123,20 @@ public static partial class LinkHost
 
     private static string TrimClosing(string address)
     {
-        var end = address.Length;
+        // How many more closing brackets than opening ones there are: only those don't belong to the address
+        var round  = address.AsSpan().Count(')') - address.AsSpan().Count('(');
+        var square = address.AsSpan().Count(']') - address.AsSpan().Count('[');
+        var end    = address.Length;
         for (; end > 0; end--)
         {
-            var last = address[end - 1];
-            var opening = last switch
+            var isPart = address[end - 1] switch
             {
-                ')' => '(',
-                ']' => '[',
-                _   => '\0'
+                ')'      => round-- <= 0,
+                ']'      => square-- <= 0,
+                var last => !IsClosing(last)
             };
 
-            if (opening == '\0'
-                    ? !IsClosing(last)
-                    : address.AsSpan(0, end).Count(last) <= address.AsSpan().Count(opening))
+            if (isPart)
                 break;
         }
 
