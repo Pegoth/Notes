@@ -21,6 +21,7 @@
 }
 
 .vp-doc p > a > img {
+  margin: 0;
   border: 1px solid var(--vp-c-divider);
   object-fit: contain;
   /* On a phone, the widest screenshot then just fits the page */
