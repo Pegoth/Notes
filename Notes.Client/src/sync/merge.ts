@@ -182,7 +182,7 @@ export function mergeDashboard(base: DashboardFields | null, local: DashboardFie
 }
 
 /**
- * Merges a note changed on both sides since `base` (null: no common version), by the merge rules in ARCHITECTURE.md.
+ * Merges a note changed on both sides since `base` (null: no common version), by the merge rules in docs/architecture/sync.md.
  */
 export function mergeNote(base: NoteFields | null, local: NoteFields, server: NoteFields, access?: NoteAccess): NoteMergeResult {
   if (access?.shared && !(local.deleted && server.deleted)) {

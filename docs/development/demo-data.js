@@ -1,4 +1,4 @@
-// The demo data of the documentation images (DEVELOPMENT.md, "Documentation images").
+// The demo data of the documentation images (documentation.md, "Images").
 // Paste it into the browser console of the `bun dev` page (http://localhost:9853), logged in to an empty database.
 // It uses the app's own store, so it works only in `bun dev`.
 await (async () => {

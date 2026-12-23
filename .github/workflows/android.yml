@@ -47,7 +47,7 @@ jobs:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing (see DEVELOPMENT.md, Android releases)."
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret is missing (see docs/development/releases.md, Android releases)."
             exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/notes.keystore"
@@ -62,7 +62,7 @@ jobs:
           UpdaterToken: ${{ secrets.UPDATER_TOKEN }}
         run: |
           if [ -z "$UpdaterToken" ]; then
-            echo "::warning::The UPDATER_TOKEN secret is missing, so this APK can't update itself (see DEVELOPMENT.md, Android releases)."
+            echo "::warning::The UPDATER_TOKEN secret is missing, so this APK can't update itself (see docs/development/releases.md, Android releases)."
           fi
           args=()
           if [ -n "$NOTES_SERVER_URL" ]; then

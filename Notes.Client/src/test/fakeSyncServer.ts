@@ -27,7 +27,7 @@ import { isSameContent } from "@/sync/merge.ts"
 import { layoutsEqual } from "@/utils/dashboardLayout.ts"
 
 /**
- * An in-memory server with the server's sync rules (ARCHITECTURE.md), for the engine tests. Validation is left to `rejectNote`.
+ * An in-memory server with the server's sync rules (docs/architecture/sync.md), for the engine tests. Validation is left to `rejectNote`.
  */
 export class FakeSyncServer {
   revision = 0
