@@ -6,12 +6,20 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.18.0: server and web app (2026-12-23)
+
 - **Sharing notes** (server and web app): share a note with another user of your server by their user name, with the Share button in the note. They can accept, decline or ignore it, and from then on both of you see the same title and content, whoever changes it. You choose whether they can edit or only read, and can change that or stop sharing at any time. A received note is tinted and says who it is from; group, pin and order stay with each side, and so does the history, where changes of the other person show under their name. When a note is deleted or no longer shared, the other one keeps theirs and can adopt it. Settings, Sharing lists everything you share, and the people you ignore. `Sharing:MaxPeoplePerNote` limits how many people a note can be shared with (20).
 - **Links to notes** (server and web app): the Share dialog also makes links. One for users of your server lets whoever opens it accept the note, like an invitation. A public one shows only the note, to anyone and without a login: read only, on the whole screen, as the note is at that moment. A link can work only once, can end after a time you choose, and can be revoked at any time; you see how often a public one was opened. `DISABLE_PUBLIC_SHARING=true` turns public links off for the whole server, and `Sharing:MaxLinksPerNote` limits the links of a note (20).
-- **Sharing links in the Android app** (web app, Android app): the page of a link has a button that opens it in the app, where you are logged in already. The app opens the links of its own server.
+- **Sharing links in the Android app** (web app): the page of a link has a button that opens it in the app (from 1.8.0), where you are logged in already.
 - **Notifications** (server and web app): a bell in the top bar shows what the banner above the pages showed before (new logins, new passkeys, erased devices), with the number of unread ones. Each can be marked as read or dismissed, on all of your devices at once, except a login or passkey notice on a device newer than it: that device only changes it for itself.
+- **Before updating:** open pages update themselves (the sync protocol is now 7), and every device downloads its notes once again.
 - **Changed** (web app): the language choice in the top bar is an icon, with the letters of the current language on it.
-- **Fixed** (web app, Android app): a text with thousands of unclosed format tags could hold up the page or the widgets for a second or more.
+- **Fixed** (web app): a text with thousands of unclosed format tags could hold up the page for a second or more.
+
+## Android app 1.8.0 (2026-12-23)
+
+- **Sharing links:** the page of a sharing link has a button that opens it in the app, where you are logged in already. The app opens the links of its own server. Needs server 1.18.0.
+- **Fixed:** a text with thousands of unclosed format tags could hold up the widgets for a second or more.
 
 ## 1.17.0: server and web app (2026-12-23)
 
