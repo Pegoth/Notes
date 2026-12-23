@@ -84,6 +84,6 @@
 
 - `vite-plugin-pwa` generates the service worker (`registerType: "prompt"`, off in development). It precaches the shell, every chunk, the fonts and icons, and falls back to `index.html` for navigations outside `/api`, `/mcp`, `/.well-known`, `/scalar` and `/openapi`. `/api` is never cached: the local database holds the data.
 - `services/pwa.ts` owns the worker: `startServiceWorker()` (from `main.ts`, except on a `standalone` page) registers it and checks for updates when the page becomes visible and every hour; `needRefresh` and `applyUpdate()` drive `ReloadPrompt` ("New version, reload"; reloading is safe because edits are already stored).
-- On a 426, `updateOutdatedClient()` updates the worker and applies the new one without the prompt; without a worker it reloads at most once a minute, and otherwise shows `errors.ClientOutdated` once.
+- On a 426, `updateOutdatedClient()` updates the worker and applies the new one without the prompt. A page whose worker was already replaced, because another tab updated while this one was hidden, only reloads. Without a worker the page reloads at most once a minute, and otherwise shows `errors.ClientOutdated` once.
 - `services/storage.ts`: after login the page asks for persistent storage (`navigator.storage.persist()`), and the Settings Sync card shows the state, the space used and an "Ask to keep" button (hidden in the Android app, whose WebView always answers no).
 - The icons in `public/` were rendered once from `favicon.svg`; nothing generates them during the build.

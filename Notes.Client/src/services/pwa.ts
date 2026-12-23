@@ -14,6 +14,8 @@ let registration: ServiceWorkerRegistration | undefined
 let skipWaiting: (() => Promise<void>) | undefined
 // Set after a 426: take the new version as soon as it is installed, without asking
 let updateWhenReady = false
+// The worker this page was loaded from; undefined where there are no workers
+const loadedFrom = globalThis.navigator?.serviceWorker?.controller
 
 /**
  * Registers the service worker and looks for new versions when the page becomes visible and once an hour.
@@ -77,6 +79,12 @@ export async function applyUpdate() {
 export async function updateOutdatedClient(): Promise<boolean> {
   if (!("serviceWorker" in navigator) || !navigator.serviceWorker.controller) {
     return false
+  }
+
+  // Another tab has taken the new version already, so there is nothing to install: only this page is still the old one
+  if (loadedFrom && navigator.serviceWorker.controller !== loadedFrom) {
+    location.reload()
+    return true
   }
 
   const current = await navigator.serviceWorker.getRegistration()
