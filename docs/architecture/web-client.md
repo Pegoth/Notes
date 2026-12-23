@@ -11,7 +11,7 @@
 ## Session and API calls
 
 - Routes need the cached session unless they declare `meta: { public: true }`; `meta: { admin: true }` also needs `isAdmin`. The login page gets the page to go back to in its `redirect` query, which is followed only when it is a local path, and what came after a `#` as its own `#` part (`utils/loginRedirect.ts`), so a link's token isn't sent there either.
-- `meta: { standalone: true }` (`pages/public.vue`) is for visitors without an account: no top bar and menu, no sync, no service worker, nothing stored, and the language and theme of their browser (`utils/visitor.ts`). `App.vue` asks the router for the first page before it has loaded, so the top bar doesn't show for a moment either.
+- `meta: { standalone: true }` (`pages/public.vue`) is for visitors without an account: no top bar and menu, no sync, no service worker, and the language and theme of their browser (`utils/visitor.ts`). These are the initial values of the app store, so nothing is stored until the visitor uses one of the page's two switches (`LanguageMenu`, `DarkModeToggle`); from then on their choice is kept in their browser. `App.vue` asks the router for the first page before it has loaded, so the top bar doesn't show for a moment either.
 - The session store keeps `{ userId, userName, isAdmin, freshUntil }`, so the app opens the right local database offline. When online, `Auth/Me` refreshes it at start.
 - Every API call goes through `useApi()` (`services/api.ts`), one axios instance that sends `X-Notes-Client`. Its interceptor reports every failure itself and rejects with `ApiError { status?, code? }`, so callers only stop their loading state:
   - a code becomes a localized alert;

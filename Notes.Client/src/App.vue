@@ -31,7 +31,6 @@
   import { useAppStore } from "@/stores/app.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
-  import { getVisitorSettings } from "@/utils/visitor.ts"
 
   const { t } = useI18n()
   const appStore = useAppStore()
@@ -46,9 +45,8 @@
   const meta = computed(() => route.matched.length > 0 ? route.meta : router.resolve(location.pathname).meta)
 
   // Initialize settings
-  const visitor = meta.value.standalone ? getVisitorSettings() : undefined
-  theme.change(visitor?.theme ?? appStore.theme)
-  watch(() => visitor?.locale ?? appStore.locale, newLocale => {
+  theme.change(appStore.theme)
+  watch(() => appStore.locale, newLocale => {
     if (newLocale) {
       document.documentElement.lang = newLocale
       locale.current.value = newLocale

@@ -2,15 +2,17 @@
 import { defineStore } from "pinia"
 import { defaultLanguage, type SupportedLanguages } from "@/plugins/i18n.ts"
 import { cardHeight, cardWidth } from "@/utils/cardSize.ts"
+import { getVisitorSettings } from "@/utils/visitor.ts"
 
 // How the notes list shows its notes: a grid of cards that are all the same size, one full-width column of whole notes, or the layout of a dashboard
 export type NotesViewMode = "card" | "continuous" | "dashboard"
 
 export const useAppStore = defineStore("app", {
   state: () => ({
-    isDarkMode: false,
+    // Only visiting a public page stores nothing: these are initial values, which are first stored with the visitor's own choice, and what is stored wins
+    isDarkMode: getVisitorSettings()?.theme === "dark",
     isDrawerOpen: undefined as boolean | undefined,
-    locale: defaultLanguage as SupportedLanguages,
+    locale: (getVisitorSettings()?.locale ?? defaultLanguage) as SupportedLanguages,
     notesView: "card" as NotesViewMode,
     // The card view's card size in CSS pixels: the least width of the columns, and the height of every card
     cardWidth: cardWidth.default,

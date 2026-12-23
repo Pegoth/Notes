@@ -4,7 +4,7 @@
       <v-btn
         :aria-label="t('share')"
         :color="sharing ? 'primary' : undefined"
-        :icon="sharing ? 'mdi-share-variant' : 'mdi-share-variant-outline'"
+        icon="mdi-share-variant-outline"
         v-bind="mergeProps($attrs, tooltipProps ?? {})"
         @click="visible = true"
       />

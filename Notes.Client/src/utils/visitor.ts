@@ -15,10 +15,10 @@ export function getVisitorLanguage(languages: readonly string[]) {
 }
 
 /**
- * The language and the theme of someone who only visits a public page: those of their browser, unless they have used the app in it.
+ * The language and the theme that a public link's page starts with: those of the visitor's browser. Undefined on the app's own pages.
  */
 export function getVisitorSettings() {
-  if (localStorage.getItem("app") !== null) {
+  if (!/^\/public\/?$/i.test(globalThis.location?.pathname ?? "")) {
     return
   }
 
