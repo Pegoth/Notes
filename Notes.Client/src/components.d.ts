@@ -55,6 +55,7 @@ declare module 'vue' {
     NoteSlider: typeof import('./components/NoteSlider.vue')['default']
     NotesView: typeof import('./components/NotesView.vue')['default']
     NotificationBell: typeof import('./components/NotificationBell.vue')['default']
+    OpenInAppButton: typeof import('./components/OpenInAppButton.vue')['default']
     PageTitle: typeof import('./components/PageTitle.vue')['default']
     PasskeyAddDialog: typeof import('./components/PasskeyAddDialog.vue')['default']
     PasswordField: typeof import('./components/PasswordField.vue')['default']

@@ -11,7 +11,11 @@
 
       <!-- Whose note it is shows only after the login -->
       <v-card v-else-if="!sessionStore.isLoggedIn" prepend-icon="mdi-share-variant-outline" :title="t('title')">
-        <v-card-text>{{ t("logInText") }}</v-card-text>
+        <v-card-text>
+          <p>{{ t("logInText") }}</p>
+          <OpenInAppButton v-if="token" class="mt-4" :token="token" />
+        </v-card-text>
+
         <v-divider />
 
         <v-card-actions>
@@ -42,6 +46,7 @@
             <p class="mt-4">{{ t(offer.canEdit ? "canEdit" : "readOnly") }}</p>
             <p v-if="offer.expiresAt" class="mt-2">{{ t("until", { date: d(new Date(offer.expiresAt), "shortDateTime") }) }}</p>
             <p v-if="offer.singleUse" class="mt-2">{{ t("once") }}</p>
+            <OpenInAppButton v-if="token" class="mt-4" :token="token" />
           </template>
         </v-card-text>
 

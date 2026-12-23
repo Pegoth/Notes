@@ -11,6 +11,7 @@ public static class MessageTypes
     public const string SyncNow            = "syncNow";
     public const string OpenNote           = "openNote";
     public const string OpenGroup          = "openGroup";
+    public const string OpenShare          = "openShare";
     public const string DeviceTokenInvalid = "deviceTokenInvalid";
     public const string Back               = "back";
     #endregion
@@ -98,6 +99,16 @@ public sealed class OpenMessage
     public required string Type { get; set; }
 
     public required Guid Id { get; set; }
+}
+
+/// <summary>
+///     openShare (the browser handed a sharing link over).
+/// </summary>
+public sealed class OpenShareMessage
+{
+    public string Type { get; set; } = MessageTypes.OpenShare;
+
+    public required string Token { get; set; }
 }
 
 /// <summary>

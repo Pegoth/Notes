@@ -194,6 +194,12 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                 NotesJsonContext.Default.OpenMessage);
 
     /// <summary>
+    ///     Opens a sharing link in the loaded page.
+    /// </summary>
+    public void PostOpenShare(string token)
+        => Post(new() { Token = token }, NotesJsonContext.Default.OpenShareMessage);
+
+    /// <summary>
     ///     Back while the note dialog is open: the page closes it.
     /// </summary>
     public void PostBack()

@@ -38,6 +38,10 @@
     <ItemGroup>
         <None Include="..\Notes.Client\src\sync\keys.cases.json" Link="keys.cases.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
+    <!-- The sharing links that the app opens -->
+    <ItemGroup>
+        <Compile Include="..\Notes.Droid\ShareLink.cs" Link="Droid\ShareLink.cs" />
+    </ItemGroup>
     <!-- The app's choice of the release to offer -->
     <ItemGroup>
         <Compile Include="..\Notes.Droid\Update\UpdateSelection.cs" Link="Droid\UpdateSelection.cs" />
