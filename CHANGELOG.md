@@ -6,6 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Live updates** (server and web app): while Notes is open on several devices, a change made on one shows on the others at once instead of within a minute. Logging out or erasing a device that has Notes open works at once too. A reverse proxy must not hold back `/api/Sync/Events`; nginx needs no setting for it.
+- **The pause before a change is sent** (server) is the new setting `Sync:SendAfterMilliseconds` (`Sync__SendAfterMilliseconds` as an environment variable): 1500 by default as before, and from 250 to 60000.
+- **Changed** (web app): the sync icon no longer flickers with every short sync.
+
 ## 1.16.1: server and web app (2026-12-22)
 
 - **Changed** (web app): the two buttons of the login page have the same width and stand under each other.

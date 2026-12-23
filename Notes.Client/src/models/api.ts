@@ -390,6 +390,10 @@ export interface SessionData {
 
 export type SessionKind = "Web" | "App" | "Device" | "Connector";
 
+export interface SyncEventData {
+    revision: number;
+}
+
 export interface SyncPullResponse {
     cursor: number;
     full: boolean;
@@ -397,6 +401,7 @@ export interface SyncPullResponse {
     notes: NoteData[];
     dashboards: DashboardData[];
     notices: NoticeData[];
+    sendAfterMilliseconds: number;
 }
 
 export interface SyncPushRequest {

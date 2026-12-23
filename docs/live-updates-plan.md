@@ -7,9 +7,14 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 | Step | State |
 |---|---|
 | P27.1 server: the setting and the connection | done |
-| P27.2 web app: the connection | open |
+| P27.2 web app: the connection | done |
 | P27.3 web app: the open editor | open |
 | P27.4 finish | open |
+
+**Known so far:**
+- On the dev stack a change shows on another open page about 50 ms after the pause (measured in the page itself).
+- The connection ends at once when the server stops, so it doesn't hold up a stop.
+- With a short pause the icon also flipped between "waiting" and "synced" on the device where someone types slowly (46 changes in 10 seconds at 250 ms). So it now goes back to "synced" only after a second without another edit, which the plan didn't mention.
 
 ## Context
 

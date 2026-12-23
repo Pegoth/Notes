@@ -1,6 +1,6 @@
 import Dexie from "dexie"
 import { v7 as uuidv7 } from "uuid"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { addDashboard, addGroup, addNote, editDashboard, editNote, MetaKeys, type NoteRecord, NotesDatabase, removeDashboard, removeGroup, removeNote } from "@/db/database.ts"
 import { ApiError } from "@/services/apiError.ts"
 import { FakeSyncClient, FakeSyncServer } from "@/test/fakeSyncServer.ts"
@@ -266,6 +266,84 @@ describe("SyncEngine", () => {
     expect(onA).toEqual(await order(b.db))
     expect(new Set(onA.map(([, key]) => key)).size).toBe(3)
     expect(onA.every(([id, key, dirty]) => dirty === 0 && server.notes.get(id as string)!.sortKey === key)).toBe(true)
+  })
+
+  it("syncs when the server announces another revision, but not for its own changes", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    // b is there already
+    b.client.pulls = 0
+    await b.engine.announce(server.revision)
+    expect(b.client.pulls).toBe(0)
+
+    await editNote(a.db, id, { title: "Remote" })
+    await a.engine.run()
+    await b.engine.announce(server.revision)
+    expect(await b.db.notes.get(id)).toMatchObject({ title: "Remote" })
+    expect(b.client.pulls).toBe(1)
+
+    // The server tells everyone, also the device that made the change, and maybe before its run is over
+    a.client.pulls = 0
+    await editNote(a.db, id, { title: "Own" })
+    let announced: Promise<void> | undefined
+    a.client.afterPush = async() => {
+      announced = a.engine.announce(server.revision)
+    }
+    await a.engine.run()
+    await announced
+    expect(a.client.pulls).toBe(1)
+
+    // Many at once need one run
+    await Promise.all([b.engine.announce(server.revision - 1), b.engine.announce(server.revision), b.engine.announce(server.revision)])
+    expect(await b.db.notes.get(id)).toMatchObject({ title: "Own" })
+    expect(b.client.pulls).toBe(2)
+  })
+
+  it("follows an announcement of a restored database, and one that comes while it waits to retry", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+
+    // Behind the cursor
+    server.revision = 0
+    a.client.pulls = 0
+    await a.engine.announce(0)
+    expect(a.client.pulls).toBe(1)
+
+    // The last run failed, so there may be something to send, whatever the revision is
+    await editNote(a.db, id, { title: "Local" })
+    a.client.offline = true
+    expect(await a.engine.run()).toBe(false)
+    a.client.offline = false
+    await a.engine.announce(0)
+    expect(server.notes.get(id)!.title).toBe("Local")
+    expect(a.states.at(-1)).toEqual({ status: "idle" })
+
+    a.engine.stop()
+    a.client.pulls = 0
+    await a.engine.announce(999)
+    expect(a.client.pulls).toBe(0)
+  })
+
+  it("sends an edit after the server's pause", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const wait = vi.spyOn(globalThis, "setTimeout")
+    const pauses = () => wait.mock.calls.map(([, delay]) => delay).filter(delay => delay === 1500 || delay === 700)
+
+    try {
+      a.engine.schedule()
+      server.sendAfterMilliseconds = 700
+      await a.engine.run()
+      a.engine.schedule()
+      expect(pauses()).toEqual([1500, 700])
+    } finally {
+      wait.mockRestore()
+    }
   })
 
   it("keeps server changes to a note open in the editor until it closes", async() => {

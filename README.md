@@ -38,6 +38,8 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/settings-sync.png"><img src="images/settings-sync.png" alt="The sync status in Settings" height="100"></a></p>
 
+- **Live on all open devices:** while Notes is open on several devices, a change made on one shows on the others about two seconds later, wherever it was made: ticks, text, order, groups, dashboards, and what a connected AI app does. The server's owner can shorten the pause before a change is sent (`Sync:SendAfterMilliseconds`).
+
 - **History:** every change to notes and groups is kept in versions, like commits that make themselves: what a device changes within a few minutes is one version, with everything it did. The History page shows them on a timeline and marks added and removed text, moves between groups, pins and renames. It undoes a single change while keeping later edits, restores the parts you pick of an earlier version, and brings deleted notes and groups back. It works offline too.
 
   <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-groups.png"><img src="images/history-groups.png" alt="A version with a renamed and a deleted group, a moved and a pinned note" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a> <a href="images/history-restore.png"><img src="images/history-restore.png" alt="Picking what to restore of an earlier version" height="160"></a></p>
@@ -202,7 +204,7 @@ The server also has a few fixed rate limits: 30 requests a second per signed-in 
 
 ## The web app
 
-Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced every minute while the page is visible, shortly after each edit, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
+Open the server's address in a browser and log in. The page is a progressive web app: the browser can install it, and once it has loaded it also starts without a network. Notes are kept in the browser's IndexedDB, per user, and synced shortly after each edit, as soon as something changes on another device while the page is visible, and whenever the page comes back online or into view. Logging out deletes the local copy (after a last sync).
 
 History shows what changed: a timeline of dots at the top, one for each version, coloured by device, with the newest on the right. A version holds everything a device changed in one go, in any number of notes and groups: changes less than 10 minutes apart belong together (`History:MergeWithinMinutes`), until another device changes something or you delete what you just edited. Creating, editing, ticking, moving to another group, pinning, renaming, hiding and deleting all count; the order of notes and groups, and collapsed entries, don't.
 

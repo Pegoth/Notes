@@ -57,6 +57,8 @@ vi.mock("@/services/native.ts", () => ({
   }
 }))
 
+vi.mock("@/services/syncEvents.ts", () => ({ openSyncEvents: () => () => {} }))
+
 const stored = new Map<string, string>()
 
 beforeEach(() => {
