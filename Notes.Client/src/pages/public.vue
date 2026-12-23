@@ -18,13 +18,8 @@
       </template>
     </v-empty-state>
 
-    <v-card
-      v-else-if="note"
-      class="public-note__card"
-      tag="main"
-      variant="outlined"
-    >
-      <div class="public-note__content">
+    <div v-else-if="note" class="public-note__page">
+      <v-card class="public-note__card" tag="main" variant="outlined">
         <v-alert
           v-if="usedUp"
           class="mb-4"
@@ -39,8 +34,8 @@
         <div v-if="note.type === 'Text'" class="public-note__text"><FormattedText :text="note.text ?? ''" /></div>
         <ChecklistPreview v-else v-model:items="items" readonly />
         <div v-if="isEmpty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
-      </div>
-    </v-card>
+      </v-card>
+    </div>
 
     <!-- Asked first, so nothing that only looks at the link uses it up -->
     <v-empty-state v-else-if="asked" icon="mdi-numeric-1-circle-outline" :text="t('onceText')" :title="t('onceTitle')">
@@ -140,15 +135,16 @@
     flex: none;
   }
 
-  .public-note__card {
+  /* Scrolls below the switches, so the border always goes around the whole note */
+  .public-note__page {
     flex: 1 1 0;
-    margin: 0 8px 8px;
     min-height: 0;
     overflow-y: auto;
+    padding: 0 8px 8px;
   }
 
   /* Lines that go across a wide screen are hard to read */
-  .public-note__content {
+  .public-note__card {
     margin: 0 auto;
     max-width: 960px;
     padding: 16px 16px 48px;
