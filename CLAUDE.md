@@ -51,10 +51,9 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Status
 
-- **Released:** server and web app 1.17.0 (`v1.17.0` on `2a47210`, 2026-12-23); Android app 1.7.0 (`android-v1.7.0` on `a19bcab`, 2026-12-22).
-- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. It runs 1.17.0 since 2026-12-23 (updated by the user), with `Sync__SendAfterMilliseconds` at 500 (the default stays 1500, as the user wants). Updating it is up to the user, and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template).
-- **Done on `dev`, not released (2026-12-23):** P28, sharing notes and the notification bell: server and web app 1.18.0 and Android app 1.8.0, both minor versions, which are raised at the release. It has a migration that only adds, and protocol 7. The user doesn't want it released yet (2026-12-23). Before the update, `/data` is backed up with the container stopped.
-- **The docs site** is on `dev` since 2026-12-23 and not published yet: the first merge into `master` does that, once the user has set Settings → Pages → Source to "GitHub Actions" on GitHub.
+- **Released:** server and web app 1.18.0 (`v1.18.0`) and Android app 1.8.0 (`android-v1.8.0`), both on `460ff38` (2026-12-23): sharing notes and the notification bell (P28).
+- **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. It runs 1.17.0 since 2026-12-23 (updated by the user), with `Sync__SendAfterMilliseconds` at 500 (the default stays 1500, as the user wants). Updating it is up to the user, and so is turning on AI apps there (`Mcp__Enabled` and `Mcp__PublicUrl` in its template). The update to 1.18.0 is still to come: it has a migration (which only adds) and protocol 7, so `/data` is backed up first, with the container stopped.
+- **The docs site** is published since 2026-12-23: https://pegoth.github.io/Notes/.
 - **Checks:** `docs/internal/release-checks.md` says what was checked for each release and what wasn't, what is known to work in real environments, and what the phases (P1–P28) in commit messages were.
 - **Open questions:** the default of `History:KeepVersions` (1000), to be settled with the user once real history builds up; it is configurable per server (`History__KeepVersions`). Since 1.11.0 it counts whole versions (dots), so 1000 reach further back than before. Since notes can be shared, two people who edit the same note in turns make a version with every turn, which uses the kept versions up faster; if that matters, consider a limit per note or merging one's own versions across another author's.
 
