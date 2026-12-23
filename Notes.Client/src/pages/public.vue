@@ -3,6 +3,13 @@
 
   <!-- What a public link shows to anyone: only the note, on the whole screen. Nothing of it is saved. -->
   <div class="public-note">
+    <v-toolbar class="public-note__bar" color="transparent" density="compact" tag="header">
+      <template #append>
+        <LanguageMenu />
+        <DarkModeToggle />
+      </template>
+    </v-toolbar>
+
     <v-empty-state v-if="gone" icon="mdi-link-off" :text="t('goneText')" :title="t('goneTitle')" />
 
     <v-empty-state v-else-if="failed" icon="mdi-cloud-off-outline" :text="t('failed')">
@@ -14,9 +21,8 @@
     <v-card
       v-else-if="note"
       class="public-note__card"
-      flat
       tag="main"
-      tile
+      variant="outlined"
     >
       <div class="public-note__content">
         <v-alert
@@ -128,8 +134,15 @@
     min-height: 0;
   }
 
+  .public-note__bar {
+    --language-menu-behind: rgb(var(--v-theme-background));
+
+    flex: none;
+  }
+
   .public-note__card {
     flex: 1 1 0;
+    margin: 0 8px 8px;
     min-height: 0;
     overflow-y: auto;
   }
@@ -138,14 +151,14 @@
   .public-note__content {
     margin: 0 auto;
     max-width: 960px;
-    padding: 24px 16px 48px;
+    padding: 16px 16px 48px;
   }
 
   .public-note__title {
     font-size: 1.5rem;
     font-weight: 500;
     line-height: 1.3;
-    margin-bottom: 16px;
+    margin: 0 0 16px;
     overflow-wrap: anywhere;
   }
 

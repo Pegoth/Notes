@@ -31,7 +31,7 @@ There are two kinds:
 
 - A link can work **only once**, and can end like an invitation. A public one that works only once first asks, so that the preview in a chat app doesn't use it up.
 - **Revoke** a link and it stops working at once. People who accepted a note with it keep it, until you stop sharing with them.
-- **Anyone who has a public link can read the note** and pass the link on. The page doesn't say whose note it is.
+- **Anyone who has a public link can read the note** and pass the link on. The page doesn't say whose note it is. It follows the language and theme of the visitor's browser, and both can be changed at its top right.
 - On a phone, the page of a link for users has a button that opens it in the [Android app](android-app.md).
 
 ## Everything you share

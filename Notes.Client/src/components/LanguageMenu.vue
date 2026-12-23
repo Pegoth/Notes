@@ -38,8 +38,8 @@
 
 <style scoped>
   .language-menu__badge :deep(.v-badge__badge) {
-    /* A gap in the bar's colour, because the globe is white too */
-    box-shadow: 0 0 0 2px rgb(var(--v-theme-primary));
+    /* A gap in the colour behind it, which is the top bar's unless the page sets another: the globe can be white too */
+    box-shadow: 0 0 0 2px var(--language-menu-behind, rgb(var(--v-theme-primary)));
     /* The dark theme's blue is too light on white */
     color: #0d47a1;
     font-size: 0.6875rem;
