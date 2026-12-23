@@ -301,6 +301,7 @@ public class SharingTests
     {
         await using var factory = new NotesApiFactory();
         var (owner, anna, noteId, annaNoteId, _) = await Share(factory);
+        factory.Clock.Advance(TimeSpan.FromMinutes(1));
         await anna.Push(notes: [Changes.Note(annaNoteId, (await anna.GetNote(annaNoteId)).Revision, deleted: true)]);
 
         var note = await owner.GetNote(noteId);
@@ -372,6 +373,7 @@ public class SharingTests
         var waiting = await AddNote(owner, "Waiting");
         await owner.Invite(waiting, "anna");
         await anna.Pull(0);
+        factory.Clock.Advance(TimeSpan.FromSeconds(10));
 
         Assert.Equal(HttpStatusCode.NoContent, (await owner.Delete($"/api/Admin/Users/{await GetUserId(factory, "anna")}")).StatusCode);
         Assert.Null((await owner.GetNote(noteId)).Sharing);
