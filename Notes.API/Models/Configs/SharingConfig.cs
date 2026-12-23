@@ -1,3 +1,5 @@
+using Notes.API.Utils;
+
 namespace Notes.API.Models.Configs;
 
 /// <summary>
@@ -14,6 +16,18 @@ public class SharingConfig
     ///     How many links a note can have.
     /// </summary>
     public int? MaxLinksPerNote { get; set; }
+
+    /// <summary>
+    ///     Whether notes can be shown to anyone through a public link. Off when the environment variable <c>DISABLE_PUBLIC_SHARING</c> says so
+    ///     (<see cref="ReadPublicDisabled" />). It isn't read from this section.
+    /// </summary>
+    public bool PublicEnabled { get; private set; } = true;
+
+    /// <summary>
+    ///     Applies the value of <c>DISABLE_PUBLIC_SHARING</c>.
+    /// </summary>
+    public void ReadPublicDisabled(string? value)
+        => PublicEnabled = !EnvironmentSwitch.IsOn("DISABLE_PUBLIC_SHARING", value);
 
     public void Validate()
     {

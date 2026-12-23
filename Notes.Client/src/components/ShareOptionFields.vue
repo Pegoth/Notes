@@ -1,7 +1,8 @@
 <template>
-  <!-- What someone may do with a shared note, and how long the invitation is open -->
+  <!-- What someone may do with a shared note, and how long the invitation or the link is open -->
   <div class="share-options">
     <v-select
+      v-if="!withoutRight"
       v-model="canEdit"
       density="comfortable"
       hide-details
@@ -17,7 +18,7 @@
         density="comfortable"
         hide-details
         :items="choices"
-        :label="t('end')"
+        :label="t(link ? 'linkEnd' : 'end')"
         prepend-inner-icon="mdi-clock-outline"
         variant="outlined"
       />
@@ -59,6 +60,10 @@
     expiresAt?: string | null
     // Someone who accepted keeps the note until the sharing is stopped
     withoutEnd?: boolean
+    // It is a link rather than an invitation
+    link?: boolean
+    // A public link is always read only
+    withoutRight?: boolean
   }>()
 
   const { t, d } = useI18n()
@@ -105,6 +110,7 @@
   "edit": "Can edit",
   "read": "Read only",
   "end": "Invitation ends",
+  "linkEnd": "Link ends",
   "until": "On {date}",
   "never": "Never",
   "inDays": "In 1 day | In {n} days",
@@ -123,6 +129,7 @@
   "edit": "Szerkesztheti",
   "read": "Csak olvashatja",
   "end": "A meghívás lejár",
+  "linkEnd": "A hivatkozás lejár",
   "until": "Ekkor: {date}",
   "never": "Soha",
   "inDays": "1 nap múlva | {n} nap múlva",

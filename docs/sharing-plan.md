@@ -9,7 +9,7 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 | P28.1 the bell and the language icon | done (2026-12-23) |
 | P28.2 server: sharing with people | done (2026-12-23) |
 | P28.3 web app: sharing with people | done (2026-12-23) |
-| P28.4 links and the public page | not started |
+| P28.4 links and the public page | done (2026-12-23) |
 | P28.5 Android app: opening sharing links | not started |
 | P28.6 finish | not started |
 
@@ -217,7 +217,7 @@ After approval this plan goes into the repo as `docs/sharing-plan.md` with a Pro
 ## How it is checked
 
 - **The existing sync tests must pass unchanged**, because this touches the code that saves every note.
-- **Server tests** (`SharingTests.cs`, `PublicLinkTests.cs`, and more in the notice, history, AI app, admin and maintenance tests):
+- **Server tests** (`SharingTests.cs`, `ShareLinkTests.cs`, and more in the notice, history, AI app, admin and maintenance tests):
   - every row of the tables above, and equal content on all sides after mixed edits of three users;
   - unknown and ignoring users give A exactly the same answers as waiting ones;
   - B never gets A's groups, devices, earlier versions or ids, and a public link gives only the title and content;

@@ -35,7 +35,15 @@
         </Tooltip>
       </div>
 
-      <ShareList :disabled="!online" :people="note.people" @changed="load" />
+      <ShareList v-if="note.people.length > 0" :disabled="!online" :people="note.people" @changed="load" />
+
+      <ShareLinkList
+        v-if="note.links.length > 0"
+        :disabled="!online"
+        :links="note.links"
+        :public-links="shares.publicLinks"
+        @changed="load"
+      />
     </template>
 
     <ShareDialog v-if="openId" v-model="dialogVisible" :note-id="openId" />
@@ -84,9 +92,11 @@
   // In the order of the notes. One that this device hasn't pulled yet comes last, without its title
   const notes = computed(() => {
     const people = Map.groupBy(shares.value?.people ?? [], share => share.noteId)
-    const here = notesStore.liveNotes.filter(note => people.has(note.id)).map(note => ({ id: note.id, title: note.title.trim(), isHere: true, people: people.get(note.id)! }))
-    const ids = new Set(here.map(note => note.id))
-    return [...here, ...[...people].filter(([id]) => !ids.has(id)).map(([id, list]) => ({ id, title: "", isHere: false, people: list }))]
+    const links = Map.groupBy(shares.value?.links ?? [], link => link.noteId)
+    const missing = new Set([...people.keys(), ...links.keys()])
+    const here = notesStore.liveNotes.filter(note => missing.delete(note.id)).map(note => ({ id: note.id, title: note.title.trim(), isHere: true }))
+    return [...here, ...[...missing].map(id => ({ id, title: "", isHere: false }))]
+      .map(note => ({ ...note, people: people.get(note.id) ?? [], links: links.get(note.id) ?? [] }))
   })
 
   function open(noteId: string) {
@@ -133,13 +143,13 @@
 <i18n lang="json" locale="en">
 {
   "title": "Notes you share",
-  "subtitle": "Who has them, and what they may do",
+  "subtitle": "With whom, and the links to them",
   "offline": "You are offline. What you share shows again once there is a connection.",
   "loadFailed": "What you share couldn't be loaded.",
   "empty": "You don't share any note. Open one and use its Share button.",
   "untitled": "Untitled note",
-  "share": "Share with someone else",
-  "shareOf": "Share “{note}” with someone else",
+  "share": "Share with others",
+  "shareOf": "Share “{note}” with others",
   "ignored": "Ignored users",
   "ignoredText": "Their invitations don't reach you, and they aren't told",
   "noneIgnored": "You don't ignore anyone.",
@@ -152,7 +162,7 @@
 <i18n lang="json" locale="hu">
 {
   "title": "Megosztott jegyzetei",
-  "subtitle": "Kiknél vannak meg, és mit tehetnek velük",
+  "subtitle": "Kikkel osztja meg őket, és milyen hivatkozásokkal",
   "offline": "Nincs kapcsolat. Amint lesz, újra megjelenik, mit osztott meg.",
   "loadFailed": "Nem sikerült betölteni, mit osztott meg.",
   "empty": "Nem oszt meg egy jegyzetet sem. Nyisson meg egyet, és használja a Megosztás gombját.",

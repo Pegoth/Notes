@@ -83,6 +83,8 @@ declare module 'vue' {
     SharedByLabel: typeof import('./components/SharedByLabel.vue')['default']
     ShareDialog: typeof import('./components/ShareDialog.vue')['default']
     SharedNoteBar: typeof import('./components/SharedNoteBar.vue')['default']
+    ShareLinkForm: typeof import('./components/ShareLinkForm.vue')['default']
+    ShareLinkList: typeof import('./components/ShareLinkList.vue')['default']
     ShareList: typeof import('./components/ShareList.vue')['default']
     ShareOptionFields: typeof import('./components/ShareOptionFields.vue')['default']
     ShareOptionsDialog: typeof import('./components/ShareOptionsDialog.vue')['default']

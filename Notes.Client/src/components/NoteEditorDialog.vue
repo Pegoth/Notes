@@ -153,7 +153,7 @@
             v-else
             :items="model.items ?? []"
             :movable="movable"
-            :note-id="noteId ?? ''"
+            :note-id="noteId"
             :readonly="readOnly"
             @drag="dragging = $event"
           />

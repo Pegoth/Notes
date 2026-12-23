@@ -66,7 +66,9 @@ var passkeysConfig = builder.Configuration.GetSection("Passkeys").Get<PasskeysCo
 passkeysConfig.ReadDisabled(builder.Configuration.GetValue<string?>("DISABLE_PASSKEYS"));
 passkeysConfig.Validate();
 
+// Public links are on unless the environment variable turns them off
 var sharingConfig = builder.Configuration.GetSection("Sharing").Get<SharingConfig>() ?? new();
+sharingConfig.ReadPublicDisabled(builder.Configuration.GetValue<string?>("DISABLE_PUBLIC_SHARING"));
 sharingConfig.Validate();
 builder.Services.AddSingleton(sharingConfig);
 

@@ -66,7 +66,6 @@
   import type { MeResponse, PasskeyAnswerData } from "@/models/api.ts"
   import type { NativeInfo } from "@/services/native.ts"
   import type { SubmitEventPromise } from "vuetify"
-  import { getLoginRedirect } from "@/router"
   import { useApi } from "@/services/api.ts"
   import { ApiError } from "@/services/apiError.ts"
   import { confirmErase } from "@/services/erase.ts"
@@ -76,6 +75,7 @@
   import { useAppStore } from "@/stores/app.ts"
   import { useSessionStore } from "@/stores/session.ts"
   import { useSyncStore } from "@/stores/sync.ts"
+  import { getLoginRedirect } from "@/utils/loginRedirect.ts"
 
   definePage({
     meta: { public: true }
@@ -161,7 +161,7 @@
       void requestPersistentStorage()
       // The first sync fills the local data before the notes are shown; a failure is retried in the background
       await syncStore.start(me.userId)
-      await router.replace(getLoginRedirect(route.query.redirect))
+      await router.replace(getLoginRedirect(route.query.redirect, route.hash))
     } catch(error) {
       if (!(error instanceof ApiError)) throw error
 

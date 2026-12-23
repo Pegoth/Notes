@@ -183,6 +183,9 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `RESET_TWO_FACTOR` | – | A user name whose two-factor authentication is turned off at startup, for an admin who can't log in any more (see [below](#two-factor-authentication)). Remove it afterwards. |
 | `RESET_PASSWORD` | – | A user name whose password is set to `DEFAULT_PASS` at startup, for an only admin who forgot it (see [above](#forgotten-passwords)). Remove it afterwards. |
 | `DISABLE_PASSKEYS` | – | `true` turns [passkeys](#passkeys-on-your-server) off for everyone. |
+| `DISABLE_PUBLIC_SHARING` | – | `true` turns public links to notes off for everyone. Those that exist stop working until the variable is removed. |
+| `Sharing:MaxPeoplePerNote` | 20 | How many people one note can be shared with, open invitations included. A lower value ends nothing that is shared already. |
+| `Sharing:MaxLinksPerNote` | 20 | How many links one note can have. |
 | `Auth:CookieName` | `__Host-notes_session` | The session cookie's name. |
 | `Auth:WebSessionDays`, `AppSessionDays`, `DeviceSessionDays`, `ConnectorSessionDays` | 30, 180, 365, 180 | Session lifetimes for browsers, the Android app, its widgets and connected AI apps. Each use extends them. |
 | `Auth:ReauthenticationMinutes` | 10 | How long after entering the password or a two-factor code, or using a passkey, the admin pages stay open and AI apps can be connected. |

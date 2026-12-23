@@ -428,7 +428,7 @@
     "until": "You can accept it until {date}."
   },
   "ShareAccepted": {
-    "title": "Invitation accepted",
+    "title": "Note accepted",
     "text": "{name} accepted “{note}”."
   },
   "ShareDeclined": {
@@ -526,7 +526,7 @@
     "until": "Eddig fogadhatja el: {date}."
   },
   "ShareAccepted": {
-    "title": "Meghívás elfogadva",
+    "title": "Jegyzet elfogadva",
     "text": "{name} elfogadta ezt a jegyzetet: „{note}”."
   },
   "ShareDeclined": {

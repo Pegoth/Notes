@@ -1,4 +1,5 @@
 using System.Net;
+using Notes.API.Models.Responses.Public;
 using Notes.API.Models.Responses.Shares;
 using Notes.API.Models.Responses.Shares.Sub;
 using Notes.API.Models.Responses.Sync.Sub;
@@ -63,6 +64,79 @@ public static class SharingExtensions
 
         public async Task StopSharing(uint id)
             => Assert.Equal(HttpStatusCode.NoContent, (await client.Delete($"/api/Shares/People/{id}")).StatusCode);
+
+        public Task<HttpResponseMessage> CreateLinkRaw
+        (
+            Guid      noteId,
+            bool      isPublic  = false,
+            bool      canEdit   = true,
+            bool      singleUse = false,
+            DateTime? expiresAt = null
+        )
+            => client.PostJson("/api/Shares/Links",
+                               new
+                               {
+                                   noteId,
+                                   isPublic,
+                                   canEdit,
+                                   singleUse,
+                                   expiresAt
+                               });
+
+        public async Task<ShareLinkData> CreateLink
+        (
+            Guid      noteId,
+            bool      isPublic  = false,
+            bool      canEdit   = true,
+            bool      singleUse = false,
+            DateTime? expiresAt = null
+        )
+        {
+            var response = await client.CreateLinkRaw(noteId, isPublic, canEdit, singleUse, expiresAt);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.ReadJson<ShareLinkData>();
+        }
+
+        public async Task RevokeLink(uint id)
+            => Assert.Equal(HttpStatusCode.NoContent, (await client.Delete($"/api/Shares/Links/{id}")).StatusCode);
+
+        public Task<HttpResponseMessage> GetLinkOfferRaw(string token)
+            => client.PostJson("/api/Shares/Link", new { token });
+
+        public async Task<ShareLinkOfferResponse> GetLinkOffer(string token)
+        {
+            var response = await client.GetLinkOfferRaw(token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.ReadJson<ShareLinkOfferResponse>();
+        }
+
+        public Task<HttpResponseMessage> AcceptLinkRaw(string token)
+            => client.PostJson("/api/Shares/Link/Accept", new { token });
+
+        /// <summary>
+        ///     Accepts a link, and returns the id of the user's note.
+        /// </summary>
+        public async Task<Guid> AcceptLink(string token)
+        {
+            var response = await client.AcceptLinkRaw(token);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return (await response.ReadJson<ShareAcceptResponse>()).NoteId;
+        }
+
+        public Task<HttpResponseMessage> OpenPublicLinkRaw(string token, bool useUp = false)
+            => client.PostJson("/api/Public/Note",
+                               new
+                               {
+                                   token,
+                                   useUp
+                               });
+
+        public async Task<PublicNoteResponse> OpenPublicLink(string token, bool useUp = false)
+        {
+            var response = await client.OpenPublicLinkRaw(token, useUp);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.ReadJson<PublicNoteResponse>();
+        }
 
         public Task<SharesResponse> GetShares()
             => client.GetJson<SharesResponse>("/api/Shares");

@@ -179,7 +179,7 @@ public class LinkedNotesService(NotesDbContext db, VersionRecorder versions, ISy
     /// </summary>
     /// <param name="user">Who gets the notice.</param>
     /// <param name="kind">What happened.</param>
-    /// <param name="userName">The other user.</param>
+    /// <param name="userName">The other user, or null when nobody knows who it was.</param>
     /// <param name="noteTitle">The note's title.</param>
     /// <param name="noteId">The note of who gets the notice.</param>
     /// <param name="share">The sharing that the notice's buttons need. The notice is deleted with it.</param>
@@ -187,7 +187,7 @@ public class LinkedNotesService(NotesDbContext db, VersionRecorder versions, ISy
     (
         PushState  user,
         NoticeKind kind,
-        string     userName,
+        string?    userName,
         string     noteTitle,
         Guid?      noteId = null,
         ShareDbo?  share  = null

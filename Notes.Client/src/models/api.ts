@@ -382,6 +382,29 @@ export interface PasskeysResponse {
     passkeys: PasskeyData[];
 }
 
+export interface PublicItemData {
+    text: string;
+    checked: boolean;
+    children: PublicItemData[];
+}
+
+export interface PublicNoteData {
+    type: NoteType;
+    title: string;
+    text?: string | null;
+    items?: PublicItemData[] | null;
+}
+
+export interface PublicNoteRequest {
+    token: string;
+    useUp: boolean;
+}
+
+export interface PublicNoteResponse {
+    singleUse: boolean;
+    note?: PublicNoteData | null;
+}
+
 export interface ReauthenticateRequest {
     password?: string | null;
     code?: string | null;
@@ -442,8 +465,45 @@ export interface SharedByData {
 
 export type ShareEndReason = "Stopped" | "Deleted" | "AccountDeleted";
 
+export interface ShareLinkCreateRequest {
+    noteId: string;
+    isPublic: boolean;
+    canEdit: boolean;
+    singleUse: boolean;
+    expiresAt?: string | null;
+}
+
+export interface ShareLinkData {
+    id: number;
+    noteId: string;
+    token: string;
+    isPublic: boolean;
+    canEdit: boolean;
+    singleUse: boolean;
+    createdAt: string;
+    expiresAt?: string | null;
+    openCount: number;
+    lastOpenedAt?: string | null;
+}
+
+export interface ShareLinkOfferResponse {
+    userName: string;
+    noteTitle: string;
+    canEdit: boolean;
+    singleUse: boolean;
+    expiresAt?: string | null;
+    isOwn: boolean;
+    noteId?: string | null;
+}
+
+export interface ShareLinkRequest {
+    token: string;
+}
+
 export interface SharesResponse {
     people: ShareData[];
+    links: ShareLinkData[];
+    publicLinks: boolean;
     ignored: IgnoredUserData[];
 }
 

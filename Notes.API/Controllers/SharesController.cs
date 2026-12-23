@@ -76,9 +76,88 @@ public class SharesController(SharingService sharing, TimeProvider time) : Contr
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> Stop(uint id, CancellationToken cancellationToken = default)
         => NoContentOrError(await sharing.Stop(UserId, SessionId, id, cancellationToken));
+
+    /// <summary>
+    ///     Makes a link to a note, for users of the server or for anyone.
+    /// </summary>
+    [HttpPost("Links")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ShareLinkData>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status403Forbidden, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> CreateLink([FromBody] ShareLinkCreateRequest request, CancellationToken cancellationToken = default)
+    {
+        if (IsOver(request.ExpiresAt))
+            return OverError();
+
+        var (link, code) = await sharing.CreateLink(UserId, SessionId, request, cancellationToken);
+        return code is null
+                   ? Ok(link)
+                   : ShareError(code);
+    }
+
+    /// <summary>
+    ///     Changes what a link lets people do and until when it works. Those who accepted it already keep what they have.
+    /// </summary>
+    [HttpPut("Links/{id}")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ShareLinkData>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> UpdateLink(uint id, [FromBody] ShareUpdateRequest request, CancellationToken cancellationToken = default)
+    {
+        if (IsOver(request.ExpiresAt))
+            return OverError();
+
+        var (link, code) = await sharing.UpdateLink(UserId, SessionId, id, request, cancellationToken);
+        return code is null
+                   ? Ok(link)
+                   : ShareError(code);
+    }
+
+    /// <summary>
+    ///     Revokes a link. Those who accepted it already keep the note.
+    /// </summary>
+    [HttpDelete("Links/{id}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> RevokeLink(uint id, CancellationToken cancellationToken = default)
+        => NoContentOrError(await sharing.RevokeLink(UserId, SessionId, id, cancellationToken));
     #endregion
 
     #region Recipient
+    /// <summary>
+    ///     Says what a link for users of the server offers.
+    /// </summary>
+    [HttpPost("Link")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ShareLinkOfferResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> GetLink([FromBody] ShareLinkRequest request, CancellationToken cancellationToken = default)
+        => await sharing.GetLinkOffer(UserId, request.Token, cancellationToken) is {} offer
+               ? Ok(offer)
+               : ShareError(ErrorCodes.ShareEnded);
+
+    /// <summary>
+    ///     Accepts the note of a link. It comes with the next sync. Someone who has it already gets that one, and the link isn't used up.
+    /// </summary>
+    [HttpPost("Link/Accept")]
+    [Consumes(MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ShareAcceptResponse>(StatusCodes.Status200OK, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status400BadRequest, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status409Conflict, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> AcceptLink([FromBody] ShareLinkRequest request, CancellationToken cancellationToken = default)
+    {
+        var (response, code) = await sharing.AcceptLink(UserId, SessionId, request.Token, cancellationToken);
+        return code is null
+                   ? Ok(response)
+                   : ShareError(code);
+    }
+
     /// <summary>
     ///     Accepts an invitation. The note comes with the next sync.
     /// </summary>
@@ -148,14 +227,16 @@ public class SharesController(SharingService sharing, TimeProvider time) : Contr
     private ObjectResult ShareError(string code)
         => code switch
         {
-            ErrorCodes.Unauthorized  => Error(StatusCodes.Status401Unauthorized, code),
-            ErrorCodes.Forbidden     => Error(StatusCodes.Status403Forbidden, code, "A received note can't be shared, and can be adopted only when it is no longer shared."),
-            ErrorCodes.NotFound      => Error(StatusCodes.Status404NotFound, code, "It doesn't exist."),
-            ErrorCodes.ShareEnded    => Error(StatusCodes.Status404NotFound, code, "The invitation or the sharing has ended."),
-            ErrorCodes.ShareWithSelf => Error(StatusCodes.Status400BadRequest, code, "A note can't be shared with oneself."),
-            ErrorCodes.AlreadyShared => Error(StatusCodes.Status409Conflict, code, "The note is already shared with this name."),
-            ErrorCodes.TooManyShares => Error(StatusCodes.Status409Conflict, code, "The note is shared with as many people as the server allows."),
-            _                        => throw new InvalidOperationException($"Unknown error code {code}.")
+            ErrorCodes.Unauthorized          => Error(StatusCodes.Status401Unauthorized, code),
+            ErrorCodes.Forbidden             => Error(StatusCodes.Status403Forbidden, code, "A received note can't be shared, and can be adopted only when it is no longer shared."),
+            ErrorCodes.NotFound              => Error(StatusCodes.Status404NotFound, code, "It doesn't exist."),
+            ErrorCodes.ShareEnded            => Error(StatusCodes.Status404NotFound, code, "The invitation, the link or the sharing has ended."),
+            ErrorCodes.ShareWithSelf         => Error(StatusCodes.Status400BadRequest, code, "A note can't be shared with oneself."),
+            ErrorCodes.AlreadyShared         => Error(StatusCodes.Status409Conflict, code, "The note is already shared with this name."),
+            ErrorCodes.TooManyShares         => Error(StatusCodes.Status409Conflict, code, "The note is shared with as many people as the server allows."),
+            ErrorCodes.TooManyLinks          => Error(StatusCodes.Status409Conflict, code, "The note has as many links as the server allows."),
+            ErrorCodes.PublicSharingDisabled => Error(StatusCodes.Status403Forbidden, code, "The server has public links turned off."),
+            _                                => throw new InvalidOperationException($"Unknown error code {code}.")
         };
     #endregion
 }

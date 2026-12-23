@@ -71,8 +71,8 @@
   import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
-    // The note the entries belong to; ticking and collapsing write to it
-    noteId: string
+    // The note the entries belong to; ticking, moving and collapsing write to it. Without one (a public note) the parent gets the changed entries.
+    noteId?: string
     items: ChecklistItemData[]
     // Entries can be dragged by any part of them, after a short hold on touch screens (the editor's preview on phones)
     movable?: boolean
@@ -82,7 +82,9 @@
 
   const emit = defineEmits<{
     // An entry is being dragged, or not any more
-    drag: [dragging: boolean]
+    "drag": [dragging: boolean]
+    // Entries that belong to no note were changed
+    "update:items": [items: ChecklistItemData[]]
   }>()
 
   // Rows are rendered in batches: a 2000-entry checklist added about 380 ms to the notes page when it rendered every row at once
@@ -108,7 +110,7 @@
     },
     drop: (id, position) => {
       if (!itemsEqual(moveItem(props.items, id, position), props.items)) {
-        void notesStore.updateNote(props.noteId, note => note.items ? { items: moveItem(note.items, id, position) } : {})
+        change(items => moveItem(items, id, position))
       }
     }
   })
@@ -142,12 +144,18 @@
   }
 
   // Computed from the stored record, like every other write, not from what the card shows
-  function toggleChecked(id: string) {
-    if (props.readonly) {
-      return
+  function change(edit: (items: ChecklistItemData[]) => ChecklistItemData[]) {
+    if (props.noteId) {
+      void notesStore.updateNote(props.noteId, note => note.items ? { items: edit(note.items) } : {})
+    } else {
+      emit("update:items", edit(props.items))
     }
+  }
 
-    void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemChecked(note.items, id) } : {})
+  function toggleChecked(id: string) {
+    if (!props.readonly) {
+      change(items => toggleItemChecked(items, id))
+    }
   }
 
   // A click that ends a text selection is for copying, not ticking
@@ -163,7 +171,7 @@
   }
 
   function toggleCollapsed(id: string) {
-    void notesStore.updateNote(props.noteId, note => note.items ? { items: toggleItemCollapsed(note.items, id) } : {})
+    change(items => toggleItemCollapsed(items, id))
   }
 </script>
 

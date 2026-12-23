@@ -135,6 +135,16 @@ public static class ErrorCodes
     public const string TooManyShares = nameof(TooManyShares);
 
     /// <summary>
+    ///     The note has <see cref="Models.Configs.SharingConfig.MaxLinksPerNote" /> links.
+    /// </summary>
+    public const string TooManyLinks = nameof(TooManyLinks);
+
+    /// <summary>
+    ///     The server has public links turned off (<c>DISABLE_PUBLIC_SHARING</c>).
+    /// </summary>
+    public const string PublicSharingDisabled = nameof(PublicSharingDisabled);
+
+    /// <summary>
     ///     A sync push had more than <see cref="Services.SyncService.MaxChangesPerPush" /> changes (413).
     /// </summary>
     public const string TooManyChanges = nameof(TooManyChanges);
