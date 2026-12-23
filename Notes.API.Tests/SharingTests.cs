@@ -264,12 +264,12 @@ public class SharingTests
         var share  = await owner.Invite(noteId, "Anna");
         Assert.Equal(HttpStatusCode.NoContent,
                      (await others[0]
-                     .PutJson("/api/Account/UserName",
-                              new
-                              {
-                                  newUserName = "anna2",
-                                  password    = "anna-password"
-                              })).StatusCode);
+                         .PutJson("/api/Account/UserName",
+                                  new
+                                  {
+                                      newUserName = "anna2",
+                                      password    = "anna-password"
+                                  })).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await others[0].AnswerInvitation(share.Id, "Decline")).StatusCode);
 

@@ -11,7 +11,7 @@ The plan the user approved on 2026-12-23 ("you" is the user, "I" is Claude Code)
 | P28.3 web app: sharing with people | done (2026-12-23) |
 | P28.4 links and the public page | done (2026-12-23) |
 | P28.5 Android app: opening sharing links | done (2026-12-23) |
-| P28.6 finish | not started |
+| P28.6 finish | done (2026-12-23); the release waits for the user |
 
 ## Context
 

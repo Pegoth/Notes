@@ -219,6 +219,29 @@ public class ShareLinkTests
     }
 
     [Fact]
+    public async Task NoticeIds_DontTellWhetherAnInvitationArrived()
+    {
+        await using var factory = new NotesApiFactory();
+        var (owner, _) = await factory.LoginUsers("anna");
+        var noteId  = await AddNote(owner);
+        var visitor = factory.CreateApiClient();
+
+        // The owner can make notices of their own at will, right before and after an invitation
+        foreach (var name in new[] { null, "anna", "nobody" })
+        {
+            if (name is not null)
+                await owner.Invite(noteId, name);
+
+            var link = await owner.CreateLink(noteId, true, singleUse: true);
+            await visitor.OpenPublicLink(link.Token, true);
+        }
+
+        var ids = (await owner.Pull(0)).Notices.Select(n => (long) n.Id).Order().ToArray();
+        Assert.Equal(3, ids.Length);
+        Assert.All(ids.Zip(ids.Skip(1), (a, b) => b - a), gap => Assert.True(gap > 10));
+    }
+
+    [Fact]
     public async Task Public_ShowsOnlyTheTitleAndTheContent()
     {
         await using var factory = new NotesApiFactory();
@@ -295,29 +318,6 @@ public class ShareLinkTests
         Assert.Null((await owner.GetNote(noteId)).Sharing);
         var notice = Assert.Single((await owner.Pull(0)).Notices);
         Assert.Equal((NoticeKind.LinkOpened, "Trip", noteId, null), (notice.Kind, notice.NoteTitle, notice.NoteId, notice.UserName));
-    }
-
-    [Fact]
-    public async Task NoticeIds_DontTellWhetherAnInvitationArrived()
-    {
-        await using var factory = new NotesApiFactory();
-        var (owner, _) = await factory.LoginUsers("anna");
-        var noteId  = await AddNote(owner);
-        var visitor = factory.CreateApiClient();
-
-        // The owner can make notices of their own at will, right before and after an invitation
-        foreach (var name in new[] { null, "anna", "nobody" })
-        {
-            if (name is not null)
-                await owner.Invite(noteId, name);
-
-            var link = await owner.CreateLink(noteId, true, singleUse: true);
-            await visitor.OpenPublicLink(link.Token, true);
-        }
-
-        var ids = (await owner.Pull(0)).Notices.Select(n => (long) n.Id).Order().ToArray();
-        Assert.Equal(3, ids.Length);
-        Assert.All(ids.Zip(ids.Skip(1), (a, b) => b - a), gap => Assert.True(gap > 10));
     }
 
     [Fact]

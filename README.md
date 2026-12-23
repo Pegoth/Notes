@@ -42,6 +42,14 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/live-updates.png"><img src="images/live-updates.png" alt="A checklist open on the PC, with the entries just ticked on the phone" height="160"></a> <a href="images/live-updates-phone.png"><img src="images/live-updates-phone.png" alt="The same checklist open on the phone" height="160"></a></p>
 
+- **Sharing:** share a note with other users of your server, by their user name or with a link. They accept it, and from then on everyone sees the same title and content, whoever changes it. You decide who can edit and who can only read, and can stop at any time. A public link shows a note to anyone, without a login (see [Sharing notes](#sharing-notes)).
+
+  <p><a href="images/sharing-people.png"><img src="images/sharing-people.png" alt="Sharing a note with three people" height="160"></a> <a href="images/sharing-received.png"><img src="images/sharing-received.png" alt="A received note, tinted, and one that is no longer shared" height="160"></a> <a href="images/sharing-links.png"><img src="images/sharing-links.png" alt="A public link to a note, and how often it was opened" height="160"></a> <a href="images/sharing-public.png"><img src="images/sharing-public.png" alt="The page of a public link, without a login" height="160"></a></p>
+
+- **Notifications:** the bell in the top bar shows what needs your attention: notes that others share with you, their answers, notes that are no longer shared, and logins on new devices. The number of unread ones is on the bell, and what you read or dismiss on one device changes on the others too.
+
+  <p><a href="images/notifications.png"><img src="images/notifications.png" alt="The bell with an invitation, two answers and a note that is no longer shared" height="160"></a></p>
+
 - **History:** every change to notes and groups is kept in versions, like commits that make themselves: what a device changes within a few minutes is one version, with everything it did. The History page shows them on a timeline and marks added and removed text, moves between groups, pins and renames. It undoes a single change while keeping later edits, restores the parts you pick of an earlier version, and brings deleted notes and groups back. It works offline too.
 
   <p><a href="images/history.png"><img src="images/history.png" alt="The History page with a phone's edits" height="160"></a> <a href="images/history-groups.png"><img src="images/history-groups.png" alt="A version with a renamed and a deleted group, a moved and a pinned note" height="160"></a> <a href="images/history-undo.png"><img src="images/history-undo.png" alt="Undoing one change while keeping later edits" height="160"></a> <a href="images/history-restore.png"><img src="images/history-restore.png" alt="Picking what to restore of an earlier version" height="160"></a></p>
@@ -75,7 +83,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
 - **Lost devices and new logins:** logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out (see [Lost devices and new logins](#lost-devices-and-new-logins)).
 
-  <p><a href="images/login-notice.png"><img src="images/login-notice.png" alt="A notice about a login on a new device" height="160"></a> <a href="images/erase-device.png"><img src="images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="160"></a></p>
+  <p><a href="images/login-notice.png"><img src="images/login-notice.png" alt="A notification about a login on a new device" height="160"></a> <a href="images/erase-device.png"><img src="images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="160"></a></p>
 
 - **Security:** server-side sessions in an HttpOnly cookie, login throttling, and optional encryption of the database file (SQLCipher 4 format). The admin pages ask for the password (or a passkey or two-factor code) again after 10 minutes.
 
@@ -223,6 +231,7 @@ Each of them first asks what to take: the title, the body, the pin and the group
 Settings has a section for each topic, listed beside the open one, or on phones as the first page:
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
 - **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
+- **Sharing:** the notes you share, with whom and by which links, and the people whose invitations you ignore (see [Sharing notes](#sharing-notes)).
 - **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
 - **Account:** the user name, the password, [two-factor authentication](#two-factor-authentication), the [passkeys](#passkeys) and the sessions, where a [lost device](#lost-devices-and-new-logins) is logged out.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](#connecting-an-ai-app)).
@@ -232,6 +241,48 @@ Settings has a section for each topic, listed beside the open one, or on phones 
 Admins also get the Admin page for users.
 
 <p><a href="images/settings.png"><img src="images/settings.png" alt="The Account section of Settings" height="160"></a> <a href="images/settings-phone.png"><img src="images/settings-phone.png" alt="The sections of Settings on a phone" height="160"></a></p>
+
+### Sharing notes
+
+Open a note and press **Share**. The dialog has two tabs: people, and links.
+
+<p><a href="images/settings-sharing.png"><img src="images/settings-sharing.png" alt="Everything you share, in Settings" height="100"></a> <a href="images/sharing-link-phone.png"><img src="images/sharing-link-phone.png" alt="The page of a link on a phone, with the button for the app" height="160"></a></p>
+
+**With a person:** enter their user name. They get an invitation in the [bell](#notifications), and can accept it, decline it, or ignore you, which keeps further invitations of yours away from them.
+- Once they accept, the note is among their notes too, tinted and with your name on it. What either of you changes in the title and the content shows on the other side.
+- Each side has its own group, pin, order, collapsed entries, dashboard, slider values and history. In the history, the other person's changes show under their name.
+- You choose whether they **can edit** or only **read**, and can change that later. The invitation can end after 1, 7 or 30 days, or after a time of your own; without an end it waits until you withdraw it.
+- A user name that doesn't exist looks like someone who hasn't answered yet, and so does someone who ignores you. Otherwise anyone could try out who uses the server.
+
+**When it ends,** nobody loses the note:
+- When you stop sharing it, or delete it, the others keep it as it was. It turns orange, and they can **adopt** it as a note of their own, or delete it.
+- When they delete it, yours stays, and a notification tells you.
+- A received note can't be shared further until it is adopted.
+
+**With a link** there are two kinds:
+
+| | For users of this server | Public |
+|---|---|---|
+| Who can open it | Anyone with an account, after logging in | Anyone who has the link, without a login |
+| What they get | The note itself, like with an invitation, to read or to edit | A page with only the note, as it is at that moment. They can collapse entries, move sliders and copy text; nothing is saved |
+| What you see | Who accepted it | How often it was opened, and when last |
+
+- A link can work **only once**, and can end like an invitation. A public one that works only once first asks, so that the preview in a chat app doesn't use it up.
+- **Revoke** a link and it stops working at once. People who accepted a note with it keep it, until you stop sharing with them.
+- **Anyone who has a public link can read the note** and pass the link on. The page doesn't say whose note it is.
+- On a phone, the page of a link for users has a button that opens it in the [Android app](#the-android-app).
+
+Settings → Sharing lists everything you share. The server's owner can turn public links off (`DISABLE_PUBLIC_SHARING`), and set how many people and links a note can have.
+
+### Notifications
+
+The bell in the top bar holds the notifications, the newest first; the red number says how many are unread.
+- **Mark as read** (the check mark) takes the highlight away, **Dismiss** (the cross) deletes the notification. Dismissing an invitation declines it, so that asks first.
+- What asks for an answer has its buttons in the notification, and says what will happen before it does it.
+- Without a connection the bell shows the last known list, and the buttons wait until you are online.
+- Notifications are deleted after 90 days (`Maintenance:KeepDeletedForDays`). Invitations stay until they are answered or end, and notifications about a login for a year.
+
+They show only inside Notes; it doesn't send messages to your phone or computer.
 
 ### Two-factor authentication
 
@@ -262,11 +313,11 @@ A passkey lets you log in with what unlocks your phone or computer: a fingerprin
 - The password stays: you need it to change it or the user name, to add a passkey, and to turn two-factor authentication on or off.
 - Anyone who can unlock the device can use its passkeys, so someone who knows your phone's PIN can log in as you.
 
-**Your other devices show a notice** when a passkey is added. If it wasn't you, delete the passkey and change your password.
+**Your other devices get a [notification](#notifications)** when a passkey is added. If it wasn't you, delete the passkey and change your password.
 
 **Passkeys are deleted** with the bin next to them, and by these:
 - a password reset by an admin or with `RESET_PASSWORD` deletes all of the user's;
-- **Log it out** on the notice about a new device, and logging out a [lost device](#lost-devices-and-new-logins) with **Also delete the notes stored on it**, delete those that were added on that device.
+- **Log it out** on the notification about a new device, and logging out a [lost device](#lost-devices-and-new-logins) with **Also delete the notes stored on it**, delete those that were added on that device.
 
 Changing your own password keeps them. Your password manager may still offer a deleted passkey until you delete it there too.
 
@@ -281,11 +332,11 @@ Changing your own password keeps them. Your password manager may still offer a d
 
 A password change logs out all other devices too, but doesn't delete anything on them.
 
-**When someone logs in on a new device,** your other devices show a notice with the browser or the phone's name, its address and the time, within about a minute while Notes is open.
-- **It was me** closes the notice on all your devices.
-- **Log it out** ends that device's sessions, deletes the passkeys that it added and offers to change your password. If the device logs in again, the notice comes back.
-- The new device never sees the notice about itself, and can't close it for the others.
-- A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notice.
+**When someone logs in on a new device,** your other devices get a [notification](#notifications) with the browser or the phone's name, its address and the time, at once while Notes is open.
+- **It was me** closes the notification on all your devices.
+- **Log it out** ends that device's sessions, deletes the passkeys that it added, stops what it shared and offers to change your password. If the device logs in again, the notification comes back.
+- The new device never sees the notification about itself, and can't close it for the others.
+- A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notification.
 
 ### Connecting an AI app
 
@@ -388,6 +439,7 @@ The app needs Android 15 or later. Each `android-v*` release tag builds a signed
 - **Server:** on its first start the app asks for the address of your Notes server, and checks that a Notes server answers there. To use another one later, open the app's Settings (Settings → This device → Change server, or Settings on the error screen). Plain HTTP is accepted only for `localhost`. A build can set a server to open without asking (`NotesServerUrl`, see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)).
 - **Local network:** on Android 17, when the server's name resolves to an address on the local network, the app asks for the "local network" permission. Without it the server can't be reached at home.
 - **Passkeys:** the app can log in with a fingerprint, face or screen lock when the server can be reached from the internet (see [Passkeys](#passkeys)). This needs version 1.7.0 of the app, and a current Android System WebView.
+- **Sharing links** open in the phone's browser first, because Android gives a web address only to an app that was built for that site, and this one works with any server. The page has the button **Open in the Notes app**, which shows the same note in the app, where you are logged in already. This needs version 1.8.0 of the app, with the server of the link set in it. If nothing happens in the small browser of a chat app, choose "Open in browser" in its menu.
 - **Widgets:** add *All notes* (the notes of the home page), *Group* or *Note* from the launcher's widget list; the last two ask which group or note to show and can be changed later. They show formats, pins and collapsed entries as the app does, and calculations with the sliders' defaults (without the sliders), but can't be edited: a tap opens the note, or the link in the tapped line (a line with several links has a row for each under it). They update at once when the app changes something, and otherwise refresh in the background (every 30 minutes by default; Settings → This device changes it or turns it off). The refresh button on a widget refreshes it now.
 - **Updates:** when the app opens (at most every 6 hours) it looks for a newer `android-v*` release and offers to install it. The first update asks to allow "Install unknown apps" for Notes, and Android may ask for a confirmation. The updater needs a GitHub token built into the APK (see [DEVELOPMENT.md](DEVELOPMENT.md#android-releases)); builds without one don't update themselves.
 

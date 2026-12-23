@@ -162,6 +162,7 @@ await (async () => {
   });
 })();
 
+// The dark theme is turned on with its button in the top bar: setting it in the store changes only the stored value.
 // Then, for links.png, links-dialog.png and android-widget-links.png (the Note widget), a note that the images of the cards don't have:
 //   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Text", title: "Weekend in Lisbon", text: "${b}Sleep${/b}\n${l:https://hotel.example.com/booking/84213}Our booking${/l}, check-in from 3 PM\n---\n${b}See${/b}\nTram 28: ${l:https://www.example.org/tram-28/timetable}timetable${/l}\nhttps://example.com/alfama-walk\nTiles, near ${l:https://maps.example.net/?q=azulejo}the museum${/l}" })
 //   links.png is its preview with the mouse on "Our booking". For links-dialog.png "Tiles" is selected, with the address museum.example.org/tiles.
@@ -181,6 +182,14 @@ await (async () => {
 //   "Open WebUI" (Read only, Archive: No access). The consent page opens at /connect with the query of a sign-in request, such as
 //   ?response_type=code&client_id=claude&redirect_uri=https://claude.ai/api/mcp/auth_callback&code_challenge=<43 characters>
 //   &code_challenge_method=S256&scope=notes offline_access. Allow leaves for claude.ai, where the sign-in then fails; the connection is made.
+// For sharing, in a database of its own (its notes would show in the other images), with the users anna, ben and chris:
+//   anna shares the checklist "Barbecue on Saturday" with admin (can edit), and ben the text "Band practice" (read only). admin accepts both, then ben stops.
+//   admin shares "Packing for Lisbon" with anna (can edit), ben (read only) and david, who doesn't exist; the first two accept. "Pancakes" gets a public link,
+//   opened 14 times (POST /api/Public/Note). Last, chris invites admin to "Christmas menu", so the bell has 4 notifications.
+//   sharing-received.png, notifications.png, sharing-people.png ("Packing for Lisbon"), sharing-links.png ("Pancakes"), settings-sharing.png (the card),
+//   sharing-public.png (a visitor without a login). sharing-link-phone.png: a link for users to "Weekly sync", opened by a new user in a phone context.
+//   links.png, links-dialog.png and android-app.png are of a new user there too, whose first login gives no notification.
+// For login-notice.png: a login from 203.0.113.24 with Firefox's user agent, and the bell open. Answer it before the next image.
 // For the Account section (settings.png, erase-device.png, passkeys-confirm.png, two-factor-setup.png, settings-passkeys.png, in this order):
 //   the API with ForwardedHeaders__KnownProxies__0=::1, so the X-Forwarded-For header of a Playwright context sets the address (192.168.1.20 for the PC);
 //   a login of the app from 192.168.1.31 (kind "App", deviceName "Pixel 7"), whose notice is answered with "It was me";
