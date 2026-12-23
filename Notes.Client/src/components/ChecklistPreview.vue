@@ -73,6 +73,11 @@
     movable?: boolean
   }>()
 
+  const emit = defineEmits<{
+    // An entry is being dragged, or not any more
+    drag: [dragging: boolean]
+  }>()
+
   // Rows are rendered in batches: a 2000-entry checklist added about 380 ms to the notes page when it rendered every row at once
   const BATCH_SIZE = 100
   // The indentation of one level
@@ -100,6 +105,9 @@
       }
     }
   })
+
+  // While an entry is dragged, the parent leaves the entries as they are
+  watch(draggedId, id => emit("drag", id !== undefined))
 
   const moveListeners = {
     touchmove: onTouchMove,

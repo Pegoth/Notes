@@ -346,28 +346,85 @@ describe("SyncEngine", () => {
     }
   })
 
-  it("keeps server changes to a note open in the editor until it closes", async() => {
+  it("merges server changes into a note open in the editor", async() => {
     const server = new FakeSyncServer()
     const a = device(server)
     const b = device(server)
     const id = await sharedNote(a, b)
-
     a.engine.hold(id)
+
     await editNote(b.db, id, { title: "Remote" })
     await b.engine.run()
     await a.engine.run()
-    expect(await a.db.notes.get(id)).toMatchObject({ title: "T", dirty: 0, pendingServer: { title: "Remote" } })
+    expect(await a.db.notes.get(id)).toMatchObject({ title: "Remote", dirty: 0, pendingServer: null })
 
-    // Edits while it is open wait for the editor to close
-    await editNote(a.db, id, { text: "local" })
+    // Both edited, in different lines
+    await editNote(a.db, id, { text: "a!\nb\nc" })
+    await editNote(b.db, id, { text: "a\nb\nc!" })
+    await b.engine.run()
     await a.engine.run()
-    expect(server.notes.get(id)!.text).toBe("a\nb\nc")
+    expect(await a.db.notes.get(id)).toMatchObject({ text: "a!\nb\nc!", dirty: 0, pendingServer: null })
+    expect(server.notes.get(id)!.text).toBe("a!\nb\nc!")
 
+    // Deleted elsewhere: the editor sees it go
+    await b.engine.run()
+    await removeNote(b.db, id)
+    await b.engine.run()
+    await a.engine.run()
+    expect(await a.db.notes.get(id)).toBeUndefined()
+  })
+
+  it("keeps a server version that would need a conflict copy until the editor closes", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+    a.engine.hold(id)
+
+    await editNote(a.db, id, { text: "a\nlocal\nc" })
+    await editNote(b.db, id, { text: "a\nremote\nc" })
+    await b.engine.run()
+    await a.engine.run()
+    expect(await a.db.notes.get(id)).toMatchObject({ text: "a\nlocal\nc", dirty: 1, pendingServer: { text: "a\nremote\nc" } })
+
+    // Edits while it waits aren't sent
+    await editNote(a.db, id, { text: "a\nlocal!\nc" })
+    await a.engine.run()
+    expect(server.notes.get(id)!.text).toBe("a\nremote\nc")
+    expect(server.notes.size).toBe(1)
+
+    // A newer server version that fits takes its place
+    await editNote(b.db, id, { text: "a\nb\nc", title: "Back" })
+    await b.engine.run()
+    await a.engine.run()
+    expect(server.notes.get(id)).toMatchObject({ title: "Back", text: "a\nlocal!\nc" })
+    expect(await a.db.notes.get(id)).toMatchObject({ dirty: 0, pendingServer: null })
+
+    // Otherwise closing the editor makes the copy
+    await editNote(a.db, id, { text: "a\nmine\nc" })
+    await b.engine.run()
+    await editNote(b.db, id, { text: "a\ntheirs\nc" })
+    await b.engine.run()
+    await a.engine.run()
+    expect(await live(a.db)).toHaveLength(1)
     await a.engine.release(id)
-    expect(await a.db.notes.get(id)).toMatchObject({ title: "Remote", text: "local", dirty: 1, pendingServer: null })
+    expect((await live(a.db)).map(note => [note.title, note.text])).toEqual([["Back", "a\ntheirs\nc"], ["Back (conflict copy)", "a\nmine\nc"]])
 
     await a.engine.run()
-    expect(server.notes.get(id)).toMatchObject({ title: "Remote", text: "local" })
+    expect(server.notes.size).toBe(2)
+  })
+
+  it("drops an open note that a full pull no longer has", async() => {
+    const server = new FakeSyncServer()
+    const a = device(server)
+    const b = device(server)
+    const id = await sharedNote(a, b)
+    a.engine.hold(id)
+
+    server.notes.delete(id)
+    server.revision = 0
+    await a.engine.run()
+    expect(await a.db.notes.get(id)).toBeUndefined()
   })
 
   it("moves the notes of a deleted group out of it", async() => {

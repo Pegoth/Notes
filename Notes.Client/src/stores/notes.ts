@@ -119,8 +119,11 @@ export const useNotesStore = defineStore("notes", {
         useSyncStore().schedule()
       }
     },
-    async deleteNote(id: string) {
-      await removeNote(currentDatabase(), id)
+    /**
+     * Deletes a note. With `onlyIf` it looks at the current record first.
+     */
+    async deleteNote(id: string, onlyIf?: (note: NoteRecord) => boolean) {
+      await removeNote(currentDatabase(), id, onlyIf)
       useSyncStore().schedule()
     },
     /**

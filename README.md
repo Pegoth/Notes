@@ -38,7 +38,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
   <p><a href="images/settings-sync.png"><img src="images/settings-sync.png" alt="The sync status in Settings" height="100"></a></p>
 
-- **Live on all open devices:** while Notes is open on several devices, a change made on one shows on the others about two seconds later, wherever it was made: ticks, text, order, groups, dashboards, and what a connected AI app does. The server's owner can shorten the pause before a change is sent (`Sync:SendAfterMilliseconds`).
+- **Live on all open devices:** while Notes is open on several devices, a change made on one shows on the others about two seconds later, wherever it was made: ticks, text, order, groups, dashboards, and what a connected AI app does. A note that is open in the editor follows too, without moving the caret or interrupting your typing. The server's owner can shorten the pause before a change is sent (`Sync:SendAfterMilliseconds`).
 
 - **History:** every change to notes and groups is kept in versions, like commits that make themselves: what a device changes within a few minutes is one version, with everything it did. The History page shows them on a timeline and marks added and removed text, moves between groups, pins and renames. It undoes a single change while keeping later edits, restores the parts you pick of an earlier version, and brings deleted notes and groups back. It works offline too.
 

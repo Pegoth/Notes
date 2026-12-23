@@ -1,3 +1,6 @@
+import { scrollParent } from "@/utils/scrollParent.ts"
+import { rebaseSelection } from "@/utils/textRebase.ts"
+
 // The styles that decide where a textarea's text wraps (the mirror's box is set separately)
 const copiedProperties = [
   "font-family",
@@ -23,10 +26,71 @@ const copiedProperties = [
  * Whether a textarea's caret is on its first or last line, counting the lines its text wraps into. False while text is selected.
  */
 export function isCaretOnEdgeLine(textarea: HTMLTextAreaElement, edge: "first" | "last"): boolean {
-  const { value, selectionStart, selectionEnd } = textarea
-  if (selectionStart !== selectionEnd) {
+  if (textarea.selectionStart !== textarea.selectionEnd) {
     return false
   }
+
+  const { line, lines, lineHeight } = measureCaret(textarea)
+  return lineHeight === 0 || (edge === "first" ? line <= 0 : line >= lines - 1)
+}
+
+/**
+ * Keeps the caret where it is while the note's texts change around it: the focus and the selection of the text field that has them, and its place on the screen.
+ * @returns Puts them back; call it once the change is rendered.
+ */
+export function holdCaret(container: HTMLElement): () => void {
+  const field = document.activeElement
+  if (!(field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === "text")) || !container.contains(field)) {
+    return () => {}
+  }
+
+  const { value, selectionStart, selectionEnd, selectionDirection } = field
+  const scroller = scrollParent(field)
+  const { top, bottom } = caretBox(field)
+  const view = scroller?.getBoundingClientRect()
+  // Someone who scrolled away from the caret keeps what they see instead
+  const isInView = view !== undefined && bottom > view.top && top < view.bottom
+
+  return () => {
+    // Its checklist entry is gone
+    if (!field.isConnected) {
+      return
+    }
+
+    // A field that moved in the page has lost the focus
+    const hasMoved = document.activeElement !== field
+    if (hasMoved) {
+      field.focus({ preventScroll: true })
+    }
+
+    if (hasMoved || field.value !== value) {
+      const { start, end } = rebaseSelection(value, field.value, selectionStart ?? 0, selectionEnd ?? 0)
+      field.setSelectionRange(start, end, selectionDirection ?? undefined)
+    }
+
+    if (scroller && isInView) {
+      scroller.scrollTop += caretBox(field).top - top
+    }
+  }
+}
+
+// The line of the caret on the screen; of a selection, that of its start
+function caretBox(field: HTMLTextAreaElement | HTMLInputElement): { top: number, bottom: number } {
+  const box = field.getBoundingClientRect()
+  if (field instanceof HTMLInputElement) {
+    return box
+  }
+
+  const { line, lineHeight, paddingTop } = measureCaret(field)
+  const top = box.top + paddingTop + line * lineHeight
+  return { top, bottom: top + lineHeight }
+}
+
+/**
+ * The line a textarea's caret (or the start of its selection) is on, and how many there are, counting the lines its text wraps into.
+ */
+function measureCaret(textarea: HTMLTextAreaElement): { line: number, lines: number, lineHeight: number, paddingTop: number } {
+  const { value, selectionStart } = textarea
 
   // A copy of the textarea's text with a marker at the caret, laid out the same way
   const style = getComputedStyle(textarea)
@@ -57,16 +121,15 @@ export function isCaretOnEdgeLine(textarea: HTMLTextAreaElement, edge: "first" |
     const paddingTop = Number.parseFloat(style.paddingTop)
     const paddingBottom = Number.parseFloat(style.paddingBottom)
     if (!Number.isFinite(lineHeight) || lineHeight <= 0) {
-      return true
+      return { line: 0, lines: 1, lineHeight: 0, paddingTop }
     }
 
-    const caretLine = Math.round((marker.offsetTop - paddingTop) / lineHeight)
-    if (edge === "first") {
-      return caretLine <= 0
+    return {
+      line: Math.round((marker.offsetTop - paddingTop) / lineHeight),
+      lines: Math.round((mirror.scrollHeight - paddingTop - paddingBottom) / lineHeight),
+      lineHeight,
+      paddingTop
     }
-
-    const lines = Math.round((mirror.scrollHeight - paddingTop - paddingBottom) / lineHeight)
-    return caretLine >= lines - 1
   } finally {
     mirror.remove()
   }

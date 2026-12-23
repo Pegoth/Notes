@@ -669,27 +669,7 @@ export class SyncEngine {
     await db.dashboards.filter(dashboard => !dashboard.dirty && !dashboardIds.has(dashboard.id)).delete()
 
     const noteIds = new Set(response.notes.map(note => note.id))
-    for (const note of await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).toArray()) {
-      if (this.held.has(note.id)) {
-        note.pendingServer = {
-          id: note.id,
-          groupId: null,
-          type: note.type,
-          title: "",
-          text: null,
-          items: null,
-          sortKey: note.sortKey,
-          pinned: note.pinned,
-          revision: note.serverRevision ?? 0,
-          createdAt: note.createdAt,
-          updatedAt: note.updatedAt,
-          deleted: true
-        }
-        await db.notes.put(note)
-      } else {
-        await db.notes.delete(note.id)
-      }
-    }
+    await db.notes.filter(note => !note.dirty && !noteIds.has(note.id)).delete()
   }
 
   /**
@@ -757,14 +737,20 @@ export class SyncEngine {
     const sent = record.sent
     const echo = sent ? [sent.payload, ...sent.unconfirmed].map(payload => kind.fields(payload)).find(fields => kind.equal(fields, server)) : undefined
 
-    if (!echo && this.held.has(record.id)) {
+    // A conflict copy would take the text away from under someone who is typing it, so it waits until the editor closes
+    if (!echo && this.held.has(record.id) && record.dirty && kind.merge(record.base, kind.fields(record), server).conflict) {
       record.sent = null
       record.pendingServer = entity
       await kind.table.put(record)
       return
     }
 
+    const waited = record.pendingServer !== null
     await this.reconcile(kind, record, entity, echo ?? record.base)
+    // Its edits weren't pushed meanwhile
+    if (waited && record.dirty) {
+      this.again = true
+    }
   }
 
   /**

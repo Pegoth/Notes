@@ -95,6 +95,7 @@
   import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { firstFit, MAX_ITEM_Y, type PageLayout, pageLayout, placeTile, replacePage, type Tile } from "@/utils/dashboardLayout.ts"
+  import { scrollParent } from "@/utils/scrollParent.ts"
 
   const props = defineProps<{
     dashboard: DashboardRecord
@@ -425,7 +426,7 @@
   // The grid cell under a point in the visible notes area, where a note of this width would start
   function cellAt(x: number, y: number, width: number) {
     const element = area.value
-    const visible = scrollerOf(element)?.getBoundingClientRect()
+    const visible = scrollParent(element)?.getBoundingClientRect()
     if (!element || !visible || x < visible.left || x > visible.right || y < visible.top || y > visible.bottom) {
       return undefined
     }
@@ -438,17 +439,6 @@
     return { x: Math.min(columns - Math.min(columns, width), Math.max(0, column)), y: Math.min(MAX_ITEM_Y, Math.max(0, row)) }
   }
 
-  function scrollerOf(element: HTMLElement | null | undefined): HTMLElement | undefined {
-    for (let current = element?.parentElement; current; current = current.parentElement) {
-      const { overflowY } = getComputedStyle(current)
-      if (overflowY === "auto" || overflowY === "scroll") {
-        return current
-      }
-    }
-
-    return undefined
-  }
-
   // Scrolls the grid or the drawer when the pointer is near its top or bottom edge
   function autoScroll() {
     const drag = drawerDrag
@@ -456,7 +446,7 @@
       return
     }
 
-    for (const scroller of [scrollerOf(area.value), drawerPanel.value?.list ?? undefined]) {
+    for (const scroller of [scrollParent(area.value), drawerPanel.value?.list ?? undefined]) {
       const rect = scroller?.getBoundingClientRect()
       if (!scroller || !rect || drag.x < rect.left || drag.x > rect.right) {
         continue
