@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.19.0: server and web app (2026-12-24)
+
 - **Added** (server): before an update changes the database, the server copies it to the folder `backup` next to it, and puts the copy back if the update fails. The newest 2 copies stay; `Backup:Keep` sets how many (see [The backup before an update](guide/server.md#the-backup-before-an-update)).
 - **Fixed** (server): a server that was killed during an update of the database starts again, instead of waiting forever for the lock it left there.
 
