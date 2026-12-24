@@ -10,12 +10,7 @@
 | Docs | Done |
 | Formatting, commit, push | Done on `dev`, 2026-12-24 |
 
-**Next:** the release (1.19.0). In its status commit, Production in `CLAUDE.md` drops the manual backup before an update with a migration, and the checks above go into `docs/internal/release-checks.md`.
-
-**Open items:**
-- Not run on Linux yet: `build_deploy.yml` runs the tests there before it builds the image.
-- Production gets its first backup with the first update after 1.19.0 that has a migration. 1.18.1 to 1.19.0 has none.
-- If the disk is full, a failed update may not be put back (SQLite then can't empty the `-wal`). The log names the backup to use.
+**Released** as server and web app 1.19.0 on 2026-12-24. The decisions are in the docs (`docs/architecture/server.md`, "Migrations and backups"), and what wasn't checked is in `docs/internal/release-checks.md`. This file can be deleted once the user agrees.
 
 ## Context
 
