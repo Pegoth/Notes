@@ -27,7 +27,7 @@ How Notes works: the server, the web app, the text format and the Android app. [
 
 | Page | What it covers |
 |---|---|
-| [Server](server.md) | The projects, the startup and the request pipeline, the data model, the protocol version, errors, the API's routes, maintenance and database encryption. |
+| [Server](server.md) | The projects, the startup and the request pipeline, the data model, the protocol version, errors, the API's routes, maintenance, migrations with their backups, and database encryption. |
 | [Sessions and authentication](authentication.md) | Sessions, the login and its lockout, login notices, erasing a lost device, two-factor authentication, passkeys, and what ends which sessions. |
 | [Sync](sync.md) | Pull, push and live events, the device's own database, the sync engine, the merge rules, and the order of notes. |
 | [Sharing](sharing.md) | Notes shared between users, and links to notes. |

@@ -13,13 +13,15 @@ public static class DatabaseEncryption
 
     private const string WrongKeyMessage = "The database can't be opened: wrong or missing DATABASE_KEY.";
 
+    private static ReadOnlySpan<byte> PlainHeader => "SQLite format 3\0"u8;
+
     /// <summary>
-    ///     The connection string of the app.
+    ///     The connection string of the app, or without <paramref name="pooling" /> one that closes the file with the connection.
     /// </summary>
-    public static string GetConnectionString(string path, string? key)
+    public static string GetConnectionString(string path, string? key, bool pooling = true)
         => string.IsNullOrEmpty(key)
-               ? Build(path, null)
-               : Build(ToCipherUri(path), key);
+               ? Build(path, null, pooling)
+               : Build(ToCipherUri(path), key, pooling);
 
     /// <summary>
     ///     Checks an existing database file against the key before EF opens it, and encrypts a plain file once a key is set. A plain copy is kept next to the file until
@@ -83,6 +85,19 @@ public static class DatabaseEncryption
 
         File.Delete(backup);
         logger.LogInformation("The database {Path} is now encrypted.", path);
+
+        foreach (var old in DatabaseMigration.GetBackups(path).Where(b => IsPlain(b.FullName)))
+            logger.LogWarning("The backup {Backup} is from before the encryption, so anyone can read it without the key. Delete it if you no longer need it.", old.FullName);
+    }
+
+    /// <summary>
+    ///     True when the file starts as a plain database does. The start of an encrypted one is random.
+    /// </summary>
+    private static bool IsPlain(string path)
+    {
+        using var file   = File.OpenRead(path);
+        var       header = new byte[PlainHeader.Length];
+        return file.ReadAtLeast(header, header.Length, false) == header.Length && PlainHeader.SequenceEqual(header);
     }
 
     private static string ToCipherUri(string path)

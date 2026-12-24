@@ -5,12 +5,17 @@
 | Step | State |
 |---|---|
 | Plan | Approved by the user on 2026-12-24 |
-| Code and tests | In progress |
-| Check with real updates from 1.17.0 | Next |
-| Docs | Next |
-| Formatting, commit, push | Next |
+| Code and tests | Done: `DatabaseMigration`, `BackupConfig`, 17 tests in `DatabaseMigrationTests` (they fail when a safeguard is taken out) |
+| Check with real updates from 1.17.0 | Done on Windows, plain and with a key: the note of a killed 1.17.0 is in the backup, in the updated database and back in 1.17.0. A failing update left the file with the same hash, twice, and 1.17.0 started on it |
+| Docs | Done |
+| Formatting, commit, push | Done on `dev`, 2026-12-24 |
 
-**Open items:** none yet.
+**Next:** the release (1.19.0). In its status commit, Production in `CLAUDE.md` drops the manual backup before an update with a migration, and the checks above go into `docs/internal/release-checks.md`.
+
+**Open items:**
+- Not run on Linux yet: `build_deploy.yml` runs the tests there before it builds the image.
+- Production gets its first backup with the first update after 1.19.0 that has a migration. 1.18.1 to 1.19.0 has none.
+- If the disk is full, a failed update may not be put back (SQLite then can't empty the `-wal`). The log names the backup to use.
 
 ## Context
 

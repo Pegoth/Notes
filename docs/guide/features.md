@@ -116,6 +116,10 @@ Server-side sessions in an HttpOnly cookie, login throttling, and optional encry
 
 <p><a href="../public/images/admin-reauthentication.png"><img src="../public/images/admin-reauthentication.png" alt="The admin pages asking for the password again" height="140"></a></p>
 
+## Safe updates
+
+Before a new version changes the database, the server makes a copy of it, and puts the copy back if the update fails (see [The backup before an update](server.md#the-backup-before-an-update)).
+
 ## Android widgets
 
 All notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app, and tapping a link the browser.

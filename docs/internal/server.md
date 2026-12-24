@@ -9,4 +9,6 @@ Things learned while building the server that the other pages don't say.
 - A running API locks its DLLs; `dotnet test Notes.API.Tests/Notes.API.Tests.csproj --artifacts-path <a scratch folder>` builds elsewhere, so the tests can run meanwhile.
 - The MCP SDK's `WithTools<T>()` can't take schema options, so `McpSetup.WithToolsOf` registers the tools itself.
 - A connection of a cloud app can be made in a test browser without leaving for its site: approve with `fetch`, then `fetch` the Authorize address with the ticket and `redirect: "manual"`.
-- A SQLite command line comes with the Android SDK (`platform-tools\sqlite3`, 3.50, on PATH). A `-readonly` open of `dev.db` is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes.
+- A SQLite command line comes with the Android SDK (`platform-tools\sqlite3`, 3.50, on PATH). A `-readonly` open of `dev.db` is safe while the API runs; a read-write open checkpoints and removes the WAL when it closes. While the API doesn't run, a `-readonly` open leaves an empty `-wal` and a `-shm` behind, which the next start removes.
+- `DatabaseEncryption.Prepare` opens and closes the database at every start, which already moves the `-wal` of a killed server into the file. A test of `DatabaseMigration`'s own closing has to run it without the API (`DatabaseMigrationTests.KilledServer_LeavesItsLastChangesToTheBackup`).
+- An older version starts on a newer database without a warning: EF Core only looks for migrations that are missing, not for unknown ones.
