@@ -7,6 +7,7 @@ Settings come from `appsettings.json` and environment variables; in an environme
 | `Database` | `/data/notes.db` in the image | The SQLite file. Required; must end in `.db`. |
 | `DEFAULT_USER`, `DEFAULT_PASS` | – | The admin created when there are no users. `DEFAULT_PASS` is also the password that `RESET_PASSWORD` sets. |
 | `DATABASE_KEY` | – | Encrypts the database file (see [Encrypting the database](server.md#encrypting-the-database)). Set it only in the container's environment, never in a config file. |
+| `Backup:Keep` | 2 | How many of the copies that the server makes [before an update of the database](server.md#the-backup-before-an-update) are kept. `-1` keeps them all, `0` makes none. |
 | `RESET_TWO_FACTOR` | – | A user name whose two-factor authentication is turned off at startup, for an admin who can't log in any more (see [Two-factor authentication](account-security.md#two-factor-authentication)). Remove it afterwards. |
 | `RESET_PASSWORD` | – | A user name whose password is set to `DEFAULT_PASS` at startup, for an only admin who forgot it (see [Forgotten passwords](server.md#forgotten-passwords)). Remove it afterwards. |
 | `DISABLE_PASSKEYS` | – | `true` turns [passkeys](server.md#passkeys-on-your-server) off for everyone. |

@@ -52,6 +52,7 @@ builder.Services
        .Configure<AuthConfig>(builder.Configuration.GetSection("Auth"))
        .Configure<MaintenanceConfig>(builder.Configuration.GetSection("Maintenance"))
        .Configure<HistoryConfig>(builder.Configuration.GetSection("History"))
+       .Configure<BackupConfig>(builder.Configuration.GetSection("Backup"))
        .Configure<SyncConfig>(builder.Configuration.GetSection("Sync"))
        .Configure<ForwardedHeadersConfig>(builder.Configuration.GetSection("ForwardedHeaders"));
 
@@ -431,23 +432,19 @@ if (passkeysConfig.Enabled)
 app.Services.GetRequiredService<IOptions<AuthConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<MaintenanceConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.Validate();
+app.Services.GetRequiredService<IOptions<BackupConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<SyncConfig>>().Value.Validate();
 app.Services.GetRequiredService<IOptions<ForwardedHeadersConfig>>().Value.Validate();
 
-// Check the database file against DATABASE_KEY, then apply DB migrations
+// Check the database file against DATABASE_KEY, then apply DB migrations, with a backup of the file before them
 var dbFactory = app.Services.GetRequiredService<IDbContextFactory<NotesDbContext>>();
 try
 {
     DatabaseEncryption.Prepare(dbLocation, dbKey, app.Logger);
     await using var db = await dbFactory.CreateDbContextAsync();
-    await db.Database.MigrateAsync();
 
-    if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
-        app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
-
-    var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? VersionRecorder.DefaultMergeWithinMinutes);
-    if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
-        app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
+    var keepBackups = app.Services.GetRequiredService<IOptions<BackupConfig>>().Value.Keep ?? DatabaseMigration.DefaultKeep;
+    await new DatabaseMigration(dbLocation, dbKey, keepBackups, app.Logger).RunAsync(db, ConvertData);
 
     await app.Services.GetRequiredService<KnownDeviceService>().LoadAsync(db);
 
@@ -509,5 +506,17 @@ await using (var scope = app.Services.CreateAsyncScope())
 }
 
 app.Run();
+return;
+
+// What an update changes in the data after its migrations
+async Task ConvertData(NotesDbContext db)
+{
+    if (await GroupKeyBackfill.RunAsync(db) is > 0 and var keyed)
+        app.Logger.LogInformation("Gave {Count} groups a sort key.", keyed);
+
+    var mergeWindow = TimeSpan.FromMinutes(app.Services.GetRequiredService<IOptions<HistoryConfig>>().Value.MergeWithinMinutes ?? VersionRecorder.DefaultMergeWithinMinutes);
+    if (await HistoryConversion.RunAsync(db, mergeWindow) is {} converted)
+        app.Logger.LogInformation("Converted the note history into {Count} versions.", converted);
+}
 
 public partial class Program;

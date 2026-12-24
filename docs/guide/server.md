@@ -16,7 +16,7 @@ docker run -d --name notes \
 - Serve it at the root of its own (sub)domain, such as `https://notes.example.com/`. The service worker and the session cookie (`__Host-` prefixed, `Path=/`) need the whole origin.
 - The database lives in the `/data` volume (`/data/notes.db`). The container runs as user 1654, so that user must be able to write the folder (`chown 1654 /srv/notes`), or run the container as the folder's owner (for example `--user 99:100` on Unraid with a `nobody:users` folder).
 - On the first start, when there are no users yet, an admin is created from `DEFAULT_USER` and `DEFAULT_PASS`. Log in and change the password in Settings. Once a user exists, the two variables do nothing by themselves (`DEFAULT_PASS` is also the new password for `RESET_PASSWORD`, [below](#forgotten-passwords)).
-- Database migrations run automatically at startup.
+- Database migrations run automatically at startup, after a [backup of the database](#the-backup-before-an-update).
 - All settings are listed in [Configuration](configuration.md).
 
 ## Behind a reverse proxy
@@ -67,6 +67,7 @@ Set `DATABASE_KEY` to encrypt `notes.db` (and its WAL file) with SQLite3 Multipl
 - A wrong or missing key stops the server at startup with "wrong or missing DATABASE_KEY", and leaves the file alone.
 - **Back up the key apart from the data.** Without it the database can't be opened.
 - DB Browser for SQLite (its SQLCipher edition, with the SQLCipher 4 defaults) and the `sqlcipher` command line open the file with the key.
+- The [backups before updates](#the-backup-before-an-update) are encrypted like the database. Those made before you set the key stay readable without it: the log names them when the database is encrypted, so you can delete them.
 - The key protects a stolen database file or backup. It doesn't protect against someone who controls the running server or can read the container's environment.
 - Without a key, the file holds everything readable: the notes, and the two-factor keys of the users who turned [two-factor authentication](account-security.md#two-factor-authentication) on. The server needs those keys to check codes, so it can't store only a hash of them, as it does with passwords, session tokens and recovery codes. Someone with an unencrypted file or backup can make valid codes, and then only the password protects the account.
 
@@ -84,3 +85,19 @@ An only admin who still has a passkey can do without the variable: log in with i
 
 - **Update:** pull the new image and recreate the container. The data in `/data` stays, and migrations run at startup.
 - **Back up** the whole `/data` folder (`notes.db` and its `-wal` and `-shm` files) while the container is stopped, and keep `DATABASE_KEY` somewhere else.
+
+### The backup before an update
+
+When a new version has to change the database, the server first copies it into the folder `backup` next to it. The copy is named after the last migration that the database had, such as `/data/backup/notes.db.20261223172904_Sharing.bak`.
+- **If the update fails,** the server puts the copy back by itself and stops. The log says what went wrong, and the version you had before works again.
+- **If the copy can't be made,** the server stops before it changes anything, for example when the disk is full (a copy needs as much space as the database) or another program has the database open.
+- **The newest 2 copies stay.** `Backup__Keep` sets another number, `-1` keeps them all, and `0` turns the copies off; a failed update then can't be undone.
+- **It doesn't replace your own backups:** the copies are on the same disk, and are made only when an update changes the database. A note that you delete stays in the older copies until they are deleted.
+
+**To go back to the version before an update:**
+1. Stop the container.
+2. In `/data`, delete `notes.db`, and `notes.db-wal` and `notes.db-shm` if they are there. An old `-wal` would damage the database that you put in its place.
+3. Copy the backup from `/data/backup` to `/data/notes.db`. The container's user must be able to write it.
+4. Start the image of the old version, such as `ghcr.io/pegoth/notes:1.18.3`, with the same `DATABASE_KEY`.
+
+Everything that was changed since the update is lost, on the devices too: they take over what the server has.

@@ -71,6 +71,8 @@ Then open http://localhost:9853 and log in as `admin` / `admin`.
 
 `dev.db` is a plain (unencrypted) SQLite file in WAL mode. To copy it, use `sqlite3 dev.db ".backup 'copy.db'"`: a plain file copy misses what is still in `dev.db-wal`.
 
+A start with a new migration backs `dev.db` up to `backup/` in the repo root (git-ignored), as on a server (see [Migrations and backups](../architecture/server.md#migrations-and-backups)). To try a migration again, stop the API and put that copy back in the place of `dev.db`, `dev.db-wal` and `dev.db-shm`.
+
 ### Passkeys locally
 
 Passkeys work in a browser on `http://localhost:9853` and `:9851`; one made on `localhost` works on every port. For checks without a prompt, Chromium has a virtual authenticator (CDP `WebAuthn.enable` and `WebAuthn.addVirtualAuthenticator` with `hasResidentKey`, `hasUserVerification`, `isUserVerified` and `automaticPresenceSimulation`; with `setUserVerified` false it answers like a closed prompt).
