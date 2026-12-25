@@ -52,9 +52,27 @@ public interface ISessionService
     );
 
     /// <summary>
-    ///     Creates the session of a connected AI app, with its permissions. The token is only of use for access tokens: OAuth connections are found by their id.
+    ///     Creates the session of a connected AI app, with its permissions, and leaves a notice for the user's other devices. The app goes with the device that connected
+    ///     it. The token is only of use for access tokens: OAuth connections are found by their id.
     /// </summary>
-    Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken);
+    /// <param name="userId">Whose notes the app may use.</param>
+    /// <param name="approvingSessionId">The session that connects it.</param>
+    /// <param name="name">The connection's name.</param>
+    /// <param name="connection">The permissions, and the OAuth client.</param>
+    /// <param name="replacedIds">
+    ///     The connections that this one replaces, which the caller revokes afterwards. A notice that the same device left for one of them is replaced too.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the database access.</param>
+    /// <returns>Null when the approving session was logged out meanwhile.</returns>
+    Task<SessionCreateResult?> CreateConnection
+    (
+        uint                      userId,
+        uint                      approvingSessionId,
+        string                    name,
+        ConnectionDbo             connection,
+        IReadOnlyCollection<uint> replacedIds,
+        CancellationToken         cancellationToken
+    );
 
     /// <summary>
     ///     Resolves a token to its session, using the cache. Slides the expiry when the session was last seen more than an hour ago (5 minutes for AI apps).
@@ -88,7 +106,8 @@ public interface ISessionService
     Task<int> RevokeAll(uint userId, uint? exceptSessionId, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Logs out a web or app session of the user, and keeps it for a year to tell its device to delete its notes. <see cref="Revoke" /> ends the wait.
+    ///     Logs out a web or app session of the user, and keeps it for a year to tell its device to delete its notes. <see cref="Revoke" /> ends the wait. The passkeys and
+    ///     AI apps that the device added go at once.
     /// </summary>
     /// <returns>False when the user has no such session.</returns>
     Task<bool> RequestErase(uint userId, uint sessionId, CancellationToken cancellationToken);

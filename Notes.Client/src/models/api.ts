@@ -319,6 +319,7 @@ export interface NoticeData {
     deviceName?: string | null;
     userAgent?: string | null;
     ipAddress?: string | null;
+    connectionName?: string | null;
     at: string;
     read: boolean;
     shareId?: number | null;
@@ -330,7 +331,7 @@ export interface NoticeData {
     endReason?: ShareEndReason | null;
 }
 
-export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded" | "ShareInvited" | "ShareAccepted" | "ShareDeclined" | "ShareLeft" | "ShareEnded" | "LinkOpened";
+export type NoticeKind = "NewLogin" | "DeviceErased" | "PasskeyAdded" | "ShareInvited" | "ShareAccepted" | "ShareDeclined" | "ShareLeft" | "ShareEnded" | "LinkOpened" | "ConnectionAdded";
 
 export interface NoticesReadRequest {
     ids: number[];

@@ -190,6 +190,7 @@ await (async () => {
 //   sharing-public.png (a visitor without a login). sharing-link-phone.png: a link for users to "Weekly sync", opened by a new user in a phone context.
 //   links.png, links-dialog.png and android-app.png are of a new user there too, whose first login gives no notification.
 // For login-notice.png: a login from 203.0.113.24 with Firefox's user agent, and the bell open. Answer it before the next image.
+// For connection-notice.png: that login connects Claude, as for the Connected apps card, and the bell is open in the first session. Answer it too.
 // For the Account section (settings.png, erase-device.png, passkeys-confirm.png, two-factor-setup.png, settings-passkeys.png, in this order):
 //   the API with ForwardedHeaders__KnownProxies__0=::1, so the X-Forwarded-For header of a Playwright context sets the address (192.168.1.20 for the PC);
 //   a login of the app from 192.168.1.31 (kind "App", deviceName "Pixel 7"), whose notice is answered with "It was me";

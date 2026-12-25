@@ -117,7 +117,8 @@ public class ConnectionsController
     public async Task<IActionResult> CreateToken([FromBody] AccessTokenCreateRequest request, CancellationToken cancellationToken = default)
     {
         var userId = UserId;
-        var (id, token) = await connections.CreateAccessToken(userId, request.Name, request.Permissions, cancellationToken);
+        if (await connections.CreateAccessToken(userId, SessionId, request.Name, request.Permissions, cancellationToken) is not var (id, token))
+            return Error(StatusCodes.Status401Unauthorized, ErrorCodes.Unauthorized);
 
         logger.LogInformation("User {UserId} created the access token of connection {ConnectionId}.", userId, id);
 

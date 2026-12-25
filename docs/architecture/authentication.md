@@ -19,16 +19,17 @@
 
 ## Login notices
 
-A login without the cookie of a known device leaves a `NewLogin` notice (`NoticeService`; `SessionService.CreateLogin` writes them). Its `CreatedAt` is the new device's `DeviceKnownSince`, which is what ties the two together. An account's first login (no session, note, group or dashboard yet) leaves none, and neither do AI apps. The sync pull brings the open notices, so there is no other request for them. They have no revision of their own: writing, reading and dismissing one raises the user's `SyncRevision` and wakes the open pages, which then pull (`RaiseSyncRevision`, `ISyncNotifier.Notify`). Someone who got in with the password must not be able to hide theirs, so:
-- notices about shared notes are the same on every device. The newest 100 of each sort are sent, so invitations can't push out the notice of a login;
+A login without the cookie of a known device leaves a `NewLogin` notice (`NoticeService`; `SessionService.CreateLogin` writes them). Its `CreatedAt` is the new device's `DeviceKnownSince`, which is what ties the two together. An account's first login (no session, note, group or dashboard yet) leaves none. A new passkey (`PasskeyAdded`) and a new AI app or access token (`ConnectionAdded`) leave one under the same rules, with the time of the device that added it as `CreatedAt`. The sync pull brings the open notices, so there is no other request for them. They have no revision of their own: writing, reading and dismissing one raises the user's `SyncRevision` and wakes the open pages, which then pull (`RaiseSyncRevision`, `ISyncNotifier.Notify`). Someone who got in with the password must not be able to hide theirs, so:
+- notices about shared notes are the same on every device. The newest 100 of each sort are sent (AI apps, the others about the account, shared notes), so neither invitations nor access tokens, which a stranger could make by the hundred, can push out the notice of a login;
 - a device never gets its own notice, also after logging in again;
 - only devices known before the notice close it, or mark it as read, for everyone. From a newer one an answer is accepted and changes nothing, and the client hides the notice (or shows it as read) on that device alone (`hiddenNotices` and `readNotices` in the session store). A thief who clears the cookies between two logins therefore can't close the first notice with the second;
-- "Log it out" ends every session with that `DeviceKnownSince`, deletes the passkeys that the device added, and ends everything that the device shared, and sets `RejectedAt`, which hides the notice. The next login with the device's cookie finds the notice and shows it again, until someone answers "It was me", which deletes the row.
+- "Log it out" ends every session with that `DeviceKnownSince`, which includes the AI apps that the device connected, deletes the passkeys that it added and the notices about both, ends everything that it shared, and sets `RejectedAt`, which hides the notice. The next login with the device's cookie finds the notice and shows it again, until someone answers "It was me", which deletes the row;
+- "Disconnect" on the notice of an AI app (`…/Disconnect`) ends the connection whichever device asks, because each of them could do it in Settings too. Whether it also closes the notice for everyone follows the rule above.
 
 ## Erasing a lost device
 
 `DELETE /api/Account/Sessions/{id}?erase=true` sets `EraseRequestedAt` on a Web or App session and keeps it and its widget session for a year.
-- It deletes the passkeys that the device added, in the same transaction.
+- It deletes the passkeys that the device added and disconnects the AI apps that it connected, with the notices about both, in the same transaction.
 - `Validate` doesn't accept these sessions. Only after it refused a token does the handler ask `IsEraseRequested`, so a mistake there can't let anyone in. The answer is a 401 `DeviceErased`, which leaves the cookie in place, because the device confirms with it.
 - `POST /api/Auth/Erased` (the cookie or the widgets' token) deletes the sessions, leaves a `DeviceErased` notice and clears both cookies. It answers 204 also when nothing was waiting.
 - Everything that logs out many sessions uses `RevokeAll`, which leaves the waiting ones; without its session a device could never learn it. Revoking one by itself ends the wait.
@@ -67,10 +68,11 @@ TOTP with the values every authenticator app supports (SHA-1, 6 digits, 30 secon
 
 | Action | Sessions revoked |
 |---|---|
-| Logout | the current session and its device sessions |
-| Disconnecting an AI app | that connection's session |
-| Password change | every session except the current one and its device sessions |
-| "Log it out" on a login notice | the sessions of that device, and the passkeys it added |
+| Logout, or logging out one session in Settings | that session and its device sessions; what the device connected or added stays |
+| Disconnecting an AI app, in Settings or on its notice | that connection's session |
+| Password change | every session except the current one and its device sessions, AI apps included |
+| "Log it out" on a login notice | the sessions of that device, the AI apps and access tokens it connected, and the passkeys it added |
+| Erasing a lost device | that session and its device sessions, which wait for the device, and the AI apps, access tokens and passkeys as above |
 | Password reset by an admin or with `RESET_PASSWORD` | all of the user's sessions, and all passkeys |
 | Turning on two-factor authentication | as for a password change, only when the user asks for it; turning it off revokes none |
 | User deleted | everything, by cascade |

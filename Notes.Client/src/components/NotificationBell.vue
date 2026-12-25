@@ -103,10 +103,10 @@
     </v-card>
   </v-menu>
 
-  <!-- Whoever used the device that was just logged out knows the password, or can use a passkey -->
+  <!-- Whoever used the device that was just logged out, or connected the app, knows the password or can use a passkey -->
   <v-dialog v-model="warningVisible" max-width="100%" width="500px">
-    <v-card prepend-icon="mdi-lock-alert-outline" :title="t('loggedOutTitle')">
-      <v-card-text>{{ t(appStore.passkeysEnabled ? "loggedOutPasskeys" : "loggedOut", { name: loggedOutDevice }) }}</v-card-text>
+    <v-card prepend-icon="mdi-lock-alert-outline" :title="t(`${warning.kind}Title`)">
+      <v-card-text>{{ t(appStore.passkeysEnabled ? `${warning.kind}Passkeys` : warning.kind, { name: warning.name }) }}</v-card-text>
       <v-divider />
 
       <v-card-actions>
@@ -149,7 +149,8 @@
   const busyAction = ref<NoticeAction>()
   const warningVisible = ref(false)
   const passwordVisible = ref(false)
-  const loggedOutDevice = ref("")
+  // What the user said wasn't them: the device or the app
+  const warning = ref<{ kind: "loggedOut" | "disconnected", name: string }>({ kind: "loggedOut", name: "" })
   const answers = { accept: "Accept", decline: "Decline", ignore: "Ignore" } as const
 
   const notices = computed(() => syncStore.openNotices.map(notice => ({
@@ -176,9 +177,9 @@
     return texts.join(" ")
   }
 
-  // The other user and the note of a notification about sharing. The title is quoted by the texts
+  // The other user and the note of a notification about sharing, and the connected app. The texts quote the title and the app
   function namesOf(notice: NoticeData) {
-    return { name: notice.userName ?? "", note: notice.noteTitle?.trim() || t("untitled") }
+    return { name: notice.userName ?? "", note: notice.noteTitle?.trim() || t("untitled"), app: notice.connectionName ?? "" }
   }
 
   const unread = computed(() => syncStore.openNotices.filter(notice => !notice.read))
@@ -246,20 +247,27 @@
     busyId.value = notice.id
     busyAction.value = action
     try {
-      if (action === "logOut") {
-        await accountApi.noticeLogOut(notice.id)
-        loggedOutDevice.value = getDeviceName(notice)
-        visible.value = false
-        warningVisible.value = true
-      } else {
-        await accountApi.noticeSeen(notice.id)
+      switch (action) {
+        case "logOut": {
+          await accountApi.noticeLogOut(notice.id)
+          warn("loggedOut", getDeviceName(notice))
+          break
+        }
+        case "disconnect": {
+          await accountApi.noticeDisconnect(notice.id)
+          warn("disconnected", notice.connectionName ?? "")
+          break
+        }
+        default: {
+          await accountApi.noticeSeen(notice.id)
+        }
       }
     } catch(error) {
       if (!(error instanceof ApiError) || error.code !== "NotFound") return
 
       // Answered on another device meanwhile, maybe the other way
       if (action) {
-        addAlert({ type: "warning", message: t("alreadyAnswered") })
+        addAlert({ type: "warning", message: t(notice.kind === "ConnectionAdded" ? "alreadyAnsweredApp" : "alreadyAnswered") })
       }
     } finally {
       busyId.value = undefined
@@ -269,19 +277,33 @@
     sessionStore.hideNotice(notice)
   }
 
+  function warn(kind: typeof warning.value.kind, name: string) {
+    warning.value = { kind, name }
+    visible.value = false
+    warningVisible.value = true
+  }
+
   async function act(notice: NoticeData, action: NoticeAction) {
-    if (action === "showPasskeys") {
-      visible.value = false
-      await router.push("/settings/account")
-    } else if (action === "itWasMe" || action === "logOut") {
-      await dismiss(notice, action)
-    } else {
-      await answer(notice, action)
+    switch (action) {
+      case "showPasskeys": {
+        visible.value = false
+        await router.push("/settings/account")
+        break
+      }
+      case "itWasMe":
+      case "logOut":
+      case "disconnect": {
+        await dismiss(notice, action)
+        break
+      }
+      default: {
+        await answer(notice, action)
+      }
     }
   }
 
   // The buttons of the notifications about shared notes
-  async function answer(notice: NoticeData, action: Exclude<ConfirmedAction, "logOut">) {
+  async function answer(notice: NoticeData, action: Exclude<ConfirmedAction, "logOut" | "disconnect">) {
     if (busyId.value !== undefined) return
 
     busyId.value = notice.id
@@ -417,6 +439,10 @@
     "title": "New passkey",
     "text": "{device}. If you didn't add it, delete it and change your password."
   },
+  "ConnectionAdded": {
+    "title": "New connected app",
+    "text": "“{app}” was connected to your notes on {device}. Was this you?"
+  },
   "DeviceErased": {
     "title": "Device erased",
     "text": "{device}. The notes on it were deleted."
@@ -455,6 +481,7 @@
   "actions": {
     "itWasMe": "It was me",
     "logOut": "Log it out",
+    "disconnect": "Disconnect",
     "showPasskeys": "Show passkeys",
     "ignore": "Ignore",
     "decline": "Decline",
@@ -465,7 +492,11 @@
   "confirm": {
     "logOut": {
       "title": "Log out the device",
-      "text": "{device} is logged out, the passkeys it added are deleted, and what it shared is no longer shared. This can't be undone."
+      "text": "{device} is logged out, the passkeys it added are deleted, the AI apps it connected are disconnected, and what it shared is no longer shared. This can't be undone."
+    },
+    "disconnect": {
+      "title": "Disconnect the app",
+      "text": "“{app}” loses access to your notes at once. What it changed stays, and the device that connected it isn't logged out. This can't be undone."
     },
     "accept": {
       "title": "Accept the note",
@@ -494,10 +525,14 @@
   "loggedOutTitle": "The device was logged out",
   "loggedOut": "{name} was logged out. If it wasn't you, someone knows your password, so change it now.",
   "loggedOutPasskeys": "{name} was logged out. If it wasn't you, someone knows your password or can use one of your passkeys. Change the password now, and check your passkeys in Settings, Account.",
+  "disconnectedTitle": "The app was disconnected",
+  "disconnected": "“{name}” was disconnected. If you didn't connect it, someone knows your password, so change it now. That also logs out all your other devices.",
+  "disconnectedPasskeys": "“{name}” was disconnected. If you didn't connect it, someone knows your password or can use one of your passkeys. Change the password now, which also logs out all your other devices, and check your passkeys in Settings, Account.",
   "changePassword": "Change password",
   "later": "Later",
   "unknownDevice": "Unknown device",
-  "alreadyAnswered": "This login was already answered on another device. Check your sessions in Settings."
+  "alreadyAnswered": "This login was already answered on another device. Check your sessions in Settings.",
+  "alreadyAnsweredApp": "This was already answered on another device. Check the connected apps in Settings."
 }
 </i18n>
 
@@ -518,6 +553,10 @@
   "PasskeyAdded": {
     "title": "Új azonosítókulcs",
     "text": "{device}. Ha nem Ön adta hozzá, törölje, és módosítsa a jelszavát."
+  },
+  "ConnectionAdded": {
+    "title": "Új csatlakoztatott alkalmazás",
+    "text": "„{app}” hozzáférést kapott a jegyzeteihez ezen az eszközön: {device}. Ön volt az?"
   },
   "DeviceErased": {
     "title": "Eszköz törölve",
@@ -557,6 +596,7 @@
   "actions": {
     "itWasMe": "Én voltam",
     "logOut": "Kijelentkeztetés",
+    "disconnect": "Kapcsolat bontása",
     "showPasskeys": "Azonosítókulcsok",
     "ignore": "Mellőzés",
     "decline": "Elutasítás",
@@ -567,7 +607,11 @@
   "confirm": {
     "logOut": {
       "title": "Az eszköz kijelentkeztetése",
-      "text": "{device} kijelentkezik, az általa hozzáadott azonosítókulcsok törlődnek, és amit megosztott, az már nem lesz megosztva. Ez nem vonható vissza."
+      "text": "{device} kijelentkezik, az általa hozzáadott azonosítókulcsok törlődnek, az általa csatlakoztatott AI alkalmazások kapcsolata megszűnik, és amit megosztott, az már nem lesz megosztva. Ez nem vonható vissza."
+    },
+    "disconnect": {
+      "title": "Kapcsolat bontása",
+      "text": "„{app}” azonnal elveszíti a hozzáférését a jegyzeteihez. Amit módosított, az megmarad, és az eszköz, amely csatlakoztatta, nem jelentkezik ki. Ez nem vonható vissza."
     },
     "accept": {
       "title": "A jegyzet elfogadása",
@@ -596,9 +640,13 @@
   "loggedOutTitle": "Az eszköz kijelentkeztetve",
   "loggedOut": "{name} kijelentkeztetve. Ha nem Ön volt az, valaki tudja a jelszavát, ezért módosítsa most.",
   "loggedOutPasskeys": "{name} kijelentkeztetve. Ha nem Ön volt az, valaki tudja a jelszavát, vagy használni tudja az egyik azonosítókulcsát. Módosítsa most a jelszavát, és ellenőrizze az azonosítókulcsait a Beállítások Fiók részében.",
+  "disconnectedTitle": "Az alkalmazás kapcsolata bontva",
+  "disconnected": "A kapcsolat bontva: „{name}”. Ha nem Ön csatlakoztatta, valaki tudja a jelszavát, ezért módosítsa most. Ez az összes többi eszközét is kijelentkezteti.",
+  "disconnectedPasskeys": "A kapcsolat bontva: „{name}”. Ha nem Ön csatlakoztatta, valaki tudja a jelszavát, vagy használni tudja az egyik azonosítókulcsát. Módosítsa most a jelszavát, ami az összes többi eszközét is kijelentkezteti, és ellenőrizze az azonosítókulcsait a Beállítások Fiók részében.",
   "changePassword": "Jelszó módosítása",
   "later": "Később",
   "unknownDevice": "Ismeretlen eszköz",
-  "alreadyAnswered": "Erre a bejelentkezésre egy másik eszközön már válaszoltak. Ellenőrizze a munkameneteit a Beállításokban."
+  "alreadyAnswered": "Erre a bejelentkezésre egy másik eszközön már válaszoltak. Ellenőrizze a munkameneteit a Beállításokban.",
+  "alreadyAnsweredApp": "Erre egy másik eszközön már válaszoltak. Ellenőrizze a csatlakoztatott alkalmazásait a Beállításokban."
 }
 </i18n>

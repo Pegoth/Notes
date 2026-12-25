@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Notes.API.Interfaces;
+using Notes.API.Models.Auth.Enums;
 using Notes.API.Models.Responses.Sync.Sub;
 using Notes.API.Utils;
 using Notes.Persistence;
@@ -9,9 +10,9 @@ using Notes.Persistence.Models.Enums;
 namespace Notes.API.Services;
 
 /// <summary>
-///     The notices about the account (new logins, erased devices and new passkeys) and about shared notes: who sees them, and who may answer them.
+///     The notices about the account (new logins, erased devices, new passkeys and new AI apps) and about shared notes: who sees them, and who may answer them.
 ///     <see cref="ISessionService" />, <see cref="PasskeyService" /> and <see cref="LinkedNotesService" /> write them.
-///     Those about shared notes are the same on all devices. For those about the account, someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login and passkeys, also after logging in
+///     Those about shared notes are the same on all devices. For those about the account, someone who got in with the user's password must not be able to hide it. So a device never sees the notices of its own first login, passkeys and AI apps, also after logging in
 ///     again, and only devices that were known before a notice can answer it, or mark it as read, for all devices. For a newer one the client does it on that device alone.
 /// </summary>
 public class NoticeService
@@ -25,11 +26,17 @@ public class NoticeService
 )
 {
     /// <summary>
-    ///     The newest ones, if there are more. Those about the account and those about shared notes are counted apart, so invitations can't push out the notice of a login.
+    ///     The newest ones of each sort, if there are more. Each is counted apart, so neither invitations nor the access tokens that a stranger can make in no time can push
+    ///     out the notice of a login.
     /// </summary>
     public const int MaxNotices = 100;
 
-    private static readonly NoticeKind[] AccountKinds = [NoticeKind.NewLogin, NoticeKind.DeviceErased, NoticeKind.PasskeyAdded];
+    /// <summary>
+    ///     AI apps, the rest about the account, and those about shared notes.
+    /// </summary>
+    public const int Sorts = 3;
+
+    private static readonly NoticeKind[] AccountKinds = [NoticeKind.NewLogin, NoticeKind.DeviceErased, NoticeKind.PasskeyAdded, NoticeKind.ConnectionAdded];
 
     /// <summary>
     ///     The notices that the session's device should show, newest first.
@@ -40,7 +47,8 @@ public class NoticeService
             return [];
 
         var visible = GetVisible(userId, device);
-        return (await GetNewest(visible.Where(n => AccountKinds.Contains(n.Kind)), cancellationToken))
+        return (await GetNewest(visible.Where(n => AccountKinds.Contains(n.Kind) && n.Kind != NoticeKind.ConnectionAdded), cancellationToken))
+              .Concat(await GetNewest(visible.Where(n => n.Kind == NoticeKind.ConnectionAdded), cancellationToken))
               .Concat(await GetNewest(visible.Where(n => !AccountKinds.Contains(n.Kind)), cancellationToken))
               .OrderByDescending(n => n.At)
               .ThenByDescending(n => n.Id)
@@ -53,17 +61,18 @@ public class NoticeService
                   .Take(MaxNotices)
                   .Select(n => new NoticeData
                    {
-                       Id         = n.Id,
-                       Kind       = n.Kind,
-                       DeviceName = n.DeviceName,
-                       UserAgent  = n.UserAgent,
-                       IpAddress  = n.IpAddress,
-                       At         = n.UpdatedAt,
-                       Read       = n.ReadAt != null,
-                       ShareId    = n.ShareId,
-                       NoteId     = n.NoteId,
-                       UserName   = n.UserName,
-                       NoteTitle  = n.NoteTitle,
+                       Id             = n.Id,
+                       Kind           = n.Kind,
+                       DeviceName     = n.DeviceName,
+                       UserAgent      = n.UserAgent,
+                       IpAddress      = n.IpAddress,
+                       At             = n.UpdatedAt,
+                       Read           = n.ReadAt != null,
+                       ShareId        = n.ShareId,
+                       NoteId         = n.NoteId,
+                       UserName       = n.UserName,
+                       NoteTitle      = n.NoteTitle,
+                       ConnectionName = n.ConnectionName,
                        CanEdit = n.Kind == NoticeKind.ShareInvited
                                      ? n.Share!.CanEdit
                                      : null,
@@ -92,17 +101,18 @@ public class NoticeService
     }
 
     /// <summary>
-    ///     Answers a notice. When <paramref name="logOut" /> is set, it also logs the new device out, deletes the passkeys that it added, and ends what it shared.
-    ///     Dismissing an invitation declines it.
+    ///     Answers a notice. Dismissing an invitation declines it.
     /// </summary>
-    /// <returns>False when the session's device has no such notice.</returns>
-    public async Task<bool> Answer(uint userId, uint sessionId, uint noticeId, bool logOut, CancellationToken cancellationToken)
+    /// <returns>False when the session's device has no such notice, or the notice no such answer.</returns>
+    public async Task<bool> Answer(uint userId, uint sessionId, uint noticeId, NoticeAnswer answer, CancellationToken cancellationToken)
     {
         if (await GetDevice(sessionId, cancellationToken) is not {} device)
             return false;
 
         var notice = await GetVisible(userId, device).FirstOrDefaultAsync(n => n.Id == noticeId, cancellationToken);
-        if (notice is null || logOut && notice.Kind is not NoticeKind.NewLogin)
+        if (notice is null
+         || answer is NoticeAnswer.LogOut && notice.Kind is not NoticeKind.NewLogin
+         || answer is NoticeAnswer.Disconnect && notice.Kind is not NoticeKind.ConnectionAdded)
             return false;
 
         // The notice goes with the invitation. One that was withdrawn or answered meanwhile took it along
@@ -110,20 +120,26 @@ public class NoticeService
             return await sharing.Decline(userId, sessionId, shareId, cancellationToken) is null;
 
         // Every session of the device, because it can have logged in more than once. One that waits for the device to be erased is logged out already, and must stay
-        if (logOut)
+        // The AI apps that it connected have its time, so they end with them
+        if (answer is NoticeAnswer.LogOut)
         {
             await sessions.Revoke(s => s.UserId == userId && s.DeviceKnownSince == notice.CreatedAt && s.EraseRequestedAt == null, cancellationToken);
 
             // After the sessions, which could add another one
             await db.DeletePasskeys(userId, notice.CreatedAt, cancellationToken);
+            await db.DeleteConnections(userId, notice.CreatedAt, cancellationToken);
             await sharing.EndSharedByDevice(userId, notice.CreatedAt, cancellationToken);
         }
+
+        // Any device may, because it could in Settings too. The app can be gone already, which is no error
+        if (answer is NoticeAnswer.Disconnect)
+            await sessions.Revoke(s => s.Id == notice.ConnectionId && s.UserId == userId && s.Connection != null, cancellationToken);
 
         if (!AccountKinds.Contains(notice.Kind) || device.KnownSince is null || device.KnownSince < notice.CreatedAt)
         {
             // Not when the device logged in again meanwhile: that login wasn't what the user answered
             var answered = db.Notices.Where(n => n.Id == noticeId && n.UpdatedAt == notice.UpdatedAt);
-            if (logOut)
+            if (answer is NoticeAnswer.LogOut)
             {
                 var now = time.GetUtcNow().UtcDateTime;
                 await answered.ExecuteUpdateAsync(s => s.SetProperty(n => n.RejectedAt, now), cancellationToken);
@@ -134,7 +150,7 @@ public class NoticeService
             await TellPages(userId, cancellationToken);
         }
 
-        logger.LogInformation("User {UserId} answered notice {NoticeId} ({Kind}, logged out: {LoggedOut}).", userId, noticeId, notice.Kind, logOut);
+        logger.LogInformation("User {UserId} answered notice {NoticeId} ({Kind}) with {Answer}.", userId, noticeId, notice.Kind, answer);
 
         return true;
     }

@@ -242,25 +242,36 @@ public class AccountController
     }
 
     /// <summary>
-    ///     Dismisses a notice of the sync pull, which removes it for all devices. For a new login that means "it was me". Asked from a device that is newer than the notice,
+    ///     Dismisses a notice of the sync pull, which removes it for all devices. For a new login or AI app that means "it was me". Asked from a device that is newer than the notice,
     ///     it stays for the others, and the client only hides it on its own.
     /// </summary>
     [HttpPost("Notices/{id}/Seen")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> NoticeSeen(uint id, CancellationToken cancellationToken = default)
-        => await notices.Answer(UserId, SessionId, id, false, cancellationToken)
+        => await notices.Answer(UserId, SessionId, id, NoticeAnswer.Seen, cancellationToken)
                ? NoContent()
                : Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, "The notice doesn't exist.");
 
     /// <summary>
-    ///     Answers a new login's notice with "it wasn't me": logs the device out, and brings the notice back if it logs in again.
+    ///     Answers a new login's notice with "it wasn't me": logs the device out, with everything that it added and shared, and brings the notice back if it logs in again.
     /// </summary>
     [HttpPost("Notices/{id}/LogOut")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
     public async Task<IActionResult> NoticeLogOut(uint id, CancellationToken cancellationToken = default)
-        => await notices.Answer(UserId, SessionId, id, true, cancellationToken)
+        => await notices.Answer(UserId, SessionId, id, NoticeAnswer.LogOut, cancellationToken)
+               ? NoContent()
+               : Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, "The notice doesn't exist.");
+
+    /// <summary>
+    ///     Answers a new AI app's notice with "it wasn't me": disconnects the app, if it still is connected. The device that connected it stays logged in.
+    /// </summary>
+    [HttpPost("Notices/{id}/Disconnect")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ErrorResponse>(StatusCodes.Status404NotFound, MediaTypeNames.Application.Json)]
+    public async Task<IActionResult> NoticeDisconnect(uint id, CancellationToken cancellationToken = default)
+        => await notices.Answer(UserId, SessionId, id, NoticeAnswer.Disconnect, cancellationToken)
                ? NoContent()
                : Error(StatusCodes.Status404NotFound, ErrorCodes.NotFound, "The notice doesn't exist.");
 

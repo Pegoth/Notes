@@ -72,11 +72,7 @@ public class OAuthController
                                    request.ClientId,
                                    request.RedirectUri,
                                    request.CodeChallenge) is not {} ticket)
-        {
-            // Too late, or another login in between: ask again
-            query.Add("expired", "true");
-            return RedirectToConsent(query);
-        }
+            return AskAgain();
 
         var application = await applications.FindByClientIdAsync(ticket.ClientId, cancellationToken) ?? throw new InvalidOperationException("The OAuth application is missing.");
         var identity    = new ClaimsIdentity(nameof(OAuthController), Claims.Name, Claims.Role);
@@ -92,7 +88,8 @@ public class OAuthController
                                                              cancellationToken);
 
         var authorizationId = (await authorizations.GetIdAsync(authorization, cancellationToken))!;
-        var connectionId    = await connections.Connect(ticket, authorizationId, cancellationToken);
+        if (await connections.Connect(ticket, authorizationId, cancellationToken) is not {} connectionId)
+            return AskAgain();
 
         logger.LogInformation("User {UserId} connected the AI app {ClientId} as connection {ConnectionId}.", userId, ticket.ClientId, connectionId);
 
@@ -101,6 +98,13 @@ public class OAuthController
                 .SetDestinations(_ => [Destinations.AccessToken]);
 
         return SignIn(new(identity), OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
+
+        // Too late, another login in between, or logged out just now
+        RedirectResult AskAgain()
+        {
+            query.Add("expired", "true");
+            return RedirectToConsent(query);
+        }
     }
 
     /// <summary>

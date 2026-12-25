@@ -230,8 +230,9 @@ public class SyncEventTests
         await client.LoginAsAdmin();
         await using var ai = await McpSession.Connect(factory, client);
 
+        // Connecting it was a revision of its own, for the notice
         using var page = await EventStream.Open(client);
-        Assert.Equal(0, await page.Next());
+        Assert.Equal(1, await page.Next());
 
         Assert.False((await ai.CallRaw("create_note",
                                        new
@@ -240,7 +241,7 @@ public class SyncEventTests
                                            text  = "Text"
                                        })).IsError is true);
 
-        Assert.Equal(1, await page.Next());
+        Assert.Equal(2, await page.Next());
     }
 
     [Fact]

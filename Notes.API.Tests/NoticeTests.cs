@@ -274,8 +274,8 @@ public class NoticeTests
         await using var factory = new NotesApiFactory();
         var             owner   = await LoginLater(factory);
 
-        await MarkAsRead(owner, [.. Enumerable.Range(1, NoticeService.MaxNotices * 2).Select(i => (uint) i)]);
-        await (await owner.PostJson("/api/Account/Notices/Read", new { ids = Enumerable.Range(1, NoticeService.MaxNotices * 2 + 1) }))
+        await MarkAsRead(owner, [.. Enumerable.Range(1, NoticeService.MaxNotices * NoticeService.Sorts).Select(i => (uint) i)]);
+        await (await owner.PostJson("/api/Account/Notices/Read", new { ids = Enumerable.Range(1, NoticeService.MaxNotices * NoticeService.Sorts + 1) }))
            .AssertError(HttpStatusCode.BadRequest, ErrorCodes.InvalidRequest);
     }
 
