@@ -171,8 +171,8 @@ public class ConnectionService(NotesDbContext db, ISessionService sessions, IMem
     /// <summary>
     ///     Creates the connection of an approved OAuth request. It replaces the user's earlier connections of the same app and name.
     /// </summary>
-    /// <returns>The connection's session id.</returns>
-    public async Task<uint> Connect(ConnectionTicket ticket, string authorizationId, CancellationToken cancellationToken)
+    /// <returns>The connection's session id, or null when the session that approved it was logged out meanwhile.</returns>
+    public async Task<uint?> Connect(ConnectionTicket ticket, string authorizationId, CancellationToken cancellationToken)
     {
         var replaced = await db.Connections
                                .Where(c => c.Session!.UserId == ticket.UserId && c.ClientId == ticket.ClientId && c.Session.DeviceName == ticket.Name)
@@ -186,7 +186,15 @@ public class ConnectionService(NotesDbContext db, ISessionService sessions, IMem
         };
 
         await SetPermissions(connection, ticket.UserId, ticket.Permissions, cancellationToken);
-        var session = await sessions.CreateConnection(ticket.UserId, ticket.Name, connection, cancellationToken);
+        var session = await sessions.CreateConnection(ticket.UserId,
+                                                      ticket.SessionId,
+                                                      ticket.Name,
+                                                      connection,
+                                                      replaced,
+                                                      cancellationToken);
+
+        if (session is null)
+            return null;
 
         if (replaced.Count > 0)
             await sessions.Revoke(s => replaced.Contains(s.Id), cancellationToken);
@@ -197,14 +205,22 @@ public class ConnectionService(NotesDbContext db, ISessionService sessions, IMem
     /// <summary>
     ///     Creates a connection that an AI app uses with a token instead of OAuth.
     /// </summary>
-    /// <returns>The connection's session id and the token, which can't be read again.</returns>
-    public async Task<(uint Id, string Token)> CreateAccessToken(uint userId, string name, ConnectionPermissionsData permissions, CancellationToken cancellationToken)
+    /// <returns>The connection's session id and the token, which can't be read again, or null when the session that asks for it was logged out meanwhile.</returns>
+    public async Task<(uint Id, string Token)?> CreateAccessToken(uint userId, uint sessionId, string name, ConnectionPermissionsData permissions, CancellationToken cancellationToken)
     {
         var connection = new ConnectionDbo();
         await SetPermissions(connection, userId, permissions, cancellationToken);
 
-        var session = await sessions.CreateConnection(userId, name.Trim(), connection, cancellationToken);
-        return (session.SessionId, ConnectorDefaults.AccessTokenPrefix + session.Token);
+        var session = await sessions.CreateConnection(userId,
+                                                      sessionId,
+                                                      name.Trim(),
+                                                      connection,
+                                                      [],
+                                                      cancellationToken);
+
+        return session is null
+                   ? null
+                   : (session.SessionId, ConnectorDefaults.AccessTokenPrefix + session.Token);
     }
     #endregion
 

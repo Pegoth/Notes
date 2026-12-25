@@ -48,6 +48,7 @@ public class McpNoteTests
         var             id      = Guid.CreateVersion7();
         await client.Push(notes: [Changes.Note(id, text: "0")]);
         var connection = (await client.CreateAccessToken()).Connection;
+        var revision   = (await client.Pull(0)).Cursor;
 
         await using var scope = factory.Services.CreateAsyncScope();
         scope.ServiceProvider.GetRequiredService<IHttpContextAccessor>().HttpContext = new DefaultHttpContext { User = new(new ClaimsIdentity([new(SessionClaims.UserId, $"{userId}"), new(SessionClaims.SessionId, $"{connection.Id}")])) };
@@ -77,7 +78,7 @@ public class McpNoteTests
                          : $"{conflicts}",
                      note.Text);
 
-        Assert.Equal(1
+        Assert.Equal(revision
                    + conflicts
                    + (succeeds
                           ? 1

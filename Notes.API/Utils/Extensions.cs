@@ -123,16 +123,35 @@ public static class Extensions
         /// <param name="cancellationToken">Cancels the database access.</param>
         public async Task<int> DeletePasskeys(uint userId, DateTime? deviceTime, CancellationToken cancellationToken)
         {
+            await db.DeleteNotices(userId, NoticeKind.PasskeyAdded, deviceTime, cancellationToken);
+            return await db.Passkeys
+                           .Where(p => p.UserId == userId && (deviceTime == null || p.DeviceTime == deviceTime))
+                           .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        /// <summary>
+        ///     Disconnects the AI apps and access tokens that one of the user's devices added at once, with the notices about them. Those from before the device was stored
+        ///     stay. The caller invalidates the session cache.
+        /// </summary>
+        /// <param name="userId">The user.</param>
+        /// <param name="deviceTime">What stands for the device (<see cref="SessionDbo.GetDeviceTime" />).</param>
+        /// <param name="cancellationToken">Cancels the database access.</param>
+        public async Task<int> DeleteConnections(uint userId, DateTime deviceTime, CancellationToken cancellationToken)
+        {
+            await db.DeleteNotices(userId, NoticeKind.ConnectionAdded, deviceTime, cancellationToken);
+            return await db.Sessions
+                           .Where(s => s.UserId == userId && s.Kind == SessionKind.Connector && s.DeviceKnownSince == deviceTime)
+                           .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        private async Task DeleteNotices(uint userId, NoticeKind kind, DateTime? deviceTime, CancellationToken cancellationToken)
+        {
             var notices = await db.Notices
-                                  .Where(n => n.UserId == userId && n.Kind == NoticeKind.PasskeyAdded && (deviceTime == null || n.CreatedAt == deviceTime))
+                                  .Where(n => n.UserId == userId && n.Kind == kind && (deviceTime == null || n.CreatedAt == deviceTime))
                                   .ExecuteDeleteAsync(cancellationToken);
 
             if (notices > 0)
                 await db.RaiseSyncRevision(userId, cancellationToken);
-
-            return await db.Passkeys
-                           .Where(p => p.UserId == userId && (deviceTime == null || p.DeviceTime == deviceTime))
-                           .ExecuteDeleteAsync(cancellationToken);
         }
 
         /// <summary>

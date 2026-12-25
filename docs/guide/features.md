@@ -52,7 +52,7 @@ Share a note with other users of your server, by their user name or with a link.
 
 ## Notifications
 
-The bell in the top bar shows what needs your attention: notes that others share with you, their answers, notes that are no longer shared, and logins on new devices. The number of unread ones is on the bell, and what you read or dismiss on one device changes on the others too.
+The bell in the top bar shows what needs your attention: notes that others share with you, their answers, notes that are no longer shared, logins on new devices, and new passkeys and AI apps. The number of unread ones is on the bell, and what you read or dismiss on one device changes on the others too.
 
 <p><a href="../public/images/notifications.png"><img src="../public/images/notifications.png" alt="The bell with an invitation, two answers and a note that is no longer shared" height="140"></a></p>
 
@@ -106,9 +106,9 @@ Log in with your fingerprint, face or screen lock instead of the password, in br
 
 ## Lost devices and new logins
 
-Logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out (see [Lost devices and new logins](account-security.md#lost-devices-and-new-logins)).
+Logging out a lost device can also delete the notes stored on it, and a login on a device you haven't used before shows on your other devices, where you can log it out. The same goes for an AI app that someone connects to your notes: you can disconnect it right there. Logging out a stranger's or a lost device also takes away the passkeys and AI apps that were added on it (see [Lost devices and new logins](account-security.md#lost-devices-and-new-logins)).
 
-<p><a href="../public/images/login-notice.png"><img src="../public/images/login-notice.png" alt="A notification about a login on a new device" height="140"></a> <a href="../public/images/erase-device.png"><img src="../public/images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="140"></a></p>
+<p><a href="../public/images/login-notice.png"><img src="../public/images/login-notice.png" alt="A notification about a login on a new device" height="140"></a> <a href="../public/images/connection-notice.png"><img src="../public/images/connection-notice.png" alt="A notification about a newly connected AI app" height="140"></a> <a href="../public/images/erase-device.png"><img src="../public/images/erase-device.png" alt="Logging out a lost phone and deleting the notes on it" height="140"></a></p>
 
 ## Security
 

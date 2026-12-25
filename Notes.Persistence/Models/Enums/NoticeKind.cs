@@ -45,5 +45,10 @@ public enum NoticeKind
     /// <summary>
     ///     Someone opened a public link that works once.
     /// </summary>
-    LinkOpened
+    LinkOpened,
+
+    /// <summary>
+    ///     A device connected an AI app, or created an access token for one.
+    /// </summary>
+    ConnectionAdded
 }

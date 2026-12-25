@@ -18,6 +18,11 @@ public class NoticeData
     public string? IpAddress { get; set; }
 
     /// <summary>
+    ///     The name that a new AI app or access token was given.
+    /// </summary>
+    public string? ConnectionName { get; set; }
+
+    /// <summary>
     ///     When it happened: for a new login the device's latest one.
     /// </summary>
     public required DateTime At { get; set; }

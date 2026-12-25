@@ -64,7 +64,7 @@ import { useSessionStore } from "@/stores/session.ts"
 import { getLoginRoute } from "@/utils/loginRedirect.ts"
 
 // The protocol version sent in X-Notes-Client (ClientProtocol.Current on the server)
-export const PROTOCOL_VERSION = 7
+export const PROTOCOL_VERSION = 8
 
 export { ApiError } from "@/services/apiError.ts"
 
@@ -274,6 +274,9 @@ const accountApi = {
   },
   async noticeLogOut(id: number) {
     await client.post(`Account/Notices/${id}/LogOut`, undefined, { expectedCode: "NotFound" })
+  },
+  async noticeDisconnect(id: number) {
+    await client.post(`Account/Notices/${id}/Disconnect`, undefined, { expectedCode: "NotFound" })
   },
   async logoutEverywhere() {
     await client.post("Account/LogoutEverywhere")

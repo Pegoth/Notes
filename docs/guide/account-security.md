@@ -43,7 +43,7 @@ Changing your own password keeps them. Your password manager may still offer a d
 
 ## Lost devices and new logins
 
-**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it. The [passkeys](#passkeys) that were added on the device are deleted at once.
+**If you lose a device,** log it out in Settings → Account → Sessions, and tick **Also delete the notes stored on it**. The device is logged out at once, and stays in the list as "Waiting to be erased" until it has deleted its notes; your other devices then say so. **Stop waiting for this device** ends the wait, and leaves the notes on it. The [passkeys](#passkeys) that were added on the device are deleted at once, and the [AI apps](ai-apps.md) that were connected on it are disconnected.
 - **A browser** deletes its notes the next time Notes is opened there with a connection.
 - **The Android app** does it also without being opened, when a widget refreshes in the background. It resets itself completely, the server's address included, and its widgets show that they are signed out. This needs version 1.6.0 of the app, with a widget placed and the refresh turned on.
 - **It can't reach everything:** a device that never goes online keeps its notes, and so does a browser where Notes wasn't opened for 30 days (`Auth:WebSessionDays`), because it has forgotten its login by then. The server waits for a year. Changes that the device hadn't synced are lost.
@@ -52,6 +52,13 @@ A password change logs out all other devices too, but doesn't delete anything on
 
 **When someone logs in on a new device,** your other devices get a [notification](web-app.md#notifications) with the browser or the phone's name, its address and the time, at once while Notes is open.
 - **It was me** closes the notification on all your devices.
-- **Log it out** ends that device's sessions, deletes the passkeys that it added, stops what it shared and offers to change your password. It asks first, because this can't be undone. If the device logs in again, the notification comes back.
+- **Log it out** ends that device's sessions, deletes the passkeys that it added, disconnects the AI apps that it connected, stops what it shared and offers to change your password. It asks first, because this can't be undone. If the device logs in again, the notification comes back.
 - The new device never sees the notification about itself, and can't close it for the others.
 - A device counts as new when it doesn't have the cookie of an earlier login, so clearing the cookies or using a private window makes one. The first login of an account gives no notification.
+
+**When an AI app is connected or an access token is created,** your other devices get a notification too, with the app's name and the device it was done on.
+- **It was me** closes it on all your devices.
+- **Disconnect** ends the app's access at once, after asking, and offers to change your password: someone who could connect an app knows it, or can use one of your passkeys. The device itself stays logged in; changing the password logs it out.
+- The notification stays when the app is disconnected some other way, so you still learn about it.
+
+Notes doesn't know on which device an app was connected before version 1.20. Logging a device out doesn't disconnect those, so look through Settings → Connected apps yourself if you lost one.

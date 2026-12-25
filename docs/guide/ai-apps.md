@@ -25,7 +25,8 @@ You choose this when connecting:
 - For each group, the app has the access chosen above, can only read, or has no access. Notes without access are invisible to it, as if they didn't exist, and so are the versions from when a note was in such a group. Notes without a group, and groups you create later, have a setting of their own.
 - It never gets to your account, password, sessions or the Admin page.
 - Connecting an app and changing its access ask for your password (or a passkey or two-factor code), unless you entered it in the last 10 minutes.
-- **Edit** in Settings changes the access, which applies at once; **Disconnect** ends it at once. Changing your password and "Log out everywhere" disconnect every app, and an app that isn't used for 180 days is disconnected too.
+- Your other devices get a [notification](account-security.md#lost-devices-and-new-logins) about every app you connect and every access token you create, with a button to disconnect it.
+- **Edit** in Settings changes the access, which applies at once; **Disconnect** ends it at once. Changing your password and "Log out everywhere" disconnect every app. **Log it out** on the notification about a new device, and logging out a lost one with **Also delete the notes stored on it**, disconnect the apps that were connected on that device. An app that isn't used for 180 days is disconnected too.
 - Its edits show in History under the name you gave the connection. A note or group it deleted can be restored there like any other.
 
 ## Before you connect one

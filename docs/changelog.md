@@ -6,6 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Fixed** (server): "Log it out" on a login notification, and logging out a lost device with "Also delete the notes stored on it", now also disconnect the AI apps and access tokens that were connected on that device. Until now, someone who got into an account and connected an app kept reading the notes with it. Apps that were connected before this update have no device stored and stay: look through them in Settings, Connected apps.
+- **Added** (server and web app): when an AI app is connected or an access token is created, your other devices get a notification with the app's name and the device. "Disconnect" ends its access, and offers to change your password.
+- **Before updating:** open pages update themselves (the sync protocol is now 8).
+
 ## 1.19.0: server and web app (2026-12-24)
 
 - **Added** (server): before an update changes the database, the server copies it to the folder `backup` next to it, and puts the copy back if the update fails. The newest 2 copies stay; `Backup:Keep` sets how many (see [The backup before an update](guide/server.md#the-backup-before-an-update)).

@@ -8,12 +8,19 @@ A connection is a `Connector` session plus a `Connections` row. The session give
 - an **access token** created in Settings is the session's own token with the prefix `notes_`, shown once and stored as a hash;
 - an **OAuth token** of OpenIddict, which names the session. It is checked by OpenIddict first, then the session is.
 
+**The device:** a connection belongs to the device that approved it. `SessionService.CreateConnection` gets the approving session and stores its `SessionDbo.GetDeviceTime` as the connection's `DeviceKnownSince`, so logging that device out as a stranger's or erasing it also ends the connection (`DeleteConnections`; see [Revocation](authentication.md#revocation)).
+- It loads that session inside an immediate transaction and refuses when it is gone or waiting to be erased, so a device that is being logged out can't connect another app with a ticket it already has.
+- The same transaction writes a `ConnectionAdded` notice for the user's other devices, under the rules of [login notices](authentication.md#login-notices). The notice has its own copy of the connection's name (`ConnectionName`) and the id without a foreign key (`ConnectionId`), so it stays when the app is disconnected: a stranger can't take it away by disconnecting the app again.
+- Connecting an app again replaces the notice about the earlier connection only when the same device made that one.
+- Connections from before 1.20 have no device (`DeviceKnownSince` is null). Nobody knows who approved them, so they stay when a device is logged out or erased, and end only by themselves or with a password change.
+- An AI app's changes aren't tied to the device. `GetPushSession` returns the device's time for a connection too, but only sharing uses it, and AI apps can't share. If they ever can, what they share ends with the device, as it should.
+
 ## Signing in
 
 OAuth 2.1: authorization code with PKCE S256, refresh tokens, one scope `notes`.
 1. A 401 from `/mcp` names `/.well-known/oauth-protected-resource/mcp` (RFC 9728), which names this server as the authorization server; OpenIddict serves that server's metadata. The issuer is `Mcp:PublicUrl`.
 2. The app opens `GET /api/OAuth/Authorize`. OpenIddict checks the client ID, the redirect address and PKCE; the controller redirects to the web app's `/connect` with the same query. This can't be decided on the first request: the cookie is `SameSite=Strict`, so it isn't sent when the browser comes from another site.
-3. Allow posts to `/api/Connections/Approve`, which returns a ticket: single use, 5 minutes, in memory, bound to the user, the session, the client, the redirect address and the PKCE challenge. The page then opens Authorize again with the ticket (or with `denied=true`), and that request, now with the cookie, creates the connection and sends the code to the app. A ticket that doesn't fit leads back to the page with `expired=true`.
+3. Allow posts to `/api/Connections/Approve`, which returns a ticket: single use, 5 minutes, in memory, bound to the user, the session, the client, the redirect address and the PKCE challenge. The page then opens Authorize again with the ticket (or with `denied=true`), and that request, now with the cookie, creates the connection and sends the code to the app. A ticket that doesn't fit, or whose session was logged out meanwhile, leads back to the page with `expired=true`.
 4. `POST /api/OAuth/Token` exchanges codes and refresh tokens, and answers `invalid_grant` once the session is gone. An app that revokes its refresh token ends its connection (`DisconnectOnRevocation`).
 
 - Connecting an app again under the same name replaces the earlier connection.

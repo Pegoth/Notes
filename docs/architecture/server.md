@@ -31,7 +31,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 |---|---|---|
 | Users | Id (uint), UserName (≤64), NormalizedUserName (trimmed, upper case), PasswordHash, IsAdmin, SyncRevision, PurgedRevision, HistoryFloor, CreatedAt, PasswordChangedAt? | unique NormalizedUserName |
 | Sessions | Id (uint), UserId, ParentSessionId?, Kind (Web, App, Device, Connector), TokenHash (32 bytes), DeviceName?, UserAgent?, IpAddress?, CreatedAt, LastSeenAt, ExpiresAt, ReauthenticatedAt?, DeviceKnownSince?, EraseRequestedAt? | unique TokenHash; UserId and ParentSessionId cascade |
-| Notices | Id (uint, random), UserId, Kind (NewLogin, DeviceErased, PasskeyAdded; ShareInvited, ShareAccepted, ShareDeclined, ShareLeft, ShareEnded, LinkOpened), DeviceName?, UserAgent?, IpAddress? (copies of the session's), ShareId?, NoteId? (the user's own note, no foreign key), UserName?, NoteTitle? (copies), CreatedAt, UpdatedAt, RejectedAt?, ReadAt? | UserId and ShareId cascade |
+| Notices | Id (uint, random), UserId, Kind (NewLogin, DeviceErased, PasskeyAdded, ConnectionAdded; ShareInvited, ShareAccepted, ShareDeclined, ShareLeft, ShareEnded, LinkOpened), DeviceName?, UserAgent?, IpAddress? (copies of the session's), ShareId?, NoteId? (the user's own note, no foreign key), UserName?, NoteTitle? (copies), ConnectionId? (the AI app's session, no foreign key), ConnectionName? (a copy), CreatedAt, UpdatedAt, RejectedAt?, ReadAt? | UserId and ShareId cascade |
 | Shares | Id (uint), NoteId? (the owner's note), OwnerId?, OwnerName, RecipientId?, RecipientName (as typed), RecipientNoteId?, CanEdit, State (Waiting, Accepted, Ended), EndReason? (Stopped, Deleted, AccountDeleted), DeviceTime (the device that shared it), CreatedAt, ExpiresAt? (of the invitation), AcceptedAt? | unique RecipientNoteId; all four ids are set null |
 | ShareLinks | Id (uint), NoteId, Token, IsPublic, CanEdit, SingleUse, DeviceTime, CreatedAt, ExpiresAt?, OpenCount, LastOpenedAt? | unique Token; NoteId cascades |
 | IgnoredUsers | Id (uint), UserId, IgnoredUserId, CreatedAt | unique (UserId, IgnoredUserId); both cascade |
@@ -62,7 +62,7 @@ At startup it validates the options, prepares the database file (`DatabaseEncryp
 ## Client version and protocol
 
 - Every `/api` request except GET and HEAD (login included, which blocks login CSRF) must send `X-Notes-Client: <protocol>`. There is no CORS. A missing header is 400 `MissingClientHeader`; a protocol below the server's minimum is 426 `ClientOutdated`, and the web app then updates its service worker and reloads. Device-token requests are exempt, and so are `/api/OAuth/Token` and `/api/OAuth/Revoke`, which AI apps call themselves and which use no cookie.
-- `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 7 (4 added dashboards to the push, 5 the drawer's `inDrawer`, 6 the 401 `DeviceErased`, which an older page would take for an ordinary logout and keep its notes, 7 shared notes). A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
+- `ClientProtocol.Current` and `Minimum` (server) and `PROTOCOL_VERSION` (`services/api.ts`) are 8 (4 added dashboards to the push, 5 the drawer's `inDrawer`, 6 the 401 `DeviceErased`, which an older page would take for an ordinary logout and keep its notes, 7 shared notes, 8 the notice `ConnectionAdded`). A new kind of notice needs a new protocol too: a page that doesn't know the kind can't open the bell at all, and that would hide the notice of a stranger's login as well. A new required field in the sync change DTOs needs a new protocol on both sides; raising only the server's makes every sync fail with 426.
 
 ## Errors
 
@@ -85,7 +85,7 @@ Every error body is `ErrorResponse { code, message? }`; the codes are in `Utils/
 | `POST /api/Auth/Erased` | anonymous (reads the cookie or the device token) | a device that was asked to delete its notes has done it |
 | `PUT /api/Account/UserName`, `Password` | session | changing the name and password (the current password is required) |
 | `GET /api/Account/Sessions`, `DELETE …/Sessions/{id}`, `POST …/LogoutEverywhere` | session | the user's sessions, device sessions listed under their app session; `?erase=true` also erases the device |
-| `POST /api/Account/Notices/{id}/Seen`, `…/LogOut`; `POST /api/Account/Notices/Read` | session | dismissing or answering a notice of the pull; marking notices as read |
+| `POST /api/Account/Notices/{id}/Seen`, `…/LogOut`, `…/Disconnect`; `POST /api/Account/Notices/Read` | session | dismissing or answering a notice of the pull; marking notices as read |
 | `GET /api/Account/TwoFactor`; `POST …/Disable`, `…/RecoveryCodes` | session | whether it is on and how many recovery codes are left; turning it off, new recovery codes |
 | `POST /api/Account/TwoFactor/Setup`, `POST /api/Account/TwoFactor` | session | a new key (with the password), and turning it on with a code |
 | `GET /api/Account/Passkeys`, `DELETE …/{id}`; `POST …/Options`, `POST /api/Account/Passkeys`; `PUT …/AskForCode` | session | the passkeys; adding one (`Options` takes the password and a code); the two-factor question after a login with one |

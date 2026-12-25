@@ -134,12 +134,59 @@ public class SessionService
         return Save(session, token, cancellationToken);
     }
 
-    public Task<SessionCreateResult> CreateConnection(uint userId, string name, ConnectionDbo connection, CancellationToken cancellationToken)
+    public async Task<SessionCreateResult?> CreateConnection
+    (
+        uint                      userId,
+        uint                      approvingSessionId,
+        string                    name,
+        ConnectionDbo             connection,
+        IReadOnlyCollection<uint> replacedIds,
+        CancellationToken         cancellationToken
+    )
     {
-        var (session, token) = NewSession(userId, SessionKind.Connector, name, UtcNow);
-        session.Connection   = connection;
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
 
-        return Save(session, token, cancellationToken);
+        // Immediate transaction: logging out a stranger's or a lost device also disconnects the AI apps that it connected, so it may not connect one right after that
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var device = await db.Sessions.FirstOrDefaultAsync(s => s.Id == approvingSessionId && s.UserId == userId && s.EraseRequestedAt == null, cancellationToken);
+        if (device is null)
+            return null;
+
+        var now        = UtcNow;
+        var deviceTime = SessionDbo.GetDeviceTime(device.DeviceKnownSince, device.CreatedAt);
+        var (session, token)     = NewSession(userId, SessionKind.Connector, name, now);
+        session.Connection       = connection;
+        session.DeviceKnownSince = deviceTime;
+
+        // Saved first, because the notice needs its id
+        db.Sessions.Add(session);
+        await db.SaveChangesAsync(cancellationToken);
+
+        // Only this device's own: a stranger must not be able to take away another notice by connecting an app under the same name
+        await db.Notices
+                .Where(n => n.UserId == userId && n.Kind == NoticeKind.ConnectionAdded && n.CreatedAt == deviceTime && replacedIds.Contains(n.ConnectionId!.Value))
+                .ExecuteDeleteAsync(cancellationToken);
+
+        db.Notices.Add(new()
+        {
+            UserId         = userId,
+            Kind           = NoticeKind.ConnectionAdded,
+            DeviceName     = device.DeviceName,
+            UserAgent      = device.UserAgent,
+            IpAddress      = device.IpAddress,
+            ConnectionId   = session.Id,
+            ConnectionName = session.DeviceName,
+            CreatedAt      = deviceTime,
+            UpdatedAt      = now
+        });
+
+        await db.SaveChangesAsync(cancellationToken);
+        await db.RaiseSyncRevision(userId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        notifier.Notify(userId);
+
+        return ToResult(session, token);
     }
 
     private (SessionDbo Session, string Token) NewSession(uint userId, SessionKind kind, string? deviceName, DateTime now)
@@ -300,7 +347,7 @@ public class SessionService
                 .Where(s => s.ParentSessionId == sessionId)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.ExpiresAt, expiresAt), cancellationToken);
 
-        // The passkeys that it added are lost with it
+        // The passkeys and AI apps that it added are lost with it
         var device = await db.Sessions
                              .Where(s => s.Id == sessionId)
                              .Select(s => new
@@ -310,7 +357,9 @@ public class SessionService
                               })
                              .FirstAsync(cancellationToken);
 
-        await db.DeletePasskeys(userId, SessionDbo.GetDeviceTime(device.DeviceKnownSince, device.CreatedAt), cancellationToken);
+        var deviceTime = SessionDbo.GetDeviceTime(device.DeviceKnownSince, device.CreatedAt);
+        await db.DeletePasskeys(userId, deviceTime, cancellationToken);
+        await db.DeleteConnections(userId, deviceTime, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         InvalidateCache();

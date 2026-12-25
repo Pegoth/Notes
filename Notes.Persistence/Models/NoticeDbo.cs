@@ -38,12 +38,12 @@ public class NoticeDbo
 
     /// <summary>
     ///     For a new login the same as the device's <see cref="SessionDbo.DeviceKnownSince" />, which is how the device's later logins find its notice, and
-    ///     the notice the device's sessions. For a new passkey the <see cref="SessionDbo.GetDeviceTime" /> of the device that added it.
+    ///     the notice the device's sessions. For a new passkey or AI app the <see cref="SessionDbo.GetDeviceTime" /> of the device that added it.
     /// </summary>
     public DateTime CreatedAt { get; set; }
 
     /// <summary>
-    ///     The device's latest login, or when the passkey was added. Otherwise <see cref="CreatedAt" />.
+    ///     The device's latest login, or when the passkey or the AI app was added. Otherwise <see cref="CreatedAt" />.
     /// </summary>
     public DateTime UpdatedAt { get; set; }
 
@@ -78,6 +78,18 @@ public class NoticeDbo
     /// </summary>
     [MaxLength(500)]
     public string? NoteTitle { get; set; }
+
+    /// <summary>
+    ///     The session of the AI app or access token that was added. It isn't a foreign key, because the notice stays after the app is disconnected: whoever connected it
+    ///     could hide it that way otherwise.
+    /// </summary>
+    public uint? ConnectionId { get; set; }
+
+    /// <summary>
+    ///     A copy of the name that the AI app or access token was given.
+    /// </summary>
+    [MaxLength(100)]
+    public string? ConnectionName { get; set; }
 
     public virtual UserDbo? User { get; set; }
 

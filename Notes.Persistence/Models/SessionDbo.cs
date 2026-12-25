@@ -44,7 +44,8 @@ public class SessionDbo
 
     /// <summary>
     ///     When the user first logged in on this session's device, as far as its cookie tells. Null for sessions from before login notices, which count as older.
-    ///     The device's <see cref="NoticeDbo" /> has the same time.
+    ///     The device's <see cref="NoticeDbo" /> has the same time. For a <see cref="SessionKind.Connector" /> session the <see cref="GetDeviceTime" /> of the device
+    ///     that connected the AI app, so it goes when the user says that the device isn't theirs, or lost it. Null when it was connected before that was stored.
     /// </summary>
     public DateTime? DeviceKnownSince { get; set; }
 
@@ -66,7 +67,7 @@ public class SessionDbo
     public virtual ConnectionDbo? Connection { get; set; }
 
     /// <summary>
-    ///     The time that stands for the session's device, in its notices and passkeys: when the user first logged in on it. A device that has no such time (from before
+    ///     The time that stands for the session's device, in its notices, passkeys and AI apps: when the user first logged in on it. A device that has no such time (from before
     ///     login notices, so its cookie has none) can't be told from others like it, so there it is the session's own.
     /// </summary>
     public static DateTime GetDeviceTime(DateTime? deviceKnownSince, DateTime createdAt)
