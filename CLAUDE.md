@@ -61,6 +61,6 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 - Settled with the user (P23), so don't propose them again: `DEFAULT_PASS` stays as it is, `LogWrapper` stays on GitHub Packages, the Dockerfile keeps its separate build and publish stages, the type-check keeps `--force`, and there is no lint cache.
 - Settled with the user (P28): everyone who shares a note has a history of their own; a user name that doesn't exist always looks like "waiting"; a received note is tinted as a whole ("I want it to be very obvious"); invitations and links end only when the user set an end, never by a server default; notices show only in the bell, without a banner. Left out on purpose: notifications of the phone or PC while Notes is closed, sharing whole groups, and a mark for shared notes in the widgets.
-- `gh` isn't installed on this machine; the remote is `https://github.com/Pegoth/Notes.git`.
+- `gh` works on this machine, read-only; the remote is `https://github.com/Pegoth/Notes.git`.
 - `git merge` can't read its message from stdin (`-F -` works only for `git commit`): use a file. Check that `master` is at the merge commit before tagging it: `v1.14.1` was first pushed on the old `master` by mistake; its run was cancelled and the tag moved.
 - The file tools can write a `\u00A0` escape as a literal no-break space. Check new files with `grep -lP '\xC2\xA0'`.
