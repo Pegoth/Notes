@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.22.0: server and web app (2026-12-26)
+
 - **Added** (web app): the format bar has Indent and Outdent buttons, on the PC and on phones. In a checklist they move the entry one level in or out, so a phone, whose keyboard has no Tab, makes sub-entries without switching to moving. In a text they put two spaces at the start of the line, or of every selected line, and take them away again.
 - **Changed** (web app): where the format bar's buttons don't all fit, as on most phones, the formats are in two menus, Text formatting (bold, italic, underline, colour, size, superscript, subscript) and Special (code, link, slider). The indent buttons, the preview and the help are always in the bar.
 
