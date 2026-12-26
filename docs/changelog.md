@@ -6,6 +6,11 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.22.1: server and web app (2026-12-27)
+
+- **Changed** (web app): the format bar's indent buttons changed places, and are called Increase Indent and Decrease Indent in English.
+- **Fixed** (web app): moving or resizing a note on a dashboard no longer selects the text of the notes under the pointer.
+
 ## 1.22.0: server and web app (2026-12-26)
 
 - **Added** (web app): the format bar has Indent and Outdent buttons, on the PC and on phones. In a checklist they move the entry one level in or out, so a phone, whose keyboard has no Tab, makes sub-entries without switching to moving. In a text they put two spaces at the start of the line, or of every selected line, and take them away again.

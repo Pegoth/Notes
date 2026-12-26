@@ -249,7 +249,7 @@
   "unpaired": "A tag without its pair, or with a mistake in it, is shown as typed.",
   "buttons": "The buttons above the note put the tags around the selected text; pressing one again on the same text removes them. On a narrow screen they are in two menus, Text formatting and Special.",
   "codeButton": "The Code button makes a box of whole selected lines and inline code of anything else; inside code it takes the code away, and the other buttons do nothing there.",
-  "indentButtons": "The Indent and Outdent buttons put two spaces at the start of the line with the cursor, or of every selected line, and take them away again. In a checklist they move the entry one level in or out, with everything below it.",
+  "indentButtons": "The Increase Indent and Decrease Indent buttons put two spaces at the start of the line with the cursor, or of every selected line, and take them away again. In a checklist they move the entry one level in or out, with everything below it.",
   "titles": "Titles aren't formatted."
 }
 </i18n>
