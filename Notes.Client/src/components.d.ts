@@ -50,6 +50,7 @@ declare module 'vue' {
     NoteCard: typeof import('./components/NoteCard.vue')['default']
     NoteEditorDialog: typeof import('./components/NoteEditorDialog.vue')['default']
     NoteFormatBar: typeof import('./components/NoteFormatBar.vue')['default']
+    NoteFormatOptions: typeof import('./components/NoteFormatOptions.vue')['default']
     NoteLink: typeof import('./components/NoteLink.vue')['default']
     NotesGrid: typeof import('./components/NotesGrid.vue')['default']
     NoteSlider: typeof import('./components/NoteSlider.vue')['default']

@@ -76,6 +76,55 @@ export function insertLine(text: string, start: number, end: number, line: strin
   return { from: start, to: end, insert: before + line + after, selectionStart: caret, selectionEnd: caret }
 }
 
+// One level of indentation in a text, as checklistToText writes it
+const indentUnit = "  "
+
+/**
+ * Indents or unindents the lines of the selection, as Tab and Shift+Tab do in a code editor: every line gets two spaces at its start, or loses up to two of
+ * them (or a tab character). A line never joins the one before it.
+ * - A selection that ends at the start of a line leaves that line alone, and empty lines between others stay empty.
+ * - The selection stays on the same characters; one from a line's start still begins there.
+ * @returns undefined when there is nothing to remove, or only empty lines are selected.
+ */
+export function indentLines(text: string, start: number, end: number, direction: "in" | "out"): FormatEdit | undefined {
+  // lastIndexOf takes a negative position for 0, where a line break can be
+  const from = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1
+  const last = end > start && text[end - 1] === "\n" ? end - 1 : end
+  const lineEnd = text.indexOf("\n", last)
+  const lines = text.slice(from, lineEnd === -1 ? text.length : lineEnd).split("\n")
+
+  let selectionStart = start
+  let selectionEnd = end
+  let offset = from
+  // The end of the last line's indentation that changes: what comes after it stays as it is
+  let to: number | undefined
+  let insert = ""
+  let unchanged = ""
+  for (const line of lines) {
+    const removed = direction === "out" ? /^(?:\t| {1,2})/.exec(line)?.[0].length ?? 0 : 0
+    const added = direction === "in" && (line !== "" || lines.length === 1) ? indentUnit : ""
+    if (removed > 0 || added !== "") {
+      insert += unchanged + added
+      unchanged = ""
+      to = offset + removed
+
+      // How far a position after the line's start moves: never to before that start
+      const shift = (position: number) => added.length - Math.min(removed, Math.max(position - offset, 0))
+      if (start > offset || (start === offset && start === end)) {
+        selectionStart += shift(start)
+      }
+      if (end > offset || (start === offset && start === end)) {
+        selectionEnd += shift(end)
+      }
+    }
+
+    unchanged += line.slice(removed) + "\n"
+    offset += line.length + 1
+  }
+
+  return to === undefined ? undefined : { from, to, insert, selectionStart, selectionEnd }
+}
+
 /**
  * A link in a text, with its tags.
  */

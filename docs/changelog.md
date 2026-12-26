@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Added** (web app): the format bar has Indent and Outdent buttons, on the PC and on phones. In a checklist they move the entry one level in or out, so a phone, whose keyboard has no Tab, makes sub-entries without switching to moving. In a text they put two spaces at the start of the line, or of every selected line, and take them away again.
+- **Changed** (web app): where the format bar's buttons don't all fit, as on most phones, the formats are in two menus, Text formatting (bold, italic, underline, colour, size, superscript, subscript) and Special (code, link, slider). The indent buttons, the preview and the help are always in the bar.
+
 ## 1.21.0: server and web app (2026-12-26)
 
 - **Ticked entries move to the bottom** (web app): a new setting in Settings, This device, off at first. An entry ticked on that device then moves below the other entries of its level, to the end of the list or only to the next separator (`---`), and goes back above the ticked ones when it is unticked. It waits 2 seconds first, so an entry ticked by accident can be unticked before it goes away; the wait can be changed, or turned off with 0. The entry really moves in the note, so all devices show it in its new place.

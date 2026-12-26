@@ -86,7 +86,7 @@
     "drag": [dragging: boolean]
   }>()
 
-  defineExpose({ focusFirst })
+  defineExpose({ focusFirst, indentEntry })
 
   const { t } = useI18n()
   const { toggle } = useTicking()
@@ -195,6 +195,14 @@
     if (textarea && document.activeElement !== textarea) {
       textarea.focus()
       textarea.setSelectionRange(start, end)
+    }
+  }
+
+  // The format bar's indent buttons: like Tab and Shift+Tab in the entry's text field, but a root entry stays where it is
+  function indentEntry(textarea: HTMLTextAreaElement, direction: "in" | "out") {
+    const id = textarea.closest<HTMLElement>("[data-entry-id]")?.dataset.entryId
+    if (id !== undefined && (direction === "in" || rows.value.some(row => row.item.id === id && row.depth > 0))) {
+      void indent(id, direction, textarea.selectionStart, textarea.selectionEnd)
     }
   }
 

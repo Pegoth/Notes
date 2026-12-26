@@ -1,33 +1,16 @@
 <template>
-  <!-- The buttons don't take the focus (mousedown.prevent), so the text keeps its selection and a phone keeps its keyboard -->
-  <div class="note-format-bar d-flex align-center px-2">
-    <!-- On a phone they don't all fit, so they scroll sideways; the preview and the help stay in place -->
-    <div class="note-format-bar__formats d-flex align-center flex-grow-1">
-      <Tooltip v-for="button in leading" :key="button.command" location="bottom" :text="t(button.command)">
-        <template #activator="{ props: tooltipProps }">
-          <v-btn
-            :aria-label="t(button.command)"
-            density="comfortable"
-            :disabled="preview"
-            :icon="button.icon"
-            size="small"
-            variant="text"
-            v-bind="tooltipProps"
-            @click="emit('format', button.command)"
-            @mousedown.prevent
-          />
-        </template>
-      </Tooltip>
-
-      <v-menu :disabled="preview">
+  <!-- The buttons and the menus don't take the focus (mousedown.prevent), so the text keeps its selection and a phone keeps its keyboard -->
+  <div ref="bar" class="note-format-bar d-flex align-center px-2">
+    <template v-for="item in buttons" :key="item.text">
+      <v-menu v-if="item.options" :disabled="preview">
         <template #activator="{ props: menuProps }">
-          <Tooltip location="bottom" :text="t('color')">
+          <Tooltip location="bottom" :text="t(item.text)">
             <template #activator="{ props: tooltipProps }">
               <v-btn
-                :aria-label="t('color')"
+                :aria-label="t(item.text)"
                 density="comfortable"
                 :disabled="preview"
-                icon="mdi-palette-outline"
+                :icon="item.icon"
                 size="small"
                 variant="text"
                 v-bind="mergeProps(menuProps, tooltipProps ?? {})"
@@ -37,88 +20,62 @@
           </Tooltip>
         </template>
 
-        <v-list density="compact">
-          <v-list-item v-for="name in colorNames" :key="name" :title="t(`colors.${name}`)" @click="emit('format', 'color', name)">
-            <template #prepend>
-              <v-icon :color="FORMAT_COLORS[name][theme.current.value.dark ? 'dark' : 'light']" icon="mdi-circle" />
-            </template>
-          </v-list-item>
-        </v-list>
+        <NoteFormatOptions :command="item.options" @select="emit('format', item.options, $event)" />
       </v-menu>
 
-      <v-menu :disabled="preview">
-        <template #activator="{ props: menuProps }">
-          <Tooltip location="bottom" :text="t('size')">
-            <template #activator="{ props: tooltipProps }">
-              <v-btn
-                :aria-label="t('size')"
-                density="comfortable"
-                :disabled="preview"
-                icon="mdi-format-size"
-                size="small"
-                variant="text"
-                v-bind="mergeProps(menuProps, tooltipProps ?? {})"
-                @mousedown.prevent
-              />
+      <Tooltip v-else location="bottom" :text="t(item.text)">
+        <template #activator="{ props: tooltipProps }">
+          <v-btn
+            :aria-label="t(item.text)"
+            density="comfortable"
+            :disabled="preview"
+            :icon="item.icon"
+            size="small"
+            variant="text"
+            v-bind="tooltipProps"
+            @click="item.run"
+            @mousedown.prevent
+          />
+        </template>
+      </Tooltip>
+    </template>
+
+    <!-- Where the buttons don't all fit, the formats are in a menu for each group -->
+    <v-menu v-for="group in menus" :key="group.text" :disabled="preview">
+      <template #activator="{ props: menuProps }">
+        <Tooltip location="bottom" :text="t(group.text)">
+          <template #activator="{ props: tooltipProps }">
+            <v-btn
+              :aria-label="t(group.text)"
+              class="note-format-bar__group"
+              :disabled="preview"
+              variant="text"
+              v-bind="mergeProps(menuProps, tooltipProps ?? {})"
+              @mousedown.prevent
+            >
+              <v-icon :icon="group.icon" size="20" />
+              <v-icon icon="mdi-menu-down" size="16" />
+            </v-btn>
+          </template>
+        </Tooltip>
+      </template>
+
+      <v-list density="compact" @mousedown.prevent>
+        <template v-for="item in group.items" :key="item.text">
+          <v-menu v-if="item.options" submenu>
+            <template #activator="{ props: submenuProps }">
+              <v-list-item append-icon="mdi-menu-right" :prepend-icon="item.icon" :title="t(item.text)" v-bind="submenuProps" />
             </template>
-          </Tooltip>
-        </template>
 
-        <v-list density="compact">
-          <v-list-item v-for="(factor, level) in FORMAT_SIZES" :key="level" @click="emit('format', 'size', String(level))">
-            <v-list-item-title :style="{ fontSize: `${factor}em` }">{{ level }} – {{ t(`sizes.${level}`) }}</v-list-item-title>
-          </v-list-item>
-        </v-list>
-      </v-menu>
+            <NoteFormatOptions :command="item.options" @select="emit('format', item.options, $event)" />
+          </v-menu>
 
-      <Tooltip v-for="button in trailing" :key="button.command" location="bottom" :text="t(button.command)">
-        <template #activator="{ props: tooltipProps }">
-          <v-btn
-            :aria-label="t(button.command)"
-            density="comfortable"
-            :disabled="preview"
-            :icon="button.icon"
-            size="small"
-            variant="text"
-            v-bind="tooltipProps"
-            @click="emit('format', button.command)"
-            @mousedown.prevent
-          />
+          <v-list-item v-else :prepend-icon="item.icon" :title="t(item.text)" @click="item.run" />
         </template>
-      </Tooltip>
+      </v-list>
+    </v-menu>
 
-      <Tooltip location="bottom" :text="t('link')">
-        <template #activator="{ props: tooltipProps }">
-          <v-btn
-            :aria-label="t('link')"
-            density="comfortable"
-            :disabled="preview"
-            icon="mdi-link-variant"
-            size="small"
-            variant="text"
-            v-bind="tooltipProps"
-            @click="emit('link')"
-            @mousedown.prevent
-          />
-        </template>
-      </Tooltip>
-
-      <Tooltip location="bottom" :text="t('slider')">
-        <template #activator="{ props: tooltipProps }">
-          <v-btn
-            :aria-label="t('slider')"
-            density="comfortable"
-            :disabled="preview"
-            icon="mdi-tune-variant"
-            size="small"
-            variant="text"
-            v-bind="tooltipProps"
-            @click="emit('slider')"
-            @mousedown.prevent
-          />
-        </template>
-      </Tooltip>
-    </div>
+    <v-spacer />
 
     <Tooltip location="bottom" :text="preview ? t('edit') : previewText">
       <template #activator="{ props: tooltipProps }">
@@ -155,9 +112,23 @@
 </template>
 
 <script setup lang="ts">
+  import type { FormatCommand } from "@/utils/textFormat.ts"
+  import { useElementSize } from "@vueuse/core"
   import { mergeProps } from "vue"
-  import { useTheme } from "vuetify/framework"
-  import { FORMAT_COLORS, FORMAT_SIZES, type FormatColor, type FormatCommand } from "@/utils/textFormat.ts"
+
+  interface BarItem {
+    // The key of its name in the messages
+    text: string
+    icon: string
+    run?: () => void
+    // It opens a list of the format's values instead
+    options?: "color" | "size"
+  }
+
+  // The width of an icon button (small and comfortable), in pixels
+  const BUTTON_WIDTH = 28
+  // The preview and the help, which are always at the end of the bar
+  const FIXED_BUTTONS = 2
 
   const props = defineProps<{
     // The preview also moves the checklist's entries
@@ -167,6 +138,8 @@
   const emit = defineEmits<{
     // A format button or a colour or size from the menus; value is the colour name or the size level
     format: [command: FormatCommand, value?: string]
+    // The buttons that indent (in) or unindent (out) the lines of a text, or a checklist entry
+    indent: [direction: "in" | "out"]
     // The link button, which opens the link dialog
     link: []
     // The slider button, which opens the slider creator
@@ -176,23 +149,46 @@
   // The editor shows the formatted note instead of the text fields; the format buttons are off meanwhile
   const preview = defineModel<boolean>("preview", { required: true })
 
-  const leading: { command: FormatCommand, icon: string }[] = [
-    { command: "bold", icon: "mdi-format-bold" },
-    { command: "italic", icon: "mdi-format-italic" },
-    { command: "underline", icon: "mdi-format-underline" }
+  // Never in a menu: a phone's keyboard has no Tab
+  const indents: BarItem[] = [
+    { text: "outdent", icon: "mdi-format-indent-decrease", run: () => emit("indent", "out") },
+    { text: "indent", icon: "mdi-format-indent-increase", run: () => emit("indent", "in") }
   ]
 
-  const trailing: { command: FormatCommand, icon: string }[] = [
-    { command: "power", icon: "mdi-format-superscript" },
-    { command: "subscript", icon: "mdi-format-subscript" },
-    { command: "code", icon: "mdi-code-braces" }
+  const groups: { text: string, icon: string, items: BarItem[] }[] = [
+    {
+      text: "textFormatting",
+      icon: "mdi-format-text",
+      items: [
+        { text: "bold", icon: "mdi-format-bold", run: () => emit("format", "bold") },
+        { text: "italic", icon: "mdi-format-italic", run: () => emit("format", "italic") },
+        { text: "underline", icon: "mdi-format-underline", run: () => emit("format", "underline") },
+        { text: "color", icon: "mdi-palette-outline", options: "color" },
+        { text: "size", icon: "mdi-format-size", options: "size" },
+        { text: "power", icon: "mdi-format-superscript", run: () => emit("format", "power") },
+        { text: "subscript", icon: "mdi-format-subscript", run: () => emit("format", "subscript") }
+      ]
+    },
+    {
+      text: "special",
+      icon: "mdi-puzzle-outline",
+      items: [
+        { text: "code", icon: "mdi-code-braces", run: () => emit("format", "code") },
+        { text: "link", icon: "mdi-link-variant", run: () => emit("link") },
+        { text: "slider", icon: "mdi-tune-variant", run: () => emit("slider") }
+      ]
+    }
   ]
 
-  const colorNames = Object.keys(FORMAT_COLORS) as FormatColor[]
+  const allButtons = [...indents, ...groups.flatMap(group => group.items)]
 
   const { t } = useI18n()
-  const theme = useTheme()
+  // Without the padding
+  const { width } = useElementSize(useTemplateRef("bar"))
 
+  const fits = computed(() => width.value >= (allButtons.length + FIXED_BUTTONS) * BUTTON_WIDTH)
+  const buttons = computed(() => fits.value ? allButtons : indents)
+  const menus = computed(() => fits.value ? [] : groups)
   const previewText = computed(() => props.movable ? t("previewMove") : t("preview"))
 </script>
 
@@ -201,19 +197,20 @@
     min-height: 40px;
   }
 
-  .note-format-bar__formats {
+  /* As tall as the icon buttons, with room for the arrow */
+  .note-format-bar__group {
+    height: 28px;
     min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .note-format-bar__formats > * {
-    flex: none;
+    padding: 0 4px;
   }
 </style>
 
 <i18n lang="json" locale="en">
 {
+  "indent": "Indent",
+  "outdent": "Outdent",
+  "textFormatting": "Text formatting",
+  "special": "Special",
   "bold": "Bold",
   "italic": "Italic",
   "underline": "Underline",
@@ -227,25 +224,16 @@
   "preview": "Preview",
   "previewMove": "Move entries and preview",
   "edit": "Edit",
-  "help": "Formatting help",
-  "colors": {
-    "red": "Red",
-    "orange": "Orange",
-    "yellow": "Yellow",
-    "green": "Green",
-    "teal": "Teal",
-    "blue": "Blue",
-    "purple": "Purple",
-    "pink": "Pink",
-    "brown": "Brown",
-    "grey": "Grey"
-  },
-  "sizes": ["Smaller", "Normal", "Large", "Larger", "Largest"]
+  "help": "Formatting help"
 }
 </i18n>
 
 <i18n lang="json" locale="hu">
 {
+  "indent": "Behúzás növelése",
+  "outdent": "Behúzás csökkentése",
+  "textFormatting": "Szövegformázás",
+  "special": "Speciális",
   "bold": "Félkövér",
   "italic": "Dőlt",
   "underline": "Aláhúzott",
@@ -259,19 +247,6 @@
   "preview": "Előnézet",
   "previewMove": "Elemek áthelyezése és előnézet",
   "edit": "Szerkesztés",
-  "help": "Formázási súgó",
-  "colors": {
-    "red": "Piros",
-    "orange": "Narancs",
-    "yellow": "Sárga",
-    "green": "Zöld",
-    "teal": "Kékeszöld",
-    "blue": "Kék",
-    "purple": "Lila",
-    "pink": "Rózsaszín",
-    "brown": "Barna",
-    "grey": "Szürke"
-  },
-  "sizes": ["Kisebb", "Normál", "Nagy", "Nagyobb", "Legnagyobb"]
+  "help": "Formázási súgó"
 }
 </i18n>

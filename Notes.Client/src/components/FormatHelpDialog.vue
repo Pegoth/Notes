@@ -118,6 +118,7 @@
             <li>{{ t("unpaired") }}</li>
             <li>{{ t("buttons") }}</li>
             <li>{{ t("codeButton") }}</li>
+            <li>{{ t("indentButtons") }}</li>
             <li>{{ t("titles") }}</li>
           </ul>
         </v-card-text>
@@ -246,8 +247,9 @@
   "lines": "A format can run over several lines.",
   "case": "Capital letters don't matter in the tags.",
   "unpaired": "A tag without its pair, or with a mistake in it, is shown as typed.",
-  "buttons": "The buttons above the note put the tags around the selected text; pressing one again on the same text removes them.",
+  "buttons": "The buttons above the note put the tags around the selected text; pressing one again on the same text removes them. On a narrow screen they are in two menus, Text formatting and Special.",
   "codeButton": "The Code button makes a box of whole selected lines and inline code of anything else; inside code it takes the code away, and the other buttons do nothing there.",
+  "indentButtons": "The Indent and Outdent buttons put two spaces at the start of the line with the cursor, or of every selected line, and take them away again. In a checklist they move the entry one level in or out, with everything below it.",
   "titles": "Titles aren't formatted."
 }
 </i18n>
@@ -302,8 +304,9 @@
   "lines": "Egy formátum több soron át is tarthat.",
   "case": "A címkékben a kis- és nagybetű nem számít.",
   "unpaired": "A pár nélküli vagy hibás címke úgy jelenik meg, ahogy begépelte.",
-  "buttons": "A jegyzet feletti gombok a kijelölt szöveg köré teszik a címkéket; ugyanazon a szövegen újra megnyomva eltávolítják őket.",
+  "buttons": "A jegyzet feletti gombok a kijelölt szöveg köré teszik a címkéket; ugyanazon a szövegen újra megnyomva eltávolítják őket. Keskeny képernyőn két menüben vannak: Szövegformázás és Speciális.",
   "codeButton": "A Kód gomb a teljes kijelölt sorokból keretes kódot, minden másból soron belüli kódot készít; kódon belül megszünteti a kódot, a többi gomb pedig ott nem csinál semmit.",
+  "indentButtons": "A Behúzás növelése és csökkentése gomb két szóközt tesz annak a sornak az elejére, amelyikben a kurzor áll, vagy minden kijelölt sor elejére, illetve elveszi őket. Teendőlistában az elemet viszi egy szinttel beljebb vagy kijjebb, mindennel, ami alatta van.",
   "titles": "A címek nem formázhatók."
 }
 </i18n>
