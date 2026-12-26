@@ -23,9 +23,9 @@ Formats are tags in a note's text or in a checklist entry: `${name}` opens one a
 
 ## Indenting lines
 
-The first two buttons of the format bar, **Outdent** and **Indent**, work on the line the caret is in, or on every line of a selection:
-- **Indent** puts two spaces at the start of each line. Empty lines between others stay empty.
-- **Outdent** takes up to two spaces (or a tab character) away from the start of each line, and does nothing where there are none.
+The first two buttons of the format bar, **Increase Indent** and **Decrease Indent**, work on the line the caret is in, or on every line of a selection:
+- **Increase Indent** puts two spaces at the start of each line. Empty lines between others stay empty.
+- **Decrease Indent** takes up to two spaces (or a tab character) away from the start of each line, and does nothing where there are none.
 - Two spaces are also what a level of a checklist becomes when it is turned into a text, so indented lines become sub-entries when a text is turned into a checklist.
 - A separator (`---`) and the tags of a code block have to start their line: indented, they are a text and inline code.
 - In a checklist the buttons move the entry one level in or out, with everything below it, as Tab and Shift+Tab do.

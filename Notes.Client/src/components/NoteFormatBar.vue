@@ -151,8 +151,8 @@
 
   // Never in a menu: a phone's keyboard has no Tab
   const indents: BarItem[] = [
-    { text: "outdent", icon: "mdi-format-indent-decrease", run: () => emit("indent", "out") },
-    { text: "indent", icon: "mdi-format-indent-increase", run: () => emit("indent", "in") }
+    { text: "indent", icon: "mdi-format-indent-increase", run: () => emit("indent", "in") },
+    { text: "outdent", icon: "mdi-format-indent-decrease", run: () => emit("indent", "out") }
   ]
 
   const groups: { text: string, icon: string, items: BarItem[] }[] = [
@@ -207,8 +207,8 @@
 
 <i18n lang="json" locale="en">
 {
-  "indent": "Indent",
-  "outdent": "Outdent",
+  "indent": "Increase Indent",
+  "outdent": "Decrease Indent",
   "textFormatting": "Text formatting",
   "special": "Special",
   "bold": "Bold",
