@@ -36,12 +36,21 @@ export function isCaretOnEdgeLine(textarea: HTMLTextAreaElement, edge: "first" |
 
 /**
  * Keeps the caret where it is while the note's texts change around it: the focus and the selection of the text field that has them, and its place on the screen.
+ * Any other control keeps only the focus, like the checkbox of an entry that moves: without it, the next Tab would start at the top of the dialog.
  * @returns Puts them back; call it once the change is rendered.
  */
 export function holdCaret(container: HTMLElement): () => void {
   const field = document.activeElement
-  if (!(field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === "text")) || !container.contains(field)) {
+  if (!(field instanceof HTMLElement) || !container.contains(field)) {
     return () => {}
+  }
+
+  if (!(field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.type === "text"))) {
+    return () => {
+      if (field.isConnected && document.activeElement === document.body) {
+        field.focus({ preventScroll: true })
+      }
+    }
   }
 
   const { value, selectionStart, selectionEnd, selectionDirection } = field

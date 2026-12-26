@@ -59,7 +59,7 @@
             :step="cardWidth.step"
             suffix="px"
             variant="outlined"
-            @update:model-value="setSize('cardWidth', $event)"
+            @update:model-value="setNumber('cardWidth', $event)"
           />
         </v-col>
 
@@ -75,7 +75,7 @@
             :step="cardHeight.step"
             suffix="px"
             variant="outlined"
-            @update:model-value="setSize('cardHeight', $event)"
+            @update:model-value="setNumber('cardHeight', $event)"
           />
         </v-col>
       </v-row>
@@ -87,12 +87,38 @@
         :label="t('openWithEditOnly')"
         persistent-hint
       />
+
+      <v-select
+        v-model="appStore.moveTicked"
+        :hint="t('moveTickedHint')"
+        :items="moveTickedModes"
+        :label="t('moveTicked')"
+        persistent-hint
+        prepend-inner-icon="mdi-order-bool-descending"
+        variant="outlined"
+      />
+
+      <v-number-input
+        v-if="appStore.moveTicked !== 'off'"
+        :hint="t('moveTickedDelayHint', { n: moveTickedDelay.default })"
+        :label="t('moveTickedDelay')"
+        :max="moveTickedDelay.max"
+        :min="moveTickedDelay.min"
+        :model-value="appStore.moveTickedDelay"
+        persistent-hint
+        prepend-inner-icon="mdi-timer-outline"
+        :step="moveTickedDelay.step"
+        :suffix="t('seconds')"
+        variant="outlined"
+        @update:model-value="setNumber('moveTickedDelay', $event)"
+      />
     </v-card-text>
   </v-card>
 </template>
 
 <script setup lang="ts">
-  import { type NotesViewMode, useAppStore } from "@/stores/app.ts"
+  import { moveTickedDelay } from "@/services/tickMoves.ts"
+  import { type MoveTicked, type NotesViewMode, useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { cardHeight, cardWidth } from "@/utils/cardSize.ts"
   import { DEFAULT_COLUMNS, DEFAULT_ROWS } from "@/utils/dashboardLayout.ts"
@@ -123,8 +149,8 @@
     }
   }
 
-  // An emptied field keeps the last size; the grids take a value out of range back into it
-  function setSize(key: "cardWidth" | "cardHeight", value: number | null) {
+  // An emptied field keeps the last number; what uses it takes a value out of range back into it
+  function setNumber(key: "cardWidth" | "cardHeight" | "moveTickedDelay", value: number | null) {
     if (typeof value === "number" && Number.isFinite(value)) {
       appStore[key] = value
     }
@@ -142,6 +168,8 @@
     value: view,
     props: { prependIcon: viewIcons[view] }
   })))
+
+  const moveTickedModes = computed(() => (["off", "bottom", "separator"] satisfies MoveTicked[]).map(mode => ({ title: t(`moveTickedModes.${mode}`), value: mode })))
 </script>
 
 <i18n lang="json" locale="en">
@@ -165,7 +193,17 @@
   "cardHeight": "Card height",
   "cardHeightHint": "Longer notes scroll inside their card. Default: {n} px",
   "openWithEditOnly": "Open notes only with Editor button",
-  "openWithEditOnlyHint": "When off, notes have no Edit button and a click on a note opens it, except on its checkboxes, the text of its checklist entries and its other buttons"
+  "openWithEditOnlyHint": "When off, notes have no Edit button and a click on a note opens it, except on its checkboxes, the text of its checklist entries and its other buttons",
+  "moveTicked": "Move ticked entries to the bottom",
+  "moveTickedHint": "An entry ticked on this device moves below the others of its level, with its sub-entries; unticked, it goes back above the ticked ones. It really moves in the note, so your other devices show it there too",
+  "moveTickedModes": {
+    "off": "Off",
+    "bottom": "On, to the end of the list",
+    "separator": "On, to the next separator (---)"
+  },
+  "moveTickedDelay": "Wait before moving",
+  "moveTickedDelayHint": "Unticking the entry in this time keeps it where it is; ticking another one of the note starts the wait again. With 0 it moves at once. Default: {n} s",
+  "seconds": "s"
 }
 </i18n>
 
@@ -190,6 +228,16 @@
   "cardHeight": "Kártyák magassága",
   "cardHeightHint": "A hosszabb jegyzetek a kártyájukon belül görgethetők. Alapérték: {n} px",
   "openWithEditOnly": "Jegyzetek megnyitása csak Szerkesztés gombbal",
-  "openWithEditOnlyHint": "Kikapcsolva a jegyzeteken nincs Szerkesztés gomb, és a jegyzetre kattintás megnyitja, kivéve a jelölőnégyzeteken, a teendőlista elemeinek szövegén és a többi gombon"
+  "openWithEditOnlyHint": "Kikapcsolva a jegyzeteken nincs Szerkesztés gomb, és a jegyzetre kattintás megnyitja, kivéve a jelölőnégyzeteken, a teendőlista elemeinek szövegén és a többi gombon",
+  "moveTicked": "Kipipált elemek áthelyezése a lista aljára",
+  "moveTickedHint": "Az ezen az eszközön kipipált elem az alelemeivel együtt a vele egy szinten lévők alá kerül; ha leveszi a pipát, visszakerül a kipipáltak fölé. Az elem a jegyzetben is átkerül, ezért a többi eszközén is ott látszik",
+  "moveTickedModes": {
+    "off": "Ki",
+    "bottom": "Be, a lista végére",
+    "separator": "Be, az elválasztóig (---)"
+  },
+  "moveTickedDelay": "Várakozás az áthelyezés előtt",
+  "moveTickedDelayHint": "Ha ennyi időn belül leveszi a pipát, az elem a helyén marad; a jegyzet egy másik elemének kipipálása újrakezdi a várakozást. 0 esetén azonnal átkerül. Alapérték: {n} mp",
+  "seconds": "mp"
 }
 </i18n>

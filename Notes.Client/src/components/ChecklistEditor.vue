@@ -45,8 +45,10 @@
 <script setup lang="ts">
   import type { ChecklistItemData } from "@/models/api.ts"
   import { v7 as uuidv7 } from "uuid"
+  import { useTicking } from "@/composables/useTicking.ts"
   import { INDENT_WIDTH, useTreeDrag } from "@/composables/useTreeDrag.ts"
   import { addAlert } from "@/services/alert.ts"
+  import { holdCaret } from "@/utils/caret.ts"
   import {
     countItems,
     findItem,
@@ -62,7 +64,6 @@
     removeItem,
     setItemText,
     splitItem,
-    toggleItemChecked,
     toggleItemCollapsed,
     treeDepth
   } from "@/utils/checklistTree.ts"
@@ -77,6 +78,8 @@
   const emit = defineEmits<{
     // Every change is a new tree; the given one is never changed
     "update:items": [items: ChecklistItemData[]]
+    // An entry was ticked or unticked, which the last change holds: it may have to move after a while
+    "toggled": [id: string]
     // Shift+Tab on a root entry: the focus goes back to the note's title
     "focus-title": []
     // An entry is being dragged, or not any more
@@ -86,6 +89,7 @@
   defineExpose({ focusFirst })
 
   const { t } = useI18n()
+  const { toggle } = useTicking()
   const root = useTemplateRef("root")
   // The parent's model is reactive. The operations work on the plain tree, so the trees they build hold no proxies and can be stored as they are.
   const tree = computed(() => toRaw(props.items))
@@ -122,8 +126,13 @@
     update(setItemText(tree.value, id, text))
   }
 
-  function toggleChecked(id: string) {
-    update(toggleItemChecked(tree.value, id))
+  // An entry that moves at once loses the focus, which its checkbox has
+  async function toggleChecked(id: string) {
+    const restoreFocus = root.value ? holdCaret(root.value) : undefined
+    update(toggle(tree.value, id))
+    emit("toggled", id)
+    await nextTick()
+    restoreFocus?.()
   }
 
   function toggleCollapsed(id: string) {

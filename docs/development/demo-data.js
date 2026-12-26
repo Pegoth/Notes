@@ -166,6 +166,9 @@ await (async () => {
 // Then, for links.png, links-dialog.png and android-widget-links.png (the Note widget), a note that the images of the cards don't have:
 //   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Text", title: "Weekend in Lisbon", text: "${b}Sleep${/b}\n${l:https://hotel.example.com/booking/84213}Our booking${/l}, check-in from 3 PM\n---\n${b}See${/b}\nTram 28: ${l:https://www.example.org/tram-28/timetable}timetable${/l}\nhttps://example.com/alfama-walk\nTiles, near ${l:https://maps.example.net/?q=azulejo}the museum${/l}" })
 //   links.png is its preview with the mouse on "Our booking". For links-dialog.png "Tiles" is selected, with the address museum.example.org/tiles.
+// For checklist-ticked.png, the card of one more note, which the images of the cards don't have either:
+//   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Checklist", title: "Weekend shopping", items: ["Bread", "Coffee beans", "Greek yogurt", "xApples", "xMilk", "---", "Toothpaste", "Light bulbs", "xDish soap"].map(text => ({ id: crypto.randomUUID(), text: text.replace(/^x/, ""), checked: text.startsWith("x"), collapsed: false, children: [] })) })
+//   settings-device.png has "Move ticked entries to the bottom" on, to the next separator; settings-hungarian.png has it off.
 // For live-updates.png and live-updates-phone.png: "Shopping list" open in the editor of both sessions, the notice of the second login answered. The phone's
 //   session ticks "Apples" and "Greek yogurt" and adds "Eggs" after "Bread", the first edits of the History images below.
 // For the History page, from a second session with a phone user agent (a Playwright context with isMobile):

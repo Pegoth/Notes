@@ -181,6 +181,7 @@
           :items="model.items ?? []"
           @drag="dragging = $event"
           @focus-title="focusTitle"
+          @toggled="moveToggled"
           @update:items="setItems"
         />
       </v-card-text>
@@ -210,6 +211,7 @@
   import { useDisplay } from "vuetify/framework"
   import { NEW_NOTE, useNoteDialog } from "@/composables/useNoteDialog.ts"
   import { provideSliders } from "@/composables/useSliders.ts"
+  import { useTicking } from "@/composables/useTicking.ts"
   import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { addAlert } from "@/services/alert.ts"
   import { useNotesStore } from "@/stores/notes.ts"
@@ -270,6 +272,7 @@
   const notesStore = useNotesStore()
   const syncStore = useSyncStore()
   const { noteQuery, newType, close: closeDialog, replace, addBackEntry } = useNoteDialog()
+  const { moveLater } = useTicking()
 
   // What the editor shows; undefined while closed
   const model = ref<EditorModel>()
@@ -640,6 +643,14 @@
       const merged = mergeChecklist(before, items, stored.items ?? [])
       return merged.ok ? { type: "Checklist", text: null, items: merged.items } : {}
     })
+  }
+
+  // A ticked entry moves in the stored note after a while, and shows here like a change from elsewhere: not while someone types or drags
+  async function moveToggled(id: string) {
+    const note = session?.id ?? await session?.creating
+    if (note !== undefined) {
+      moveLater(note, id)
+    }
   }
 
   // Keeps the note's key, so it keeps its place relative to the other notes

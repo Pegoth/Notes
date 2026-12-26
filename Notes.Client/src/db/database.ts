@@ -359,13 +359,14 @@ export async function addNote(db: NotesDatabase, values: Partial<Omit<NoteFields
 }
 
 /**
- * Changes some fields of a live note. A function receives the current record, for changes that depend on it (like toggling an entry).
- * @returns False when the note doesn't exist or is deleted, or when it is read-only and its content would change.
+ * Changes some fields of a live note. A function receives the current record, for changes that depend on it (like toggling an entry); undefined from it means
+ * that there is nothing to change.
+ * @returns False when nothing was changed: also when the note doesn't exist or is deleted, or when it is read-only and its content would change.
  */
 export async function editNote(
   db: NotesDatabase,
   id: string,
-  changes: Partial<Omit<NoteFields, "deleted">> | ((note: NoteRecord) => Partial<Omit<NoteFields, "deleted">>)
+  changes: Partial<Omit<NoteFields, "deleted">> | ((note: NoteRecord) => Partial<Omit<NoteFields, "deleted">> | undefined)
 ): Promise<boolean> {
   return db.transaction("rw", db.notes, async() => {
     const record = await db.notes.get(id)
@@ -374,6 +375,10 @@ export async function editNote(
     }
 
     const values = typeof changes === "function" ? changes(record) : changes
+    if (!values) {
+      return false
+    }
+
     // Whichever part of the app asks: the server would refuse it
     if (isReadOnly(record) && !isSameContent({ ...record, ...values }, record)) {
       return false

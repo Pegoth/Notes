@@ -19,7 +19,7 @@ Settings has a section for each topic, listed beside the open one, or on phones 
 - **Groups:** add, rename, reorder and delete groups, and hide them from the home page.
 - **Dashboards:** add, edit (the name, the columns and the rows), reorder and delete dashboards. A new size scales the layouts with it.
 - **Sharing:** the notes you share, with whom and by which links, and the people whose invitations you ignore (see [Sharing notes](sharing.md)).
-- **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), and whether a click on a card opens the note or only its Edit button does. In the Android app also its server and the widgets' refresh.
+- **This device:** the card, continuous or dashboard view, the dashboard this device shows, the cards' width and height (the width is the least: cards widen to fill the row), whether a click on a card opens the note or only its Edit button does, and whether [ticked entries move to the bottom](features.md#ticked-entries-at-the-bottom), with the seconds they wait first (ticking another entry of the note starts the wait again; 0 moves them at once). In the Android app also its server and the widgets' refresh.
 - **Account:** the user name, the password, [two-factor authentication](account-security.md#two-factor-authentication), the [passkeys](account-security.md#passkeys) and the sessions, where a [lost device](account-security.md#lost-devices-and-new-logins) is logged out.
 - **Connected apps:** the AI apps that can use your notes, when the server allows them (see [Connecting an AI app](ai-apps.md)).
 - **Sync:** the sync status, and the space the notes use on the device.

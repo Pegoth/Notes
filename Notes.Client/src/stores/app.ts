@@ -1,8 +1,12 @@
 /* eslint-disable unicorn/no-this-outside-of-class */
 import { defineStore } from "pinia"
 import { defaultLanguage, type SupportedLanguages } from "@/plugins/i18n.ts"
+import { moveTickedDelay } from "@/services/tickMoves.ts"
 import { cardHeight, cardWidth } from "@/utils/cardSize.ts"
 import { getVisitorSettings } from "@/utils/visitor.ts"
+
+// Where ticked checklist entries go: they stay, or move to the end of their level, or only to the next separator there
+export type MoveTicked = "off" | "bottom" | "separator"
 
 // How the notes list shows its notes: a grid of cards that are all the same size, one full-width column of whole notes, or the layout of a dashboard
 export type NotesViewMode = "card" | "continuous" | "dashboard"
@@ -24,6 +28,9 @@ export const useAppStore = defineStore("app", {
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
+    // Whether an entry ticked on this device moves, and after how many seconds (0: at once), so that one ticked by accident can be unticked before
+    moveTicked: "off" as MoveTicked,
+    moveTickedDelay: moveTickedDelay.default,
     openedMenuGroups: ["groups"] as string[],
     // Whether the server lets AI apps connect, as it last said: Settings lists Connected apps only then
     connectionsEnabled: false,
