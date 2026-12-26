@@ -51,7 +51,7 @@ Keep them current: a change to behaviour, configuration, commands or design upda
 
 ## Status
 
-- **Released:** server and web app 1.21.0 (`v1.21.0`, on `714abc5`, 2026-12-26): entries ticked on a device can move to the bottom, after a wait (Settings, This device; off by default). Android app 1.8.0 (`android-v1.8.0`, on `460ff38` with 1.18.0, 2026-12-23): sharing notes and the notification bell (P28).
+- **Released:** server and web app 1.22.0 (`v1.22.0`, on `2804116`, 2026-12-26): indent buttons in the format bar, for checklists and texts, and its formats in two menus where the buttons don't all fit. Android app 1.8.0 (`android-v1.8.0`, on `460ff38` with 1.18.0, 2026-12-23): sharing notes and the notification bell (P28).
 - **Production:** Unraid at the user's own domain, behind SWAG (`ForwardedHeaders` trusts the Docker network they share), with `DATABASE_KEY` since 2026-12-11. The user updates it right after the build of each release, so it runs the newest one: its version isn't tracked here, and needs no reminder (as the user wants). `Sync__SendAfterMilliseconds` is at 500 there (the default stays 1500, as the user wants). Turning on AI apps there is up to the user (`Mcp__Enabled` and `Mcp__PublicUrl` in its template). Since 1.19.0 the server backs the database up itself before a migration (`/data/backup`, the newest 2), so an update needs no backup by hand any more.
 - **The docs site** is published since 2026-12-23: https://pegoth.github.io/Notes/.
 - **Checks:** `docs/internal/release-checks.md` says what was checked for each release and what wasn't, what is known to work in real environments, and what the phases (P1–P28) in commit messages were.
