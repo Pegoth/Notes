@@ -245,6 +245,22 @@
     save({ grid: toTiles(updated), drawer: drawer.value })
   }
 
+  // No text is selected from the press on a card's handle or resize corner to its release. The library's events come too late for this: the browser starts
+  // a selection on the press, and they only come once the card reaches another cell.
+  function blockSelection() {
+    document.body.classList.add("dashboard-pressed")
+    window.addEventListener("pointerup", allowSelection, true)
+    window.addEventListener("pointercancel", allowSelection, true)
+  }
+
+  function allowSelection() {
+    document.body.classList.remove("dashboard-pressed")
+    window.removeEventListener("pointerup", allowSelection, true)
+    window.removeEventListener("pointercancel", allowSelection, true)
+  }
+
+  onScopeDispose(allowSelection)
+
   // A card moved by its handle, followed to see whether it is released over the drawer
   interface GridDrag {
     noteId: string
@@ -260,6 +276,10 @@
 
   function onGridPointerDown(event: PointerEvent) {
     const element = event.target as Element | null
+    if (event.isPrimary && event.button === 0 && element?.closest(".note-card__handle, .vgl-item__resizer")) {
+      blockSelection()
+    }
+
     const noteId = element?.closest(".note-card__handle") ? element.closest<HTMLElement>("[data-note-id]")?.dataset.noteId : undefined
     if (!noteId || gridDrag || drawerDrag || !event.isPrimary) {
       return
@@ -555,6 +575,11 @@
 </script>
 
 <style>
+  /* While a card is moved or resized; the library sets the cursor */
+  body.dashboard-pressed {
+    user-select: none;
+  }
+
   /* While a note is dragged from the drawer */
   body.dashboard-dragging {
     cursor: grabbing;
