@@ -1,6 +1,6 @@
 import type { FormatCommand } from "./textFormat.ts"
 import { describe, expect, it } from "vitest"
-import { canHoldLink, editedLength, findLink, type FormatEdit, insertLine, insertLink, removeLink, toggleFormat } from "./formatEdit.ts"
+import { canHoldLink, editedLength, findLink, type FormatEdit, indentLines, insertLine, insertLink, removeLink, toggleFormat } from "./formatEdit.ts"
 import { toAddress } from "./linkHost.ts"
 
 // The text after the edit, with the new selection marked by [ and ]
@@ -131,6 +131,66 @@ describe("insertLine", () => {
 function unmark(marked: string) {
   return { start: marked.indexOf("["), end: marked.indexOf("]") - 1, text: marked.replace("[", "").replace("]", "") }
 }
+
+describe("indentLines", () => {
+  function indent(marked: string, direction: "in" | "out") {
+    const { start, end, text } = unmark(marked)
+    const edit = indentLines(text, start, end, direction)
+    return edit && apply(text, edit)
+  }
+
+  it("puts two spaces at the start of the caret's line", () => {
+    expect(indent("a\nb[]c\nd", "in")).toBe("a\n  b[]c\nd")
+    expect(indent("a\n[]bc", "in")).toBe("a\n  []bc")
+    expect(indent("a\nbc[]\nd", "in")).toBe("a\n  bc[]\nd")
+    expect(indent("  a[]", "in")).toBe("    a[]")
+    expect(indent("[]", "in")).toBe("  []")
+    expect(indent("a\n[]\nb", "in")).toBe("a\n  []\nb")
+    expect(indent("[]\na", "in")).toBe("  []\na")
+  })
+
+  it("takes up to two spaces, or a tab, from the start of the caret's line", () => {
+    expect(indent("a\n    b[]c\nd", "out")).toBe("a\n  b[]c\nd")
+    expect(indent("a\n b[]c", "out")).toBe("a\nb[]c")
+    expect(indent("\t\tab[]", "out")).toBe("\tab[]")
+  })
+
+  it("never joins a line to the one before it", () => {
+    expect(indent("a\n[]b", "out")).toBeUndefined()
+    expect(indent("a  \nb[]", "out")).toBeUndefined()
+    expect(indent("a\n[]\nb", "out")).toBeUndefined()
+    expect(indent("a\n  []b", "out")).toBe("a\n[]b")
+    expect(indent("a\n []  b", "out")).toBe("a\n[] b")
+    expect(indent("a\n[]  b", "out")).toBe("a\n[]b")
+  })
+
+  it("moves every line of the selection", () => {
+    expect(indent("a[b\nc\nd]e\nf", "in")).toBe("  a[b\n  c\n  d]e\nf")
+    expect(indent("  a[b\n    c\nd]e\n  f", "out")).toBe("a[b\n  c\nd]e\n  f")
+    expect(indent("a[b]c", "in")).toBe("  a[b]c")
+  })
+
+  it("keeps a selection that starts at a line's start there", () => {
+    expect(indent("[a\nb]", "in")).toBe("[  a\n  b]")
+    expect(indent("[  a\n  b]", "out")).toBe("[a\nb]")
+    expect(indent("  a\n [ b\n  c]", "out")).toBe("  a\n[b\nc]")
+  })
+
+  it("leaves the line alone that a selection only reaches", () => {
+    expect(indent("[a\nb\n]c", "in")).toBe("[  a\n  b\n]c")
+    expect(indent("[  a\n]  b", "out")).toBe("[a\n]  b")
+  })
+
+  it("leaves empty lines between others empty", () => {
+    expect(indent("[a\n\nb]", "in")).toBe("[  a\n\n  b]")
+    expect(indent("[\n\n]", "in")).toBeUndefined()
+  })
+
+  it("replaces no more than it has to", () => {
+    expect(indentLines("a\nbcd\ne", 3, 3, "in")).toEqual({ from: 2, to: 2, insert: "  ", selectionStart: 5, selectionEnd: 5 })
+    expect(indentLines("a\n  bcd\ne", 5, 5, "out")).toEqual({ from: 2, to: 4, insert: "", selectionStart: 3, selectionEnd: 3 })
+  })
+})
 
 describe("findLink", () => {
   function find(marked: string) {

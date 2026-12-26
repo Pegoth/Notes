@@ -138,6 +138,7 @@
         v-model:preview="preview"
         :movable="movable"
         @format="applyFormat"
+        @indent="applyIndent"
         @link="openLinkDialog"
         @slider="openSliderDialog"
       />
@@ -220,7 +221,7 @@
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
   import { holdCaret } from "@/utils/caret.ts"
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH, reuseItems } from "@/utils/checklistTree.ts"
-  import { applyEdit, canHoldLink, editedLength, findLink, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
+  import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
   import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
   import { rebaseEdit } from "@/utils/textRebase.ts"
@@ -742,6 +743,24 @@
     }
   }
 
+  // An indent button: moves the lines of the selection, or the checklist entry that had the focus last with everything below it
+  function applyIndent(direction: "in" | "out") {
+    const textarea = formatTextarea()
+    if (!textarea) {
+      return
+    }
+
+    if (model.value?.type === "Checklist") {
+      checklistEditor.value?.indentEntry(textarea, direction)
+      return
+    }
+
+    const edit = indentLines(textarea.value, textarea.selectionStart, textarea.selectionEnd, direction)
+    if (edit) {
+      applyFormatEdit(textarea, edit)
+    }
+  }
+
   // The link button: opens the link dialog for the link at the caret, or for a new one with the selection as its text
   function openLinkDialog() {
     const textarea = formatTextarea()
@@ -938,7 +957,7 @@
   "deleteReceived": "Delete this note? {name} keeps theirs, and is told that you deleted yours. You won't get further changes.",
   "deleteShared": "Delete this note? Whoever you shared it with keeps theirs, and is asked whether to adopt or delete it.",
   "tooLong": "This note is too long to convert.",
-  "formatTooLong": "The text would be too long with the format tags.",
+  "formatTooLong": "The text would be too long with this change.",
   "previewEmpty": "Nothing to show yet.",
   "notFound": "This note doesn't exist any more.",
   "deletedElsewhere": "This note was deleted elsewhere."
@@ -963,7 +982,7 @@
   "deleteReceived": "Törli ezt a jegyzetet? {name} megtartja a sajátját, és értesítést kap arról, hogy Ön törölte. A további módosítások nem jutnak el Önhöz.",
   "deleteShared": "Törli ezt a jegyzetet? Akikkel megosztotta, megtartják a sajátjukat, és eldönthetik, hogy véglegesen megtartják vagy törlik.",
   "tooLong": "Ez a jegyzet túl hosszú az átalakításhoz.",
-  "formatTooLong": "A formázó címkékkel túl hosszú lenne a szöveg.",
+  "formatTooLong": "Ezzel a módosítással túl hosszú lenne a szöveg.",
   "previewEmpty": "Még nincs mit megjeleníteni.",
   "notFound": "Ez a jegyzet már nem létezik.",
   "deletedElsewhere": "Ezt a jegyzetet máshol törölték."

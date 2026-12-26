@@ -4,7 +4,7 @@ What Notes can do. A click on a picture shows it in full size.
 
 ## Two kinds of notes
 
-Plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab. On phones, the editor's move button (four arrows) switches from editing to moving: hold an entry anywhere, then drag it. A note can be turned into the other kind and back without losing its entries.
+Plain text, and checklists with nested entries (up to 8 levels and 2000 entries). Entries can be ticked (children follow their parent), collapsed, dragged to a new place or level, and indented with Tab and Shift+Tab or, also on phones, with the first two buttons of the format bar. On phones, the editor's move button (four arrows) switches from editing to moving: hold an entry anywhere, then drag it. A note can be turned into the other kind and back without losing its entries.
 
 <p><a href="../public/images/checklist-editor.png"><img src="../public/images/checklist-editor.png" alt="Editing a nested checklist" height="140"></a> <a href="../public/images/checklist-editor-phone.png"><img src="../public/images/checklist-editor-phone.png" alt="Editing a checklist on a phone" height="140"></a> <a href="../public/images/checklist-move-phone.png"><img src="../public/images/checklist-move-phone.png" alt="Moving a checklist entry on a phone" height="140"></a></p>
 
@@ -22,9 +22,9 @@ Optional groups, which can be reordered and hidden from the home page; pinned no
 
 ## Text formatting
 
-Bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](text-formatting.md)). A format bar inserts them, and a preview shows the result.
+Bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](text-formatting.md)). A format bar inserts them, and a preview shows the result. Its first two buttons indent lines, or the entries of a checklist. On a narrow screen the formats are in two menus, Text formatting and Special.
 
-<p><a href="../public/images/text-formatting-editor.png"><img src="../public/images/text-formatting-editor.png" alt="The editor with the format bar and the tags" height="140"></a> <a href="../public/images/text-formatting-preview.png"><img src="../public/images/text-formatting-preview.png" alt="The editor's preview of the same note" height="140"></a> <a href="../public/images/text-formatting-help.png"><img src="../public/images/text-formatting-help.png" alt="The formatting help" height="140"></a></p>
+<p><a href="../public/images/text-formatting-editor.png"><img src="../public/images/text-formatting-editor.png" alt="The editor with the format bar and the tags" height="140"></a> <a href="../public/images/text-formatting-editor-phone.png"><img src="../public/images/text-formatting-editor-phone.png" alt="The Text formatting menu on a phone" height="140"></a> <a href="../public/images/text-formatting-preview.png"><img src="../public/images/text-formatting-preview.png" alt="The editor's preview of the same note" height="140"></a> <a href="../public/images/text-formatting-help.png"><img src="../public/images/text-formatting-help.png" alt="The formatting help" height="140"></a></p>
 
 ## Links
 
