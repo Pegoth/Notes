@@ -1,5 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { findFormatPairs, type FormatPair, isSeparatorLine, isValuePair } from "@/utils/textFormat.ts"
+import { findFormatPairs, type FormatPair, isSeparatorLine, isSliderOnly, isValuePair } from "@/utils/textFormat.ts"
 
 // The server's checklist limits
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -389,6 +389,42 @@ export function moveItem(items: readonly ChecklistItemData[], id: string, positi
   }
 
   return result && treeDepth(result) <= MAX_CHECKLIST_DEPTH ? result : [...items]
+}
+
+// A separator and a slider are shown without a checkbox, whatever their entry says
+function isTickable(item: ChecklistItemData): boolean {
+  return !isSeparatorLine(item.text) && !isSliderOnly(item.text)
+}
+
+/**
+ * Moves an entry that was just ticked or unticked, with its subtree, to its place among its siblings: a ticked one to the end, and an unticked one from the
+ * ticked entries at the end to right above them.
+ * @param toSeparator The end is the next separator after the entry, if there is one, instead of the end of the siblings.
+ * @returns undefined, and nothing to do, when the entry is in its place, has no checkbox, or isn't in the tree. An unticked entry with other unticked ones after
+ * it is in its place.
+ */
+export function placeTicked(items: readonly ChecklistItemData[], id: string, toSeparator: boolean): ChecklistItemData[] | undefined {
+  const place = locate(items, id)
+  const entry = place?.siblings[place.index]
+  if (!place || !entry || !isTickable(entry)) {
+    return undefined
+  }
+
+  const { parentId, siblings, index } = place
+  const rest = siblings.toSpliced(index, 1)
+  const separator = toSeparator ? rest.findIndex((item, i) => i >= index && isSeparatorLine(item.text)) : -1
+  let target = separator === -1 ? rest.length : separator
+  if (!entry.checked) {
+    while (target > 0 && rest[target - 1]!.checked && isTickable(rest[target - 1]!)) {
+      target--
+    }
+
+    if (target > index) {
+      return undefined
+    }
+  }
+
+  return target === index ? undefined : withSiblings(items, parentId, rest.toSpliced(target, 0, entry))
 }
 
 /**

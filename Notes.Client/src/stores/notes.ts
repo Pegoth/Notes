@@ -23,15 +23,34 @@ import {
   restoreNote
 } from "@/db/database.ts"
 import { useApi } from "@/services/api.ts"
+import { TickMoves } from "@/services/tickMoves.ts"
 import { useAppStore } from "@/stores/app.ts"
 import { useSyncStore } from "@/stores/sync.ts"
 import { compareByKey } from "@/sync/keys.ts"
+import { placeTicked } from "@/utils/checklistTree.ts"
 
 type NoteChanges = Partial<Omit<NoteFields, "deleted">>
 type GroupChanges = Partial<Omit<GroupFields, "deleted">>
 type DashboardChanges = Partial<Omit<DashboardFields, "deleted">>
 
 let subscription: Subscription | undefined
+
+// Decided from the stored note, which can have changed during the wait
+const tickMoves = new TickMoves((noteId, entryIds) => {
+  const mode = useAppStore().moveTicked
+  useNotesStore().updateNote(noteId, note => {
+    let items = note.items
+    if (!items || mode === "off") {
+      return undefined
+    }
+
+    for (const id of entryIds) {
+      items = placeTicked(items, id, mode === "separator") ?? items
+    }
+
+    return items === note.items ? undefined : { items }
+  }).catch((error: unknown) => console.error(error))
+})
 
 // Pinned notes first, each part in its manual order
 function compareNotes(a: NoteRecord, b: NoteRecord) {
@@ -99,6 +118,7 @@ export const useNotesStore = defineStore("notes", {
       })
     },
     unbind() {
+      tickMoves.clear()
       subscription?.unsubscribe()
       subscription = undefined
       this.$reset()
@@ -113,16 +133,23 @@ export const useNotesStore = defineStore("notes", {
       return id
     },
     /**
-     * Changes some fields of a note. A function receives the current record, for changes that depend on it.
-     * @returns False when nothing was changed: the note is gone, or it is read-only.
+     * Changes some fields of a note. A function receives the current record, for changes that depend on it; undefined from it means that there is nothing to change.
+     * @returns False when nothing was changed: also when the note is gone, or it is read-only.
      */
-    async updateNote(id: string, changes: NoteChanges | ((note: NoteRecord) => NoteChanges)) {
+    async updateNote(id: string, changes: NoteChanges | ((note: NoteRecord) => NoteChanges | undefined)) {
       const changed = await editNote(currentDatabase(), id, changes)
       if (changed) {
         useSyncStore().schedule()
       }
 
       return changed
+    },
+    /**
+     * Moves an entry that was just ticked or unticked to its place, after a wait in which toggling it back cancels that (see `TickMoves`).
+     * @param delay In milliseconds.
+     */
+    moveTickedLater(noteId: string, entryId: string, delay: number) {
+      tickMoves.toggled(noteId, entryId, delay)
     },
     /**
      * Makes a received note that is no longer shared the user's own. The server decides it, so the note changes with the next sync.

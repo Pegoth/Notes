@@ -8,6 +8,12 @@ Plain text, and checklists with nested entries (up to 8 levels and 2000 entries)
 
 <p><a href="../public/images/checklist-editor.png"><img src="../public/images/checklist-editor.png" alt="Editing a nested checklist" height="140"></a> <a href="../public/images/checklist-editor-phone.png"><img src="../public/images/checklist-editor-phone.png" alt="Editing a checklist on a phone" height="140"></a> <a href="../public/images/checklist-move-phone.png"><img src="../public/images/checklist-move-phone.png" alt="Moving a checklist entry on a phone" height="140"></a></p>
 
+## Ticked entries at the bottom
+
+A device can move the entries you tick on it to the bottom: to the end of the list, or only to the next separator (`---`), so each part of a list keeps its own. Sub-entries stay with their parent, and an unticked entry goes back above the ticked ones. An entry waits before it moves, 2 seconds unless you change it, so one ticked by accident can be unticked before it goes away. Turn it on in Settings, This device. The setting belongs to the device, but the entry moves in the note, so your other devices and the people you share it with see it there too.
+
+<p><a href="../public/images/checklist-ticked.png"><img src="../public/images/checklist-ticked.png" alt="A checklist in two parts, each with its ticked entries at its end" height="140"></a> <a href="../public/images/settings-device.png"><img src="../public/images/settings-device.png" alt="The setting and its wait in Settings" height="90"></a></p>
+
 ## Organising
 
 Optional groups, which can be reordered and hidden from the home page; pinned notes, which come first; a manual order for everything, set by dragging; and a filter that finds notes by every word you type, ignores accents and forgives small typing errors, and marks what it found.

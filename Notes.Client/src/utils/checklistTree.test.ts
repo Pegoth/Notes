@@ -13,6 +13,7 @@ import {
   moveItem,
   newItem,
   outdentItem,
+  placeTicked,
   projectDrop,
   removeItem,
   reuseItems,
@@ -151,6 +152,56 @@ describe("toggleItemChecked", () => {
     const items = frozen([item("A", [item("A1", [], { checked: true }), item("A2")], { checked: true })])
     const result = toggleItemChecked(items, "A")
     expect([findItem(result, "A"), findItem(result, "A1"), findItem(result, "A2")].map(entry => entry!.checked)).toEqual([false, false, false])
+  })
+})
+
+describe("placeTicked", () => {
+  // Entries of one level: "A xB ---" has A, the ticked B and a separator
+  function level(entries: string): ChecklistItemData[] {
+    return entries.split(" ").map(entry => {
+      const id = entry.replace(/^x/, "")
+      return item(id, [], { checked: entry !== id })
+    })
+  }
+
+  function show(items: readonly ChecklistItemData[]) {
+    return items.map(entry => (entry.checked ? "x" : "") + entry.id).join(" ")
+  }
+
+  // The entries as they are right after the tick, the entry that was toggled, and the outcome with and without honoring the separators
+  it.each<[string, string, string, string, string]>([
+    ["a ticked entry goes to the end", "xA B C --- D", "A", "B C --- D xA", "B C xA --- D"],
+    ["after the entries ticked before it", "A xB C xD --- E xF", "B", "A C xD --- E xF xB", "A C xD xB --- E xF"],
+    ["in the last part both ends are the same", "A --- xB C", "B", "A --- C xB", "A --- C xB"],
+    ["only the next separator counts", "A --- xB C ---- D", "B", "A --- C ---- D xB", "A --- C xB ---- D"],
+    ["at the end it stays", "A B xC", "C", "A B xC", "A B xC"],
+    ["before a separator it stays only when that is honored", "A xB --- C", "B", "A --- C xB", "A xB --- C"],
+    ["an unticked entry goes above the ticked ones at the end", "A xB xC D", "D", "A D xB xC", "A D xB xC"],
+    ["also from between them", "A xB C xD", "C", "A C xB xD", "A C xB xD"],
+    ["above those of its own part", "A xB C --- xD", "C", "A xB C --- xD", "A C xB --- xD"],
+    ["with unticked entries after it, it stays", "A xB C D xE", "C", "A xB C D xE", "A xB C D xE"],
+    ["not past a separator, even if that is ticked", "A xB x--- C", "C", "A xB x--- C", "A xB x--- C"],
+    ["a separator has no checkbox, so it stays", "x--- A B", "---", "x--- A B", "x--- A B"],
+    ["an unknown entry changes nothing", "xA B", "X", "xA B", "xA B"]
+  ])("%s", (_, entries, id, bottom, separator) => {
+    const items = frozen(level(entries))
+    expect(show(placeTicked(items, id, false) ?? items)).toBe(bottom)
+    expect(show(placeTicked(items, id, true) ?? items)).toBe(separator)
+  })
+
+  it("says when nothing moves", () => {
+    expect(placeTicked(level("A xB"), "B", false)).toBeUndefined()
+    expect(placeTicked(level("A B"), "A", false)).toBeUndefined()
+  })
+
+  it("leaves a slider where it is", () => {
+    const slider = { ...item("S", [], { checked: true }), text: "${slider:x/1/5/10}Servings${/slider}" }
+    expect(placeTicked([slider, item("A")], "S", false)).toBeUndefined()
+  })
+
+  it("moves the entry with its sub-entries, and a sub-entry only within its parent", () => {
+    expect(shape(placeTicked(toggleItemChecked(sample(), "A"), "A", false)!)).toBe("B,C[C1],A[A1[A1a],A2]")
+    expect(shape(placeTicked(toggleItemChecked(sample(), "A1"), "A1", false)!)).toBe("A[A2,A1[A1a]],B,C[C1]")
   })
 })
 

@@ -65,9 +65,10 @@
   import type { ChecklistItemData } from "@/models/api.ts"
   import { useIntersectionObserver } from "@vueuse/core"
   import { useHighlight } from "@/composables/useHighlight.ts"
+  import { useTicking } from "@/composables/useTicking.ts"
   import { useTreeDrag } from "@/composables/useTreeDrag.ts"
   import { useNotesStore } from "@/stores/notes.ts"
-  import { countVisible, findItem, flattenVisible, itemsEqual, moveItem, toggleItemChecked, toggleItemCollapsed, treeDepth } from "@/utils/checklistTree.ts"
+  import { countVisible, findItem, flattenVisible, itemsEqual, moveItem, toggleItemCollapsed, treeDepth } from "@/utils/checklistTree.ts"
   import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
 
   const props = defineProps<{
@@ -93,6 +94,7 @@
   const PREVIEW_INDENT = 20
 
   const notesStore = useNotesStore()
+  const { toggle, moveLater } = useTicking()
   // The filter's terms on the notes page; plain entries need HighlightedText only while there are some
   const highlight = useHighlight()
   const root = useTemplateRef("root")
@@ -153,8 +155,13 @@
   }
 
   function toggleChecked(id: string) {
-    if (!props.readonly) {
-      change(items => toggleItemChecked(items, id))
+    if (props.readonly) {
+      return
+    }
+
+    change(items => toggle(items, id))
+    if (props.noteId) {
+      moveLater(props.noteId, id)
     }
   }
 
