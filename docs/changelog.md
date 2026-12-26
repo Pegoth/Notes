@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.21.0: server and web app (2026-12-26)
+
 - **Ticked entries move to the bottom** (web app): a new setting in Settings, This device, off at first. An entry ticked on that device then moves below the other entries of its level, to the end of the list or only to the next separator (`---`), and goes back above the ticked ones when it is unticked. It waits 2 seconds first, so an entry ticked by accident can be unticked before it goes away; the wait can be changed, or turned off with 0. The entry really moves in the note, so all devices show it in its new place.
 
 ## 1.20.0: server and web app (2026-12-25)
