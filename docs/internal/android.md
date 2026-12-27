@@ -21,4 +21,7 @@ Things learned about the Android app and the emulator that the other pages don't
 - In a `RemoteViews` added to another one (`AddView`), a fill-in click on the root view does nothing: put it on a view inside. Rows are reused, so `RemoveAllViews` comes before `AddView`.
 - `dev.db`'s older App sessions belong to the AVD's stored state (its app is logged in with one of them), so a check that logs out or erases "the emulator's session" must take the one it has just created.
 - After `am force-stop` a widget's first tap can do nothing; `am kill` (with the app in the background) is the way to test a tap with Notes not running.
+- Android freezes the app about 10 s after it went to the background: its page then doesn't answer over CDP, and an update of the widgets stops halfway. Bring it to the front first (`am start`), or use `adb shell am unfreeze --sticky link.pegoth.notes` (until the process ends).
+- Whether the launcher took an update of the widgets: `adb logcat -d | grep -E "AppWidgetServiceImpl|FAILED BINDER"`. It listens only while the home screen is shown, so test large updates there; with the app in front they always seem to work. The Debug build on the emulator needs about 1 s for a card with 2000 entries.
+- After `-t:Install` the widgets are redrawn only when the app starts next, by three broadcasts at once. That is the moment to check for an ANR (`adb logcat -d -b events | grep am_anr`).
 - A job with a network constraint needs `ACCESS_NETWORK_STATE` (API 34+), or `Schedule` throws.

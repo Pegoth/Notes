@@ -17,8 +17,6 @@ namespace Notes.Droid.Widgets;
 [IntentFilter([AppWidgetManager.ActionAppwidgetConfigure])]
 public sealed class GroupWidgetConfigureActivity : WidgetConfigureActivityBase
 {
-    protected override WidgetKind Kind => WidgetKind.Group;
-
     protected override int TitleId => ResourceConstant.String.configure_group_title;
 
     protected override int EmptyTextId => ResourceConstant.String.configure_no_groups;

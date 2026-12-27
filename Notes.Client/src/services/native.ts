@@ -1,4 +1,5 @@
 import type { WidgetResponse } from "@/models/api.ts"
+import type { NotesViewMode } from "@/stores/app.ts"
 import { closeNoteDialog, openNoteDialog } from "@/composables/useNoteDialog.ts"
 import { currentDatabase, MetaKeys } from "@/db/database.ts"
 import router from "@/router"
@@ -38,6 +39,8 @@ export interface NativeInfo {
   erasesDevice?: boolean
   // Pages of the app can use passkeys (since 1.7.0, with a WebView that knows them)
   supportsPasskeys?: boolean
+  // The widgets show whole notes in the continuous view (since 1.9.0)
+  widgetsFollowView?: boolean
 }
 
 // Native → JS
@@ -53,6 +56,8 @@ type OutgoingMessage = { type: "hello" | "loggedIn" | "clearDeviceToken" | "eras
   { type: "setDeviceToken", sessionId: number, token: string } |
   { type: "theme", dark: boolean } |
   { type: "locale", locale: string } |
+  // The widgets' cards show the start of a note, or whole notes in the continuous view
+  { type: "notesView", view: NotesViewMode } |
   { type: "setWidgetRefresh", minutes: number } |
   { type: "openLink", address: string } |
   // While the note dialog is open, Back closes it
@@ -145,7 +150,7 @@ function onMessage(event: Event) {
 }
 
 /**
- * Connects to the app: keeps it informed of the theme, the language and the local data. Does nothing in a browser.
+ * Connects to the app: keeps it informed of the theme, the language, the notes view and the local data. Does nothing in a browser.
  */
 export function startNative() {
   if (!bridge) {
@@ -158,6 +163,7 @@ export function startNative() {
   const appStore = useAppStore()
   watch(() => appStore.isDarkMode, dark => post({ type: "theme", dark }), { immediate: true })
   watch(() => appStore.locale, locale => post({ type: "locale", locale }), { immediate: true })
+  watch(() => appStore.notesView, view => post({ type: "notesView", view }), { immediate: true })
 
   // Back can't rely on the WebView's history here: Chromium skips entries a script pushed without a tap (a widget opening a note)
   watch(() => router.currentRoute.value.query.note !== undefined, open => post({ type: "noteDialog", open }), { immediate: true })

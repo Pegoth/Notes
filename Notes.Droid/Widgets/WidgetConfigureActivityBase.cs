@@ -16,8 +16,6 @@ public abstract class WidgetConfigureActivityBase : Activity
     private int          widgetId = AppWidgetManager.InvalidAppwidgetId;
     private List<Choice> choices  = [];
 
-    protected abstract WidgetKind Kind { get; }
-
     protected abstract int TitleId { get; }
 
     protected abstract int EmptyTextId { get; }
@@ -82,7 +80,9 @@ public abstract class WidgetConfigureActivityBase : Activity
     private async Task ChooseAsync(Guid id)
     {
         new AppSettings(this).SetWidgetTarget(widgetId, id);
-        await WidgetRenderer.UpdateAsync(this, Kind, [widgetId]);
+
+        // Off the UI thread, because the notes can be long
+        await Task.Run(() => WidgetRenderer.UpdateAllAsync(this));
         WidgetScheduler.Update(this);
         SetResult(Result.Ok, CreateResult());
         Finish();

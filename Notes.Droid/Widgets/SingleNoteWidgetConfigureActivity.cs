@@ -16,8 +16,6 @@ namespace Notes.Droid.Widgets;
 [IntentFilter([AppWidgetManager.ActionAppwidgetConfigure])]
 public sealed class SingleNoteWidgetConfigureActivity : WidgetConfigureActivityBase
 {
-    protected override WidgetKind Kind => WidgetKind.Note;
-
     protected override int TitleId => ResourceConstant.String.configure_note_title;
 
     protected override int EmptyTextId => ResourceConstant.String.configure_no_notes;

@@ -9,7 +9,4 @@ namespace Notes.Droid.Widgets;
 [BroadcastReceiver(Name = "link.pegoth.notes.widget.GroupWidget", Exported = true, Label = "@string/widget_group_label")]
 [IntentFilter([AppWidgetManager.ActionAppwidgetUpdate])]
 [MetaData(AppWidgetManager.MetaDataAppwidgetProvider, Resource = "@xml/widget_group_info")]
-public sealed class GroupWidget : NotesWidgetProviderBase
-{
-    protected override WidgetKind Kind => WidgetKind.Group;
-}
+public sealed class GroupWidget : NotesWidgetProviderBase;

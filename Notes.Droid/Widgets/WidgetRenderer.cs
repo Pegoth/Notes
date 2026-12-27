@@ -2,6 +2,7 @@ using Android.Appwidget;
 using Android.Content;
 using Android.Content.Res;
 using Android.Graphics;
+using Android.OS;
 using Android.Text;
 using Android.Text.Style;
 using Android.Util;
@@ -59,13 +60,25 @@ public static class WidgetRenderer
     }
 
     #region Content caps
-    private const int MaxCards     = 100;
-    private const int MaxCardLines = 15;
-    private const int MaxCardChars = 600;
-    private const int MaxRows      = 500;
+    /// <summary>
+    ///     How many notes the cards show, and how much of each. The SPA's card view shows as much of a note as fits in its card, so the widgets show its start there,
+    ///     and whole notes in the continuous view.
+    /// </summary>
+    private sealed record CardLimits(int Cards, int Lines, int Chars)
+    {
+        public static readonly CardLimits Card       = new(100, 15, 600);
+        public static readonly CardLimits Continuous = new(int.MaxValue, int.MaxValue, int.MaxValue);
+    }
 
-    // Keeps one update far below the binder transaction limit (about 1 MB), whatever the notes hold
-    private const int MaxTotalChars = 100_000;
+    // The bytes the rows of all widgets may take together. Android hands each update to the launcher in one piece, through a buffer of about 500 KB that all updates
+    // on their way share. When one doesn't fit, the launcher gets no more updates of any widget until the home screen is opened again.
+    private const int MaxWeight = 400_000;
+
+    // What a row takes in a list besides its views
+    private const int RowWeight = 60;
+
+    // A row that would be cut to fewer characters than this isn't shown
+    private const int MinCutChars = 200;
 
     // Each link takes a view or more of its own, which weighs more than its text. Those past the limit are shown, but open the note.
     private const int MaxLinkViews = 200;
@@ -73,7 +86,7 @@ public static class WidgetRenderer
 
     #region Colours
     // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
-    // Separator is the line a note's text draws and Code the tint behind code, as in the SPA; Divider is the line between notes
+    // Separator is the line a note's text draws and Code the tint behind code, as in the SPA
     private sealed record Palette
     (
         Color Header,
@@ -81,7 +94,6 @@ public static class WidgetRenderer
         Color Background,
         Color Text,
         Color Muted,
-        Color Divider,
         Color Separator,
         Color Code,
         Color Error
@@ -92,7 +104,6 @@ public static class WidgetRenderer
                                                 Color.White,
                                                 Color.ParseColor("#DE000000"),
                                                 Color.ParseColor("#99000000"),
-                                                Color.ParseColor("#1F000000"),
                                                 Color.ParseColor("#61000000"),
                                                 Color.ParseColor("#0F000000"),
                                                 Color.ParseColor("#B00020"));
@@ -102,7 +113,6 @@ public static class WidgetRenderer
                                                Color.ParseColor("#212121"),
                                                Color.White,
                                                Color.ParseColor("#99FFFFFF"),
-                                               Color.ParseColor("#1FFFFFFF"),
                                                Color.ParseColor("#61FFFFFF"),
                                                Color.ParseColor("#0FFFFFFF"),
                                                Color.ParseColor("#CF6679"));
@@ -136,27 +146,47 @@ public static class WidgetRenderer
     #endregion
 
     #region Updates
+    // One update at a time: Android asks for several at once, one for each kind of widget
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
+    // The number of the last request, and of the last one that was there when the last finished update started
+    private static int lastRequest;
+    private static int lastDone;
+
     /// <summary>
-    ///     Renders every placed widget.
+    ///     Renders every placed widget. All of them, because they share the room of an update. Requests that come while an update runs are done together by the next one.
     /// </summary>
     public static async Task UpdateAllAsync(Context context)
     {
-        var manager = AppWidgetManager.GetInstance(context)!;
-        foreach (var kind in Enum.GetValues<WidgetKind>())
-            await UpdateAsync(context, kind, manager.GetAppWidgetIds(GetProvider(context, kind)) ?? []);
+        var request = Interlocked.Increment(ref lastRequest);
+        await Gate.WaitAsync();
+        try
+        {
+            if (lastDone >= request)
+                return;
+
+            var started = Volatile.Read(ref lastRequest);
+            await RenderAllAsync(context);
+            lastDone = started;
+        }
+        finally
+        {
+            Gate.Release();
+        }
     }
 
-    /// <summary>
-    ///     Renders some widgets of one kind.
-    /// </summary>
-    public static async Task UpdateAsync(Context context, WidgetKind kind, int[] widgetIds)
+    private static async Task RenderAllAsync(Context context)
     {
-        if (widgetIds.Length == 0)
+        var manager = AppWidgetManager.GetInstance(context)!;
+        var widgets = Enum.GetValues<WidgetKind>()
+                          .SelectMany(kind => (manager.GetAppWidgetIds(GetProvider(context, kind)) ?? []).Select(id => (Kind: kind, Id: id)))
+                          .ToList();
+
+        if (widgets.Count == 0)
             return;
 
         var cache    = await WidgetCache.ReadAsync(context);
         var settings = new AppSettings(context);
-        var manager  = AppWidgetManager.GetInstance(context)!;
         var render = new Render(context,
                                 GetLocalizedContext(context, settings),
                                 settings,
@@ -165,15 +195,40 @@ public static class WidgetRenderer
                                     ? cache?.Data
                                     : null);
 
-        foreach (var widgetId in widgetIds)
+        // First each is built as if it had all the room, which is nearly always enough for all of them
+        var built = new List<(WidgetKind Kind, int Id, RemoteViews Views, int Weight)>();
+        foreach (var (kind, id) in widgets)
             try
             {
-                manager.UpdateAppWidget(widgetId, render.Build(kind, widgetId));
+                var (views, weight) = render.Build(kind, id, MaxWeight);
+                built.Add((kind, id, views, weight));
             }
             catch (Exception e)
             {
-                Log.Error(MainActivity.LogTag, $"Widget {widgetId} wasn't updated: {e}");
+                LogFailure(id, e);
             }
+
+        // From the smallest on, each may take its share of what those before it left. When all fit, none is larger than its share.
+        var room = MaxWeight;
+        var left = built.Count;
+        foreach (var (kind, id, fullViews, fullWeight) in built.OrderBy(widget => widget.Weight))
+            try
+            {
+                var share = room / left--;
+                var (views, weight) = fullWeight <= share
+                                          ? (fullViews, fullWeight)
+                                          : render.Build(kind, id, share);
+
+                room -= weight;
+                manager.UpdateAppWidget(id, views);
+            }
+            catch (Exception e)
+            {
+                LogFailure(id, e);
+            }
+
+        static void LogFailure(int widgetId, Exception e)
+            => Log.Error(MainActivity.LogTag, $"Widget {widgetId} wasn't updated: {e}");
     }
 
     public static ComponentName GetProvider(Context context, WidgetKind kind)
@@ -214,8 +269,16 @@ public static class WidgetRenderer
         // How calculations and wrong links are shown
         private readonly CalcText calcText = CalcText.Of(localized);
 
-        // The views the links of the widget being built took so far
+        private readonly CardLimits limits = settings.IsContinuousView
+                                                 ? CardLimits.Continuous
+                                                 : CardLimits.Card;
+
+        // What every row weighs when it is measured alone, but not in a list
+        private readonly int emptyWeight = GetParcelSize(new(context.PackageName, ResourceConstant.Layout.widget_line));
+
+        // The views the links of the widget being built took so far, and the bytes left for its rows
         private int linkViews;
+        private int room;
 
         private static TextPaint CreateBoxPaint(Context context)
         {
@@ -224,9 +287,12 @@ public static class WidgetRenderer
             return paint;
         }
 
-        public RemoteViews Build(WidgetKind kind, int widgetId)
+        /// <param name="maxWeight">The bytes the widget's rows may take.</param>
+        /// <returns>The widget, and the bytes its rows take.</returns>
+        public (RemoteViews Views, int Weight) Build(WidgetKind kind, int widgetId, int maxWeight)
         {
             linkViews = 0;
+            room      = maxWeight;
             var views = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget);
             colors.Set(views, Android.Resource.Id.Background, "setBackgroundColor", p => p.Background);
             colors.Set(views, ResourceConstant.Id.widget_header, "setBackgroundColor", p => p.Header);
@@ -300,7 +366,7 @@ public static class WidgetRenderer
 
             views.SetTextViewText(ResourceConstant.Id.widget_title, title);
             views.SetRemoteAdapter(ResourceConstant.Id.widget_list, items.Build());
-            return views;
+            return (views, maxWeight - room);
         }
 
         private void ShowMessage(RemoteViews views, int message, PendingIntent click)
@@ -312,77 +378,120 @@ public static class WidgetRenderer
         private string GetNoteTitle(WidgetNoteData note)
             => GetHeadline(note, calcText) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
 
+        /// <summary>
+        ///     Adds a row if the widget has room for it. One that is too large is made again with fewer characters, and is then the last one.
+        /// </summary>
+        /// <param name="maxChars">How many characters the row may show.</param>
+        /// <param name="create">Makes the row with at most the given number of characters, and says how many it has.</param>
+        /// <returns>False when the row had no room, so the widget is full.</returns>
+        private bool TryAddRow(RemoteViews.RemoteCollectionItems.Builder items, long id, int maxChars, Func<int, (RemoteViews Row, int Chars)> create)
+        {
+            var linkViewsBefore = linkViews;
+            var cut             = false;
+            while (true)
+            {
+                var (row, chars) = create(maxChars);
+                var rowWeight = GetParcelSize(row) - emptyWeight + RowWeight;
+                if (rowWeight <= room)
+                {
+                    items.AddItem(id, row);
+                    room = cut
+                               ? 0
+                               : room - rowWeight;
+
+                    return true;
+                }
+
+                // A little shorter than what fits when every character weighs the same, so the next try is most often the last one
+                linkViews = linkViewsBefore;
+                maxChars  = (int) (0.9 * chars * room / rowWeight);
+                cut       = true;
+                if (maxChars < MinCutChars)
+                    return false;
+            }
+        }
+
+        // The bytes the views take in an update
+        private static int GetParcelSize(RemoteViews views)
+        {
+            var parcel = Parcel.Obtain()!;
+            try
+            {
+                views.WriteToParcel(parcel, ParcelableWriteFlags.None);
+                return parcel.DataSize();
+            }
+            finally
+            {
+                parcel.Recycle();
+            }
+        }
+
         #region All and Group: note cards
         private void AddCards(RemoteViews.RemoteCollectionItems.Builder items, IEnumerable<WidgetNoteData> notes, Guid? groupId)
         {
-            var count      = 0;
-            var totalChars = 0;
+            var count = 0;
             foreach (var note in notes)
-            {
-                if (count == MaxCards || totalChars > MaxTotalChars)
+                if (count++ == limits.Cards || !TryAddRow(items, GetStableId(note.Id), limits.Chars, maxChars => CreateCard(note, maxChars)))
                 {
                     items.AddItem(MoreId, CreateMoreRow(WidgetIntents.FillInGroup(groupId)));
                     return;
                 }
-
-                var card = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_card);
-                var (body, links) =  GetCardBody(note);
-                totalChars        += note.Title.Length + body.Length();
-
-                card.SetViewVisibility(ResourceConstant.Id.card_divider,
-                                       count == 0
-                                           ? ViewStates.Gone
-                                           : ViewStates.Visible);
-
-                colors.Set(card, ResourceConstant.Id.card_divider, "setBackgroundColor", p => p.Divider);
-                colors.Set(card, ResourceConstant.Id.card_title, "setTextColor", p => p.Text);
-                colors.Set(card, ResourceConstant.Id.card_text, "setTextColor", p => p.Text);
-                colors.Set(card, ResourceConstant.Id.card_pin, "setColorFilter", p => p.Muted);
-                var hasTitle = !string.IsNullOrWhiteSpace(note.Title);
-                card.SetViewVisibility(ResourceConstant.Id.card_header,
-                                       hasTitle || note.Pinned
-                                           ? ViewStates.Visible
-                                           : ViewStates.Gone);
-
-                card.SetViewVisibility(ResourceConstant.Id.card_title,
-                                       hasTitle
-                                           ? ViewStates.Visible
-                                           : ViewStates.Gone);
-
-                card.SetViewVisibility(ResourceConstant.Id.card_pin,
-                                       note.Pinned
-                                           ? ViewStates.Visible
-                                           : ViewStates.Gone);
-
-                card.SetContentDescription(ResourceConstant.Id.card_pin, localized.GetString(ResourceConstant.String.widget_pinned));
-
-                card.SetTextViewText(ResourceConstant.Id.card_title, note.Title);
-
-                // The launcher reuses the views of cards that were scrolled away, so both states are set
-                var hasPieces = AddPieces(card, ResourceConstant.Id.card_pieces, body, links);
-                card.SetViewVisibility(ResourceConstant.Id.card_pieces,
-                                       hasPieces
-                                           ? ViewStates.Visible
-                                           : ViewStates.Gone);
-
-                card.SetViewVisibility(ResourceConstant.Id.card_text,
-                                       hasPieces
-                                           ? ViewStates.Gone
-                                           : ViewStates.Visible);
-
-                card.SetTextViewText(ResourceConstant.Id.card_text,
-                                     hasPieces
-                                         ? null
-                                         : body);
-
-                card.SetOnClickFillInIntent(ResourceConstant.Id.card, WidgetIntents.FillInNote(note.Id));
-                items.AddItem(GetStableId(note.Id), card);
-                count++;
-            }
         }
 
-        // The start of the note: at most MaxCardLines lines and MaxCardChars characters
-        private (SpannableStringBuilder Body, List<LinkPlace> Links) GetCardBody(WidgetNoteData note)
+        private (RemoteViews Row, int Chars) CreateCard(WidgetNoteData note, int maxChars)
+        {
+            var card = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_card);
+            var (body, links) = GetCardBody(note, maxChars);
+
+            // The border has the text's colour, as in the SPA
+            colors.Set(card, ResourceConstant.Id.card_border, "setBackgroundColor", p => p.Text);
+            colors.Set(card, ResourceConstant.Id.card, "setBackgroundColor", p => p.Background);
+            colors.Set(card, ResourceConstant.Id.card_title, "setTextColor", p => p.Text);
+            colors.Set(card, ResourceConstant.Id.card_text, "setTextColor", p => p.Text);
+            colors.Set(card, ResourceConstant.Id.card_pin, "setColorFilter", p => p.Muted);
+            var hasTitle = !string.IsNullOrWhiteSpace(note.Title);
+            card.SetViewVisibility(ResourceConstant.Id.card_header,
+                                   hasTitle || note.Pinned
+                                       ? ViewStates.Visible
+                                       : ViewStates.Gone);
+
+            card.SetViewVisibility(ResourceConstant.Id.card_title,
+                                   hasTitle
+                                       ? ViewStates.Visible
+                                       : ViewStates.Gone);
+
+            card.SetViewVisibility(ResourceConstant.Id.card_pin,
+                                   note.Pinned
+                                       ? ViewStates.Visible
+                                       : ViewStates.Gone);
+
+            card.SetContentDescription(ResourceConstant.Id.card_pin, localized.GetString(ResourceConstant.String.widget_pinned));
+
+            card.SetTextViewText(ResourceConstant.Id.card_title, note.Title);
+
+            // The launcher reuses the views of cards that were scrolled away, so both states are set
+            var hasPieces = AddPieces(card, ResourceConstant.Id.card_pieces, body, links);
+            card.SetViewVisibility(ResourceConstant.Id.card_pieces,
+                                   hasPieces
+                                       ? ViewStates.Visible
+                                       : ViewStates.Gone);
+
+            card.SetViewVisibility(ResourceConstant.Id.card_text,
+                                   hasPieces
+                                       ? ViewStates.Gone
+                                       : ViewStates.Visible);
+
+            card.SetTextViewText(ResourceConstant.Id.card_text,
+                                 hasPieces
+                                     ? null
+                                     : body);
+
+            card.SetOnClickFillInIntent(ResourceConstant.Id.card, WidgetIntents.FillInNote(note.Id));
+            return (card, body.Length());
+        }
+
+        // The note's text, or the start of it: at most as many lines as a card may have, and maxChars characters
+        private (SpannableStringBuilder Body, List<LinkPlace> Links) GetCardBody(WidgetNoteData note, int maxChars)
         {
             var body   = new SpannableStringBuilder();
             var links  = new List<LinkPlace>();
@@ -392,7 +501,7 @@ public static class WidgetRenderer
                 var lines = 0;
                 foreach (var entry in GetShownEntries(note))
                 {
-                    if (lines >= MaxCardLines || body.Length() >= MaxCardChars)
+                    if (lines >= limits.Lines || body.Length() >= maxChars)
                     {
                         body.Append("\n…");
                         break;
@@ -401,14 +510,14 @@ public static class WidgetRenderer
                     if (body.Length() > 0)
                         body.Append("\n");
 
-                    AppendEntry(body, entry, values, MaxCardChars - body.Length(), links);
+                    AppendEntry(body, entry, values, maxChars - body.Length(), links);
                     lines += 1 + entry.Item.Text.Count(c => c == '\n');
                 }
             }
             else if (AppendRuns(body,
                                 TextFormat.AddHosts(TrimEnd(calcText.Resolve(note.Text ?? "", values))),
-                                MaxCardChars,
-                                MaxCardLines,
+                                maxChars,
+                                limits.Lines,
                                 false,
                                 links))
                 AppendEllipsis(body);
@@ -427,67 +536,61 @@ public static class WidgetRenderer
         #region Single note: one row per line or entry
         private void AddRows(RemoteViews.RemoteCollectionItems.Builder items, WidgetNoteData note)
         {
-            var count      = 0;
-            var totalChars = 0;
-
-            bool IsFull()
-            {
-                if (count < MaxRows && totalChars <= MaxTotalChars)
-                    return false;
-
-                items.AddItem(MoreId, CreateMoreRow(WidgetIntents.FillInNote(note.Id)));
-                return true;
-            }
-
             var values = GetSliderDefaults(note);
             if (note.Type == NoteType.Checklist)
+            {
                 foreach (var entry in GetShownEntries(note))
-                {
-                    if (IsFull())
-                        return;
-
-                    if (TextFormat.IsSeparator(entry.Item.Text))
-                        items.AddItem(GetStableId(entry.Item.Id), CreateSeparatorRow(note.Id));
-                    else
+                    if (!TryAddRow(items, GetStableId(entry.Item.Id), int.MaxValue, maxChars => CreateEntryRow(entry, values, note.Id, maxChars)))
                     {
-                        var text  = new SpannableStringBuilder();
-                        var links = new List<LinkPlace>();
-                        AppendEntry(text, entry, values, int.MaxValue, links);
-                        totalChars += text.Length();
-                        items.AddItem(GetStableId(entry.Item.Id), CreateRow(text, note.Id, links));
+                        AddMoreRow();
+                        return;
                     }
-
-                    count++;
-                }
+            }
             else if (!string.IsNullOrEmpty(note.Text))
-
+            {
                 // A format may run across lines, so the whole text is parsed before it is cut into rows
+                var id = 0;
                 foreach (var line in TextFormat.SplitLines(TextFormat.AddHosts(TrimEnd(calcText.Resolve(note.Text, values)))))
-                {
-                    if (IsFull())
-                        return;
-
-                    if (line is [{ Separator: true }])
-                        items.AddItem(count, CreateSeparatorRow(note.Id));
-                    else
+                    if (!TryAddRow(items, id++, int.MaxValue, maxChars => CreateLineRow(line, note.Id, maxChars)))
                     {
-                        // A code block's lines are whole rows, so the row is tinted rather than its text: the block then has no gaps between its rows
-                        var text  = new SpannableStringBuilder();
-                        var links = new List<LinkPlace>();
-                        AppendRuns(text,
-                                   line,
-                                   int.MaxValue,
-                                   int.MaxValue,
-                                   false,
-                                   links,
-                                   blockTint: BlockTint.None);
-
-                        totalChars += text.Length();
-                        items.AddItem(count, CreateRow(text, note.Id, links, line.Any(run => run.Code == FormatCode.Block)));
+                        AddMoreRow();
+                        return;
                     }
+            }
 
-                    count++;
-                }
+            void AddMoreRow()
+                => items.AddItem(MoreId, CreateMoreRow(WidgetIntents.FillInNote(note.Id)));
+        }
+
+        private (RemoteViews Row, int Chars) CreateEntryRow(VisibleEntry entry, IReadOnlyDictionary<string, double> values, Guid noteId, int maxChars)
+        {
+            if (TextFormat.IsSeparator(entry.Item.Text))
+                return (CreateSeparatorRow(noteId), 0);
+
+            var text  = new SpannableStringBuilder();
+            var links = new List<LinkPlace>();
+            AppendEntry(text, entry, values, maxChars, links);
+            return (CreateRow(text, noteId, links), text.Length());
+        }
+
+        private (RemoteViews Row, int Chars) CreateLineRow(List<FormatRun> line, Guid noteId, int maxChars)
+        {
+            if (line is [{ Separator: true }])
+                return (CreateSeparatorRow(noteId), 0);
+
+            // A code block's lines are whole rows, so the row is tinted rather than its text: the block then has no gaps between its rows
+            var text  = new SpannableStringBuilder();
+            var links = new List<LinkPlace>();
+            if (AppendRuns(text,
+                           line,
+                           maxChars,
+                           int.MaxValue,
+                           false,
+                           links,
+                           blockTint: BlockTint.None))
+                AppendEllipsis(text);
+
+            return (CreateRow(text, noteId, links, line.Any(run => run.Code == FormatCode.Block)), text.Length());
         }
 
         private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId, List<LinkPlace> links, bool code = false)

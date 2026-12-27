@@ -128,6 +128,6 @@ Before a new version changes the database, the server makes a copy of it, and pu
 
 ## Android widgets
 
-All notes, one group, or a single note, kept up to date by the app and by a background refresh. Tapping a note opens it in the app, and tapping a link the browser.
+All notes, one group, or a single note, kept up to date by the app and by a background refresh. The notes are cards, which show whole notes when the app is set to the Continuous view, and the start of longer ones otherwise. Tapping a note opens it in the app, and tapping a link the browser.
 
 <p><a href="../public/images/android-widget-all-notes.png"><img src="../public/images/android-widget-all-notes.png" alt="The All notes widget" height="140"></a> <a href="../public/images/android-widgets.png"><img src="../public/images/android-widgets.png" alt="A Group widget and a Note widget" height="140"></a> <a href="../public/images/android-widget-configure.png"><img src="../public/images/android-widget-configure.png" alt="Choosing the note of a Note widget" height="140"></a></p>

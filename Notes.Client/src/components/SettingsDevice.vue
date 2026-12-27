@@ -3,7 +3,7 @@
   <v-card id="device" prepend-icon="mdi-monitor-cellphone" :subtitle="t('subtitle')" :title="t('title')">
     <v-card-text class="d-flex flex-column ga-4">
       <v-select
-        :hint="t('viewHint')"
+        :hint="viewHint"
         :items="views"
         :label="t('view')"
         :model-value="appStore.notesView"
@@ -117,6 +117,7 @@
 </template>
 
 <script setup lang="ts">
+  import { nativeInfo } from "@/services/native.ts"
   import { moveTickedDelay } from "@/services/tickMoves.ts"
   import { type MoveTicked, type NotesViewMode, useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
@@ -169,6 +170,8 @@
     props: { prependIcon: viewIcons[view] }
   })))
 
+  const viewHint = computed(() => nativeInfo.value?.widgetsFollowView ? `${t("viewHint")}. ${t("viewHintWidgets")}` : t("viewHint"))
+
   const moveTickedModes = computed(() => (["off", "bottom", "separator"] satisfies MoveTicked[]).map(mode => ({ title: t(`moveTickedModes.${mode}`), value: mode })))
 </script>
 
@@ -178,6 +181,7 @@
   "subtitle": "Not shared with your other devices",
   "view": "Notes view",
   "viewHint": "Card shows the notes in a grid of cards that are all the same size; Continuous shows them whole, in one column; Dashboard shows them where you placed them, on screens at least 600 px wide",
+  "viewHintWidgets": "The widgets show long notes whole in Continuous, and only their start otherwise",
   "views": {
     "card": "Card",
     "continuous": "Continuous",
@@ -213,6 +217,7 @@
   "subtitle": "Nem kerül át a többi eszközre",
   "view": "Jegyzetek nézete",
   "viewHint": "A Kártya egyforma méretű kártyák rácsában mutatja a jegyzeteket; a Folyamatos egy oszlopban, teljes egészükben; az Irányítópult ott, ahová elhelyezte őket, legalább 600 px széles képernyőn",
+  "viewHintWidgets": "A widgetek a hosszú jegyzeteket a Folyamatos nézetben egészben mutatják, egyébként csak az elejüket",
   "views": {
     "card": "Kártya",
     "continuous": "Folyamatos",
