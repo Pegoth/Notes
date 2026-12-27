@@ -6,6 +6,16 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.23.0: server and web app (2026-12-27)
+
+- **Changed** (web app): in the Android app 1.9.0, the widgets follow the Notes view in Settings, This device, which says so there. Nothing changes in browsers.
+
+## Android app 1.9.0 (2026-12-27)
+
+- **Changed:** the notes in the All notes and Group widgets have a border, like the cards of the app.
+- **Changed:** these widgets follow the Notes view in Settings, This device. In the Continuous view they show whole notes, however long; in the Card and Dashboard views they show the start of longer notes, as before. This needs server 1.23.0.
+- **Changed:** the Note widget no longer stops after 500 lines or entries. Android limits how much widgets can show together, so only a very large amount of text still ends with "More in the app…".
+
 ## 1.22.1: server and web app (2026-12-27)
 
 - **Changed** (web app): the format bar's indent buttons changed places, and are called Increase Indent and Decrease Indent in English.

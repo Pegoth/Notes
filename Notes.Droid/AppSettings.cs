@@ -21,6 +21,7 @@ public sealed class AppSettings(Context context)
         public const string WidgetRefreshMinutes = nameof(WidgetRefreshMinutes);
         public const string IsDarkTheme          = nameof(IsDarkTheme);
         public const string Locale               = nameof(Locale);
+        public const string IsContinuousView     = nameof(IsContinuousView);
         public const string DeviceToken          = nameof(DeviceToken);
         public const string DeviceSessionId      = nameof(DeviceSessionId);
         public const string CheckUpdates         = nameof(CheckUpdates);
@@ -96,6 +97,15 @@ public sealed class AppSettings(Context context)
     {
         get => preferences.GetString(Keys.Locale, null);
         set => Edit(editor => editor.PutString(Keys.Locale, value));
+    }
+
+    /// <summary>
+    ///     Whether the SPA shows the notes whole (its continuous view); the widgets then do too.
+    /// </summary>
+    public bool IsContinuousView
+    {
+        get => preferences.GetBoolean(Keys.IsContinuousView, false);
+        set => Edit(editor => editor.PutBoolean(Keys.IsContinuousView, value));
     }
 
     /// <summary>

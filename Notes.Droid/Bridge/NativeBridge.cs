@@ -146,6 +146,15 @@ public sealed class NativeBridge(MainActivity activity, AppSettings settings) : 
                         await WidgetRenderer.UpdateAllAsync(activity);
 
                     break;
+                case MessageTypes.NotesView when incoming.View is {} view:
+                    // On a phone the dashboard view shows cards too
+                    var isContinuous = view == "continuous";
+                    var viewChanged  = settings.IsContinuousView != isContinuous;
+                    settings.IsContinuousView = isContinuous;
+                    if (viewChanged)
+                        await WidgetRenderer.UpdateAllAsync(activity);
+
+                    break;
                 case MessageTypes.SetWidgetRefresh when incoming.Minutes is {} minutes && AppSettings.WidgetRefreshChoices.Contains(minutes):
                     settings.WidgetRefreshMinutes = minutes;
                     WidgetScheduler.Update(activity);

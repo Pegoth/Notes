@@ -9,7 +9,4 @@ namespace Notes.Droid.Widgets;
 [BroadcastReceiver(Name = "link.pegoth.notes.widget.SingleNoteWidget", Exported = true, Label = "@string/widget_note_label")]
 [IntentFilter([AppWidgetManager.ActionAppwidgetUpdate])]
 [MetaData(AppWidgetManager.MetaDataAppwidgetProvider, Resource = "@xml/widget_note_info")]
-public sealed class SingleNoteWidget : NotesWidgetProviderBase
-{
-    protected override WidgetKind Kind => WidgetKind.Note;
-}
+public sealed class SingleNoteWidget : NotesWidgetProviderBase;

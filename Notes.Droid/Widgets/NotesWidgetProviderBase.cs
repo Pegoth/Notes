@@ -15,8 +15,6 @@ public abstract class NotesWidgetProviderBase : AppWidgetProvider
     /// </summary>
     public const string RefreshAction = "link.pegoth.notes.action.REFRESH_WIDGETS";
 
-    protected abstract WidgetKind Kind { get; }
-
     public override void OnReceive(Context? context, Intent? intent)
     {
         if (context is not null && intent?.Action == RefreshAction)
@@ -30,13 +28,13 @@ public abstract class NotesWidgetProviderBase : AppWidgetProvider
 
     public override void OnUpdate(Context? context, AppWidgetManager? appWidgetManager, int[]? appWidgetIds)
     {
-        if (context is null || appWidgetIds is null)
+        if (context is null)
             return;
 
         RunAsync(context,
                  async () =>
                  {
-                     await WidgetRenderer.UpdateAsync(context, Kind, appWidgetIds);
+                     await WidgetRenderer.UpdateAllAsync(context);
                      WidgetScheduler.Update(context);
 
                      // Signed in, but nothing was fetched yet

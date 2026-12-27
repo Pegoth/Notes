@@ -24,6 +24,7 @@ public static class MessageTypes
     public const string EraseDevice        = "eraseDevice";
     public const string Theme              = "theme";
     public const string Locale             = "locale";
+    public const string NotesView          = "notesView";
     public const string SetWidgetRefresh   = "setWidgetRefresh";
     public const string LoggedIn           = "loggedIn";
     public const string OpenNativeSettings = "openNativeSettings";
@@ -54,6 +55,9 @@ public sealed class IncomingMessage
 
     // locale
     public string? Locale { get; set; }
+
+    // notesView: card, continuous or dashboard
+    public string? View { get; set; }
 
     // setWidgetRefresh
     public int? Minutes { get; set; }
@@ -89,6 +93,9 @@ public sealed class HelloMessage
 
     // The page can use passkeys (since 1.7.0): false when the WebView is too old. Without it the SPA doesn't offer them.
     public required bool SupportsPasskeys { get; set; }
+
+    // The widgets follow notesView (since 1.9.0). Without it Settings doesn't say so.
+    public bool WidgetsFollowView { get; set; } = true;
 }
 
 /// <summary>
