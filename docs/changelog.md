@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.23.1: server and web app (2026-12-28)
+
 - **Fixed** (web app): the icon is now also at `/favicon.ico`, where dashboards and bookmark managers look for it. Until now that address answered 404.
 
 ## 1.23.0: server and web app (2026-12-27)
