@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Fixed** (web app): the icon is now also at `/favicon.ico`, where dashboards and bookmark managers look for it. Until now that address answered 404.
+
 ## 1.23.0: server and web app (2026-12-27)
 
 - **Changed** (web app): in the Android app 1.9.0, the widgets follow the Notes view in Settings, This device, which says so there. Nothing changes in browsers.
