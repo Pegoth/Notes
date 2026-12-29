@@ -49,7 +49,7 @@ describe("mergeText with tables", () => {
     ["a row moved here and changed there", table(...head, eggs, milk, bread), table(...head, milk, bread, "Eggs|12|[ ]"), table(...head, "Eggs|12|[ ]", milk, bread)],
     ["a row moved there and ticked here", table(...head, milk, bread, "Eggs|10|[x]"), table(...head, eggs, milk, bread), table(...head, "Eggs|10|[x]", milk, bread)],
     ["the header and a cell", table("Name|Qty|Done", "---", milk, bread, eggs), table(...head, "Milk|3|[ ]", bread, eggs), table("Name|Qty|Done", "---", "Milk|3|[ ]", bread, eggs)],
-    ["the options and a cell", base.replace("${table}", "${table:rows}"), table(...head, "Milk|3|[ ]", bread, eggs).replace("${table}", "${table:sortable}"), table(...head, "Milk|3|[ ]", bread, eggs).replace("${table}", "${table:rows/sortable}")],
+    ["the options and a cell", base.replace("${table}", "${table:rows}"), table(...head, "Milk|3|[ ]", bread, eggs).replace("${table}", "${table:fit/sortable}"), table(...head, "Milk|3|[ ]", bread, eggs).replace("${table}", "${table:rows/fit/sortable}")],
     ["the alignment of different columns", base.replace("---", "---|---:"), base.replace("---", "---|---|:---:"), base.replace("---", "--- | ---: | :---:")],
     ["a line across here and a cell there", table(...head, milk, bread, "---", eggs), table(...head, milk, bread, "Eggs|12|[ ]"), table(...head, milk, bread, "---", "Eggs|12|[ ]")]
   ])("merges %s", (_, local, server, expected) => {

@@ -79,19 +79,21 @@ ${/table}
 
 ### Options
 
-They follow the tag's name, separated by `/`, in any order: `${table:wrap/sortable/stripes}`.
+They follow the tag's name, separated by `/`, in any order: `${table:fit/sortable/stripes}`.
 
 | Option | Effect |
 |---|---|
 | `grid` | lines around every cell (the default) |
 | `rows` | lines between the rows only |
 | `stripes` | every second row is shaded |
+| `full` | the table is as wide as the note (the default) |
+| `fit` | the table is only as wide as its cells |
 | `scroll` | a table that is wider than the note scrolls sideways (the default) |
 | `wrap` | long texts are wrapped instead |
 | `sortable` | a click on a header sorts the rows by it: up, then down, then back as typed |
 
 - Sorting changes only what the device shows, never the note. Rows stay between their lines across, so totals stay at the end.
-- An option that doesn't exist, or two that exclude each other (`grid/rows`), leaves the tags as typed.
+- An option that doesn't exist, or two that exclude each other (`grid/rows`, `full/fit`), leaves the tags as typed.
 
 ### Alignment
 

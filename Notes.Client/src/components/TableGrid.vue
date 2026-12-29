@@ -73,7 +73,7 @@
     </ConfirmDialog>
 
     <div class="table-grid__scroll">
-      <table class="table-grid__table">
+      <table class="table-grid__table" :class="{ 'table-grid__table--fit': table.options.fit }">
         <tbody>
           <tr v-for="(row, r) in rows" :key="r" :class="{ 'table-grid__row--header': table.header && r === 0, 'table-grid__row--line': row.line }">
             <td
@@ -574,9 +574,10 @@
   const lookIcons = { grid: "mdi-grid", rows: "mdi-view-sequential-outline", stripes: "mdi-view-stream" }
 
   const optionTools = computed<Tool[]>(() => {
-    const { look, wrap, sortable } = table.value.options
+    const { look, fit, wrap, sortable } = table.value.options
     return [
       ...TABLE_LOOKS.map(name => ({ text: `looks.${name}`, icon: lookIcons[name], on: look === name, run: () => setOptions({ look: name }) })),
+      { text: "full", icon: "mdi-arrow-expand-horizontal", on: !fit, run: () => setOptions({ fit: !fit }) },
       { text: "wrap", icon: "mdi-wrap", on: wrap, run: () => setOptions({ wrap: !wrap }) },
       { text: "sortable", icon: "mdi-sort", on: sortable, run: () => setOptions({ sortable: !sortable }) },
       { text: "editText", icon: "mdi-code-tags", run: () => emit("edit-text") },
@@ -635,6 +636,11 @@
   .table-grid__table {
     border-collapse: collapse;
     line-height: 1.5;
+    width: 100%;
+  }
+
+  .table-grid__table--fit {
+    width: auto;
   }
 
   .table-grid__table td {
@@ -748,6 +754,7 @@
     "rows": "Rows",
     "stripes": "Stripes"
   },
+  "full": "Full width",
   "wrap": "Wrap long texts",
   "sortable": "Sort by the header",
   "editText": "Edit as text",
@@ -790,6 +797,7 @@
     "rows": "Sorok",
     "stripes": "Csíkok"
   },
+  "full": "Teljes szélesség",
   "wrap": "Hosszú szövegek tördelése",
   "sortable": "Rendezés a fejléccel",
   "editText": "Szerkesztés szövegként",

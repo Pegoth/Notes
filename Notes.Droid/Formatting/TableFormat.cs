@@ -18,9 +18,10 @@ public enum TableAlign
     Right
 }
 
+/// <param name="Fit">Only as wide as its cells; otherwise a table takes up the whole width.</param>
 /// <param name="Wrap">Long texts wrap; otherwise a table that is too wide scrolls.</param>
 /// <param name="Sortable">A click on a header sorts the rows.</param>
-public sealed record TableOptions(TableLook Look, bool Wrap, bool Sortable);
+public sealed record TableOptions(TableLook Look, bool Fit, bool Wrap, bool Sortable);
 
 /// <param name="Line">A line across the table above the row.</param>
 public sealed record TableRow(bool Line, List<List<FormatRun>> Cells);
@@ -63,6 +64,7 @@ public static partial class TableFormat
     internal static TableOptions? ReadOptions(string? value)
     {
         TableLook? look     = null;
+        bool?      fit      = null;
         bool?      wrap     = null;
         var        sortable = false;
         foreach (var part in value?.Split('/') ?? [])
@@ -77,6 +79,12 @@ public static partial class TableFormat
                 case "stripes" when look is null:
                     look = TableLook.Stripes;
                     break;
+                case "full" when fit is null:
+                    fit = false;
+                    break;
+                case "fit" when fit is null:
+                    fit = true;
+                    break;
                 case "scroll" when wrap is null:
                     wrap = false;
                     break;
@@ -90,7 +98,7 @@ public static partial class TableFormat
                     return null;
             }
 
-        return new(look ?? TableLook.Grid, wrap ?? false, sortable);
+        return new(look ?? TableLook.Grid, fit ?? false, wrap ?? false, sortable);
     }
 
     private static bool IsSpace(char c)

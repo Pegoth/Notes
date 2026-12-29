@@ -40,7 +40,7 @@ public static class McpSetup
         - --- alone on a line: a separator
         - [ ] or [x]: a tick box; \[ \] is the plain text
         - ${l:https://example.com/a}text${/l}: a link, like plain addresses. A text that names another site is an error.
-        - ${table} and ${/table}, each alone on a line, with a line per row between them: a | b | c. --- below the first row makes it the header; ---: | :---: aligns right, center. Options: ${table:rows/wrap/sortable}
+        - ${table} and ${/table}, each alone on a line, with a line per row between them: a | b | c. --- below the first row makes it the header; ---: | :---: aligns right, center. Options: ${table:rows/fit/wrap/sortable}
         - ${slider:x/1/5/10/0.25}Servings${/slider} alone on a line: x from 1 to 10, default 5, step 0.25
         - ${calc:200/5*x:0.00}: the result with the note's sliders, + - * / ^ ( ), round(x, digits), floor, ceil, abs, min, max; the format is optional. In a table [Price] is the row's cell in that column, sum(above) adds up the cells above.
         """;

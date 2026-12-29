@@ -176,6 +176,6 @@ describe("changes", () => {
   it("pastes into the cells from one on, or in place of an empty table", () => {
     const pasted = tableFromText("x\ty\nz\tw")!
     expect(cells(pasteTable(read(lines("a|b", "1|2")), 1, 1, pasted))).toEqual([["a", "b"], ["1", "x", "y"], ["", "z", "w"]])
-    expect(pasteTable({ ...emptyTable(), options: { look: "rows", wrap: true, sortable: false } }, 0, 0, pasted)).toMatchObject({ options: { look: "rows", wrap: true }, rows: [{ cells: ["x", "y"] }, { cells: ["z", "w"] }] })
+    expect(pasteTable({ ...emptyTable(), options: { look: "rows", fit: false, wrap: true, sortable: false } }, 0, 0, pasted)).toMatchObject({ options: { look: "rows", wrap: true }, rows: [{ cells: ["x", "y"] }, { cells: ["z", "w"] }] })
   })
 })

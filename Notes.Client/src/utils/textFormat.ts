@@ -9,7 +9,7 @@
  * link too, except in code and in a link's text. A link whose text names another site than its address (see linkHost.ts) loses its text.
  * `[ ]` and `[x]` are tick boxes, except in code, in an address and in a link's text. A backslash before one of the brackets shows them as text.
  * A table is the lines between `${table}` and `${/table}`, each alone on its line (see tableFormat.ts). Its cells hold formats, which may run over several of them, but no slider or
- * code block, and a link stays within its cell. It may have options, `${table:rows/wrap/sortable}`.
+ * code block, and a link stays within its cell. It may have options, `${table:rows/fit/wrap/sortable}`.
  * Notes.Droid/Formatting/TextFormat.cs is a port of this file: both are checked against textFormat.cases.json.
  */
 

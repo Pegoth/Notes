@@ -315,7 +315,12 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
   }
 
   const [before, here, there] = [base.place.options, local.place.options, server.place.options]
-  const tag = tableTag({ look: pick(before.look, here.look, there.look), wrap: pick(before.wrap, here.wrap, there.wrap), sortable: pick(before.sortable, here.sortable, there.sortable) })
+  const tag = tableTag({
+    look: pick(before.look, here.look, there.look),
+    fit: pick(before.fit, here.fit, there.fit),
+    wrap: pick(before.wrap, here.wrap, there.wrap),
+    sortable: pick(before.sortable, here.sortable, there.sortable)
+  })
   const open = [local, server].find(({ place }) => tableTag(place.options) === tag)?.open ?? tag
 
   const alignOf = ({ place }: Table, column: number): TableAlign => place.source.aligns[column] ?? "left"

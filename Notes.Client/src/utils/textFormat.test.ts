@@ -43,7 +43,7 @@ describe("findTables", () => {
     expect(findTables(text)).toEqual([{
       start: 2,
       end: 37,
-      options: { look: "rows", wrap: false, sortable: false },
+      options: { look: "rows", fit: false, wrap: false, sortable: false },
       source: {
         header: true,
         aligns: [],

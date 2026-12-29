@@ -137,7 +137,7 @@ public sealed record ResolveTexts(string DecimalSeparator, string GroupSeparator
 ///     address is a link too, except in code and in a link's text. A link whose text names another site than its address (<see cref="LinkHost" />) loses its text.
 ///     <c>[ ]</c> and <c>[x]</c> are tick boxes, except in code, in an address and in a link's text. A backslash before one of the brackets shows them as text.
 ///     A table is the lines between <c>${table}</c> and <c>${/table}</c>, each alone on its line (<see cref="TableFormat" />). Its cells hold formats, which may run over several of
-///     them, but no slider or code block, and a link stays within its cell. It may have options, <c>${table:rows/wrap/sortable}</c>.
+///     them, but no slider or code block, and a link stays within its cell. It may have options, <c>${table:rows/fit/wrap/sortable}</c>.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat

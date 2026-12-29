@@ -13,6 +13,8 @@ export type TableAlign = "left" | "center" | "right"
 
 export interface TableOptions {
   look: TableLook
+  // Only as wide as its cells; otherwise a table takes up the whole width
+  fit: boolean
   // Long texts wrap; otherwise a table that is too wide scrolls
   wrap: boolean
   // A click on a header sorts the rows
@@ -59,7 +61,7 @@ export interface TableSource {
 }
 
 export const TABLE_LOOKS: readonly TableLook[] = ["grid", "rows", "stripes"]
-export const DEFAULT_TABLE_OPTIONS: Readonly<TableOptions> = { look: "grid", wrap: false, sortable: false }
+export const DEFAULT_TABLE_OPTIONS: Readonly<TableOptions> = { look: "grid", fit: false, wrap: false, sortable: false }
 
 /**
  * The most columns a table can have. The text may be another user's: 100 000 pipes would be as many cells in one row.
@@ -78,6 +80,8 @@ export function readTableOptions(value: string | undefined): TableOptions | unde
     const look = TABLE_LOOKS.find(item => item === name)
     if (look && options.look === undefined) {
       options.look = look
+    } else if ((name === "full" || name === "fit") && options.fit === undefined) {
+      options.fit = name === "fit"
     } else if ((name === "scroll" || name === "wrap") && options.wrap === undefined) {
       options.wrap = name === "wrap"
     } else if (name === "sortable" && !options.sortable) {
@@ -211,8 +215,8 @@ export function readTable(text: string, start: number, end: number, raw: readonl
 /**
  * The opening tag for the options, without those that are the default.
  */
-export function tableTag({ look, wrap, sortable }: TableOptions): string {
-  const names = [look === DEFAULT_TABLE_OPTIONS.look ? "" : look, wrap ? "wrap" : "", sortable ? "sortable" : ""].filter(name => name !== "")
+export function tableTag({ look, fit, wrap, sortable }: TableOptions): string {
+  const names = [look === DEFAULT_TABLE_OPTIONS.look ? "" : look, fit ? "fit" : "", wrap ? "wrap" : "", sortable ? "sortable" : ""].filter(name => name !== "")
   return `\${table${names.length > 0 ? `:${names.join("/")}` : ""}}`
 }
 

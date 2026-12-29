@@ -300,9 +300,9 @@
   // #region Tick boxes and tables
   // vue-i18n would read a pipe in a message as the start of its plural
   const PIPES = { pipe: "|", escaped: String.raw`\|` }
-  const TABLE_OPTIONS = ["grid", "rows", "stripes", "scroll", "wrap", "sortable"]
+  const TABLE_OPTIONS = ["grid", "rows", "stripes", "full", "fit", "scroll", "wrap", "sortable"]
   const ALIGNS: Record<TableAlign, string> = { left: "---", center: ":---:", right: "---:" }
-  const optionTags = "${table:rows/wrap/sortable}"
+  const optionTags = "${table:rows/fit/sortable}"
   const tickExample = computed(() => `[ ] ${t("callBank")}\n[x] ${t("buyMilk")}\n\\[ \\] ${t("noBox")}`)
 
   // As one would type it: the columns below each other
@@ -466,6 +466,8 @@
     "grid": "lines around every cell (default)",
     "rows": "lines between the rows only",
     "stripes": "every second row is shaded",
+    "full": "the table is as wide as the note (default)",
+    "fit": "the table is only as wide as its cells",
     "scroll": "a table that is wider than the note scrolls sideways (default)",
     "wrap": "long texts are wrapped instead",
     "sortable": "a click on a header sorts the rows up, then down, then back as typed; the note itself doesn't change, and rows stay between their lines across, so totals stay at the end"
@@ -564,6 +566,8 @@
     "grid": "vonalak minden cella körül (alapértelmezett)",
     "rows": "vonalak csak a sorok között",
     "stripes": "minden második sor árnyékolt",
+    "full": "a táblázat olyan széles, mint a jegyzet (alapértelmezett)",
+    "fit": "a táblázat csak olyan széles, mint a cellái",
     "scroll": "a jegyzetnél szélesebb táblázat oldalra görgethető (alapértelmezett)",
     "wrap": "helyette a hosszú szövegek több sorba törnek",
     "sortable": "a fejlécre kattintva a sorok növekvő, majd csökkenő sorrendbe, végül vissza az eredetibe kerülnek; maga a jegyzet nem változik, és a sorok a vonalak között maradnak, így az összesítés a végén marad"

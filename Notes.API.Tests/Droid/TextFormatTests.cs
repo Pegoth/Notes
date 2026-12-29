@@ -65,6 +65,7 @@ public class TextFormatTests
     private static string DescribeTable(JsonElement table)
         => string.Join(' ',
                        table.GetProperty("look").GetString(),
+                       table.GetProperty("fit").GetBoolean(),
                        table.GetProperty("wrap").GetBoolean(),
                        table.GetProperty("sortable").GetBoolean(),
                        table.GetProperty("header").GetBoolean(),
@@ -77,6 +78,7 @@ public class TextFormatTests
     private static string DescribeTable(FormatTable table)
         => string.Join(' ',
                        table.Options.Look.ToString().ToLowerInvariant(),
+                       table.Options.Fit,
                        table.Options.Wrap,
                        table.Options.Sortable,
                        table.Header,

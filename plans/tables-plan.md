@@ -14,7 +14,7 @@
 | 7 Widgets | Done: checked on the emulator, also resized, dark and in Hungarian; numbers are never cut |
 | 8 AI apps, docs and images | Done |
 
-**Open items:** the user tries the grid with the keyboard of their own phone. A release (server and web app, and the Android app) when they ask for one; then this plan can go.
+**Open items:** run all tests and the C# formatting: the width option (`full`, `fit`) was added while the user was running the app, so it was only type-checked, linted and checked in the browser. the user tries the grid with the keyboard of their own phone. A release (server and web app, and the Android app) when they ask for one; then this plan can go.
 
 ## Context
 
@@ -47,6 +47,7 @@ ${/table}
 
 - **Options** go in the tag, separated by `/`, in any order:
   - look: `grid` (default), `rows` or `stripes`
+  - width: `full` (default) or `fit`, only as wide as its cells (added on 2026-12-29, as the user asked)
   - wider than the screen: `scroll` (default) or `wrap`
   - `sortable` (not sortable by default)
   - An unknown option, or two of the same kind, leaves the tag as typed, as every wrong tag does today.

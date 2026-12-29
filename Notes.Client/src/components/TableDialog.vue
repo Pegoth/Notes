@@ -53,6 +53,7 @@
             />
           </v-btn-toggle>
 
+          <v-checkbox-btn class="flex-0-0" :label="t('full')" :model-value="!options.fit" @update:model-value="setOptions({ fit: $event !== true })" />
           <v-checkbox-btn class="flex-0-0" :label="t('wrap')" :model-value="options.wrap" @update:model-value="setOptions({ wrap: $event === true })" />
           <v-checkbox-btn class="flex-0-0" :label="t('sortable')" :model-value="options.sortable" @update:model-value="setOptions({ sortable: $event === true })" />
         </div>
@@ -181,6 +182,7 @@
     "rows": "Rows",
     "stripes": "Stripes"
   },
+  "full": "Full width",
   "wrap": "Wrap long texts",
   "sortable": "Sort by the header",
   "preview": "Preview",
@@ -200,6 +202,7 @@
     "rows": "Sorok",
     "stripes": "Csíkok"
   },
+  "full": "Teljes szélesség",
   "wrap": "Hosszú szövegek tördelése",
   "sortable": "Rendezés a fejléccel",
   "preview": "Előnézet",

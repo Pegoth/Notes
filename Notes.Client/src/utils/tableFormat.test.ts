@@ -61,11 +61,13 @@ describe("readNumber", () => {
 
 describe("tableTag", () => {
   it("leaves out the default options and reads back", () => {
-    expect(tableTag({ look: "grid", wrap: false, sortable: false })).toBe("${table}")
+    expect(tableTag({ look: "grid", fit: false, wrap: false, sortable: false })).toBe("${table}")
     for (const look of ["grid", "rows", "stripes"] as const) {
       for (const [wrap, sortable] of [[false, false], [false, true], [true, false], [true, true]] as const) {
-        const tag = tableTag({ look, wrap, sortable })
-        expect(readTableOptions(/:(.*)\}/.exec(tag)?.[1])).toEqual({ look, wrap, sortable })
+        for (const fit of [false, true]) {
+          const tag = tableTag({ look, fit, wrap, sortable })
+          expect(readTableOptions(/:(.*)\}/.exec(tag)?.[1])).toEqual({ look, fit, wrap, sortable })
+        }
       }
     }
   })

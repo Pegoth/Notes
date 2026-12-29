@@ -1,6 +1,6 @@
 <template>
   <!-- On lines of its own, like a code block: the line breaks around it stay in the text -->
-  <span class="note-table" :class="[`note-table--${table.look}`, { 'note-table--wrap': table.wrap }]">
+  <span class="note-table" :class="[`note-table--${table.look}`, { 'note-table--fit': table.fit, 'note-table--wrap': table.wrap }]">
     <table class="note-table__table">
       <thead v-if="table.header">
         <tr>
@@ -141,7 +141,7 @@
 </script>
 
 <style scoped>
-  /* As wide as its cells, at most as wide as the text: a wider table scrolls by itself, not the note */
+  /* As wide as the text, or as its cells with "fit": a wider table scrolls by itself, not the note */
   .note-table {
     display: inline-block;
     margin-block: 2px;
@@ -150,11 +150,18 @@
     scrollbar-width: thin;
     vertical-align: top;
     white-space: normal;
+    width: 100%;
   }
 
   .note-table__table {
     border-collapse: collapse;
     line-height: 1.5;
+    width: 100%;
+  }
+
+  .note-table--fit,
+  .note-table--fit .note-table__table {
+    width: auto;
   }
 
   .note-table__table :is(th, td) {

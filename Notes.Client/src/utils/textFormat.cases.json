@@ -416,78 +416,78 @@
       "name": "a table",
       "input": "${table}\na|b\nc|d\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
       ]
     },
     {
       "name": "a table with a header",
       "input": "${table}\nItem | Qty\n--- | ---\nMilk | 2\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "Item" }], [{ "text": "Qty" }]] }, { "cells": [[{ "text": "Milk" }], [{ "text": "2" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "Item" }], [{ "text": "Qty" }]] }, { "cells": [[{ "text": "Milk" }], [{ "text": "2" }]] }] } }
       ]
     },
     {
       "name": "the colons of the line below the header align the columns",
       "input": "${table}\na|b|c|d\n:---|:---:|---:|---\n1|2|3|4\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": ["left", "center", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }], [{ "text": "c" }], [{ "text": "d" }]] }, { "cells": [[{ "text": "1" }], [{ "text": "2" }], [{ "text": "3" }], [{ "text": "4" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": ["left", "center", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }], [{ "text": "c" }], [{ "text": "d" }]] }, { "cells": [[{ "text": "1" }], [{ "text": "2" }], [{ "text": "3" }], [{ "text": "4" }]] }] } }
       ]
     },
     {
       "name": "a line of hyphens first means no header",
       "input": "${table}\n---|---:\na|b\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": ["left", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": ["left", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } }
       ]
     },
     {
       "name": "a later line of hyphens is a line across",
       "input": "${table}\na|b\n---\nc|d\n---\n---\ne|f\n---\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }, { "line": true, "cells": [[{ "text": "e" }], [{ "text": "f" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }, { "line": true, "cells": [[{ "text": "e" }], [{ "text": "f" }]] }] } }
       ]
     },
     {
       "name": "a line of hyphens after the first one never aligns",
       "input": "${table}\n---\na|b\n---|---:\nc|d\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "line": true, "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "line": true, "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
       ]
     },
     {
       "name": "shorter lines of hyphens and other characters are cells",
       "input": "${table}\n--|--\n---|x\n- - -\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "--" }], [{ "text": "--" }]] }, { "cells": [[{ "text": "---" }], [{ "text": "x" }]] }, { "cells": [[{ "text": "- - -" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "--" }], [{ "text": "--" }]] }, { "cells": [[{ "text": "---" }], [{ "text": "x" }]] }, { "cells": [[{ "text": "- - -" }]] }] } }
       ]
     },
     {
       "name": "the options in any order and case",
-      "input": "${table:Stripes / WRAP/sortable}\na\n${/table}",
+      "input": "${table:Stripes / WRAP/sortable/fit}\na\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "stripes", "wrap": true, "sortable": true, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+        { "text": "", "table": { "look": "stripes", "fit": true, "wrap": true, "sortable": true, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
       ]
     },
     {
       "name": "the default options",
-      "input": "${table:scroll/grid}\na\n${/table}",
+      "input": "${table:scroll/full/grid}\na\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
       ]
     },
     {
       "name": "options after an equals sign",
       "input": "${table=rows}\na\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "rows", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+        { "text": "", "table": { "look": "rows", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
       ]
     },
     { "name": "an unknown option leaves the tag as typed", "input": "${table:big}\na|b\n${/table}", "runs": [{ "text": "${table:big}\na|b\n${/table}" }] },
     {
       "name": "two options of one kind leave the tag as typed",
-      "input": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}",
+      "input": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:full/fit}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}",
       "runs": [
-        { "text": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}" }
+        { "text": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:full/fit}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}" }
       ]
     },
     {
@@ -502,7 +502,7 @@
       "input": "x\n  ${TABLE} \n a | b \n\t${/table}\u00A0\ny",
       "runs": [
         { "text": "x\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } },
         { "text": "\ny" }
       ]
     },
@@ -511,14 +511,14 @@
       "name": "pipes at both ends are a frame",
       "input": "${table}\n| a | b |\n| | \n||\n|\n| c\nd |\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[]] }, { "cells": [[]] }, { "cells": [[], []] }, { "cells": [[], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], []] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[]] }, { "cells": [[]] }, { "cells": [[], []] }, { "cells": [[], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], []] }] } }
       ]
     },
     {
       "name": "a pipe after a backslash is text",
       "input": "${table}\na\\|b | \\|\\\\| c\\d\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b" }], [{ "text": "|\\| c\\d" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b" }], [{ "text": "|\\| c\\d" }]] }] } }
       ]
     },
     { "name": "a pipe after a backslash outside a table stays as typed", "input": "a\\|b", "runs": [{ "text": "a\\|b" }] },
@@ -526,7 +526,7 @@
       "name": "blank lines don't count",
       "input": "${table}\n\na|b\n \t\nc|d\n\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
       ]
     },
     {
@@ -543,7 +543,7 @@
       "input": "${table}\na\n${table}\nb\n${/table}\nc\n${/table}",
       "runs": [
         { "text": "${table}\na\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
         { "text": "\nc\n${/table}" }
       ]
     },
@@ -552,9 +552,9 @@
       "input": "x\n${table}\na\n${/table}\n${table}\nb\n${/table}\ny",
       "runs": [
         { "text": "x\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
         { "text": "\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
         { "text": "\ny" }
       ]
     },
@@ -562,7 +562,7 @@
       "name": "formats in cells",
       "input": "${table}\n${b}a${/b} b|${c:red}c|d\ne${/c}|f\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "bold": true }, { "text": " b" }], [{ "text": "c", "color": "red" }], [{ "text": "d", "color": "red" }]] }, { "cells": [[{ "text": "e", "color": "red" }], [{ "text": "f" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "bold": true }, { "text": " b" }], [{ "text": "c", "color": "red" }], [{ "text": "d", "color": "red" }]] }, { "cells": [[{ "text": "e", "color": "red" }], [{ "text": "f" }]] }] } }
       ]
     },
     {
@@ -570,7 +570,7 @@
       "input": "${i}x\n${table}\na|b\n${/table}\ny${/i}",
       "runs": [
         { "text": "x\n", "italic": true },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "italic": true }], [{ "text": "b", "italic": true }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "italic": true }], [{ "text": "b", "italic": true }]] }] } },
         { "text": "\ny", "italic": true }
       ]
     },
@@ -578,14 +578,14 @@
       "name": "pipes in code and calculations are text",
       "input": "${table}\n${code}a|b${/code}|${calc:1/0}x|y${/calc}|${calc:1+1}\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b", "code": "inline" }], [{ "text": "", "calc": "1/0", "fallback": "x|y" }], [{ "text": "", "calc": "1+1" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b", "code": "inline" }], [{ "text": "", "calc": "1/0", "fallback": "x|y" }], [{ "text": "", "calc": "1+1" }]] }] } }
       ]
     },
     {
       "name": "pipes in a link's address are text",
       "input": "${table}\n${l:https://a.hu/a|b}c${/l}|d\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "c", "link": "https://a.hu/a|b" }], [{ "text": "d" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "c", "link": "https://a.hu/a|b" }], [{ "text": "d" }]] }] } }
       ]
     },
     {
@@ -602,7 +602,7 @@
       "name": "a slider in a table stays as typed",
       "input": "${table}\n${slider:x/1/2/3}a${/slider}|b\n${/table}\n${slider:y/1/2/3}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${slider:x/1/2/3}a${/slider}" }], [{ "text": "b" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${slider:x/1/2/3}a${/slider}" }], [{ "text": "b" }]] }] } },
         { "text": "\n" },
         { "text": "", "slider": { "name": "y", "min": 1, "value": 2, "max": 3, "step": 1 } }
       ]
@@ -611,7 +611,7 @@
       "name": "a link stays within its cell",
       "input": "${table}\n${l:https://a.hu}a|b${/l}|${l:https://a.hu}c${/l}\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${l:" }, { "text": "https://a.hu", "link": "https://a.hu" }, { "text": "}a" }], [{ "text": "b${/l}" }], [{ "text": "c", "link": "https://a.hu" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${l:" }, { "text": "https://a.hu", "link": "https://a.hu" }, { "text": "}a" }], [{ "text": "b${/l}" }], [{ "text": "c", "link": "https://a.hu" }]] }] } }
       ]
     },
     {
@@ -621,7 +621,7 @@
         { "text": "${l:" },
         { "text": "https://a.hu", "link": "https://a.hu" },
         { "text": "}x\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
         { "text": "\n${/l}" }
       ]
     },
@@ -629,14 +629,14 @@
       "name": "a link in a cell is checked for its site",
       "input": "${table}\n${l:https://a.hu}b.hu${/l}|https://c.hu\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "", "link": "https://a.hu", "mismatch": true }], [{ "text": "https://c.hu", "link": "https://c.hu" }]] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "", "link": "https://a.hu", "mismatch": true }], [{ "text": "https://c.hu", "link": "https://c.hu" }]] }] } }
       ]
     },
     {
       "name": "tick boxes in cells",
       "input": "${table}\n[ ]|\\[x\\]\n[x] a [ ]|\n${/table}",
       "runs": [
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "[ ]", "tick": 9 }], [{ "text": "[x]" }]] }, { "cells": [[{ "text": "[x]", "tick": 19 }, { "text": " a " }, { "text": "[ ]", "tick": 25 }], []] }] } }
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "[ ]", "tick": 9 }], [{ "text": "[x]" }]] }, { "cells": [[{ "text": "[x]", "tick": 19 }, { "text": " a " }, { "text": "[ ]", "tick": 25 }], []] }] } }
       ]
     },
     {
@@ -645,7 +645,7 @@
       "runs": [
         { "text": "---", "separator": true },
         { "text": "\n" },
-        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
         { "text": "\n" },
         { "text": "---", "separator": true }
       ]
