@@ -13,11 +13,11 @@
           </button>
 
           <!-- An empty line still takes its height -->
-          <div v-else class="history-diff__line" :class="`history-diff--${line.kind}`"><template v-if="line.segments"><span
-                                                                                         v-for="(segment, segmentIndex) in line.segments"
-                                                                                         :key="segmentIndex"
-                                                                                         :class="`history-diff__word--${segment.kind}`"
-                                                                                       >{{ segment.text }}</span></template>
+          <div v-else class="history-diff__line note-text" :class="`history-diff--${line.kind}`"><template v-if="line.segments"><span
+                                                                                                   v-for="(segment, segmentIndex) in line.segments"
+                                                                                                   :key="segmentIndex"
+                                                                                                   :class="`history-diff__word--${segment.kind}`"
+                                                                                                 >{{ segment.text }}</span></template>
 
             <template v-else>{{ line.text || "\u200B" }}</template></div>
         </template>
@@ -48,11 +48,11 @@
               size="small"
             />
 
-            <span class="history-diff__text" :class="{ 'text-decoration-line-through': entry.checked }"><template v-if="entry.segments"><span
-                                                                                                          v-for="(segment, segmentIndex) in entry.segments"
-                                                                                                          :key="segmentIndex"
-                                                                                                          :class="`history-diff__word--${segment.kind}`"
-                                                                                                        >{{ segment.text }}</span></template>
+            <span class="history-diff__text note-text" :class="{ 'text-decoration-line-through': entry.checked }"><template v-if="entry.segments"><span
+                                                                                                                    v-for="(segment, segmentIndex) in entry.segments"
+                                                                                                                    :key="segmentIndex"
+                                                                                                                    :class="`history-diff__word--${segment.kind}`"
+                                                                                                                  >{{ segment.text }}</span></template>
 
               <template v-else>{{ entry.text || "\u200B" }}</template></span>
 

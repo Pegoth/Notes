@@ -41,7 +41,7 @@
 
           <!-- What the note will be: the note now, with what the action adds and removes -->
           <v-card v-if="preview" class="mt-4" variant="outlined">
-            <v-card-title class="history-restore__title text-wrap">
+            <v-card-title class="history-restore__title text-wrap" :class="{ 'note-text': shown.type !== 'group' }">
               <v-icon v-if="shown.type === 'group'" class="me-1" icon="mdi-folder-outline" size="small" />
 
               <template v-if="preview.title.some(segment => segment.text.trim() !== '')"><span

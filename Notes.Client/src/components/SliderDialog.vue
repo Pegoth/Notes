@@ -177,7 +177,7 @@
 
 <style scoped>
   .slider-dialog__tag {
-    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-family: var(--mono-font);
     font-size: 0.875em;
     overflow-wrap: anywhere;
   }

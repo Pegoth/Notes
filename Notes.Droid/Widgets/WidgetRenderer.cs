@@ -39,12 +39,8 @@ public static class WidgetRenderer
     // What a separator's paragraphs hold (a zero-width space)
     private const char SeparatorMark = '​';
 
-    // The font of a checklist entry's box, set by a span, so the launcher draws it as wide as it was measured whatever its own default font
-    private const string BoxFont = "sans-serif";
-
-    // Code: a font whose characters are all equally wide, at the SPA's size
-    private const string CodeFont = "monospace";
-    private const float  CodeSize = 0.875f;
+    // The font of the widgets' layouts, whose characters are all equally wide. The launcher draws only the system's fonts, so it can't be the SPA's.
+    private const string Font = "monospace";
 
     // Where a code block's tint goes
     private enum BlockTint
@@ -283,7 +279,7 @@ public static class WidgetRenderer
         private static TextPaint CreateBoxPaint(Context context)
         {
             var paint = new TextPaint(PaintFlags.AntiAlias) { TextSize = context.Resources!.GetDimension(ResourceConstant.Dimension.widget_text_size) };
-            paint.SetTypeface(Typeface.Create(BoxFont, TypefaceStyle.Normal));
+            paint.SetTypeface(Typeface.Create(Font, TypefaceStyle.Normal));
             return paint;
         }
 
@@ -748,7 +744,6 @@ public static class WidgetRenderer
 
             builder.Append(box);
             var textStart = builder.Length();
-            builder.SetSpan(new TypefaceSpan(BoxFont), start, textStart, SpanTypes.ExclusiveExclusive);
             if (isChecked)
                 Mute(builder, start, textStart);
 
@@ -932,12 +927,10 @@ public static class WidgetRenderer
                 Set(new RelativeSizeSpan(TextFormat.ScriptSize));
             }
 
-            // Code is a little smaller, as in the SPA, and tinted. The system's monospace font has only a regular face, so bold or italic code shows regular.
+            // Code is only tinted, as in the SPA: all text has its font
             if (run.Code == FormatCode.None)
                 return;
 
-            Set(new TypefaceSpan(CodeFont));
-            Set(new RelativeSizeSpan(CodeSize));
             if (run.Code == FormatCode.Inline || blockTint == BlockTint.Characters)
                 Set(new BackgroundColorSpan(colors.Current.Code));
             else if (blockTint == BlockTint.Band)

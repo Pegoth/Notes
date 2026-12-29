@@ -25,7 +25,7 @@
     <ChecklistCheckbox :checked="item.checked" class="checklist-row__checkbox" density="comfortable" @click="emit('toggle-checked', item.id)" />
 
     <!-- The hidden copy of the text in ::after sizes the textarea to its content -->
-    <div class="checklist-row__field" :data-value="item.text">
+    <div class="checklist-row__field note-text" :data-value="item.text">
       <textarea
         :aria-label="t('entry')"
         class="checklist-row__input"

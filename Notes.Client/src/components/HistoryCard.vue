@@ -2,7 +2,8 @@
   <!-- What the cards of the History page share: the marked title, what happened, and the buttons -->
   <v-card class="history-card d-flex flex-column" :class="{ 'history-card--full': full, 'history-card--deleted': kind === 'Deleted' }" variant="outlined">
     <div class="d-flex align-start">
-      <v-card-title class="history-card__title text-wrap flex-grow-1">
+      <!-- Only a group's name has an icon -->
+      <v-card-title class="history-card__title text-wrap flex-grow-1" :class="{ 'note-text': !icon }">
         <v-icon
           v-if="icon"
           :aria-label="iconLabel"
@@ -136,7 +137,9 @@
     border-color: rgba(var(--v-theme-error), 0.6);
   }
 
+  /* As on the notes' cards: a long title wraps instead of pushing the chips out */
   .history-card__title {
+    flex-shrink: 1;
     font-size: 1.05rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
