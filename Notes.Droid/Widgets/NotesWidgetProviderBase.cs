@@ -1,5 +1,6 @@
 using Android.Appwidget;
 using Android.Content;
+using Android.OS;
 using Android.Util;
 using Notes.Droid.Work;
 
@@ -41,6 +42,13 @@ public abstract class NotesWidgetProviderBase : AppWidgetProvider
                      if (new AppSettings(context).HasDeviceToken && await WidgetCache.ReadAsync(context) is null)
                          WidgetScheduler.RefreshNow(context);
                  });
+    }
+
+    // Tables are lined up for the widget's width
+    public override void OnAppWidgetOptionsChanged(Context? context, AppWidgetManager? appWidgetManager, int appWidgetId, Bundle? newOptions)
+    {
+        if (context is not null)
+            RunAsync(context, () => WidgetRenderer.UpdateAllAsync(context));
     }
 
     public override void OnDeleted(Context? context, int[]? appWidgetIds)

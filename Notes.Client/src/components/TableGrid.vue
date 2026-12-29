@@ -122,7 +122,7 @@
 
 <script setup lang="ts">
   import type { TextChangeInfo, TextSelection } from "@/utils/textHistory.ts"
-  import { useElementSize, useIntersectionObserver } from "@vueuse/core"
+  import { useElementSize, useIntersectionObserver, useMediaQuery } from "@vueuse/core"
   import { type ComponentPublicInstance, mergeProps } from "vue"
   import { useSliders } from "@/composables/useSliders.ts"
   import { provideTickBoxes } from "@/composables/useTickBoxes.ts"
@@ -306,16 +306,36 @@
     }
   }
 
-  // Down, and into a new row after the last one; from a last row that is still empty, out of the table
+  // Phones have no Tab key, so their Enter does the same: with enterkeyhint it is a "next" key
+  const isTouch = useMediaQuery("(pointer: coarse)")
+
+  // Down, and into a new row after the last one
   function enter() {
     const { row, column } = place.value
-    if (row < table.value.rows.length - 1) {
+    if (isTouch.value) {
+      tab(false)
+    } else if (row < table.value.rows.length - 1) {
       void activate(row + 1, column)
-    } else if (row > 0 && isEmptyRow(table.value.rows[row]!)) {
-      emit("leave", "down")
-    } else {
+    } else if (!leaveEmptyRow()) {
       addRow(row + 1, column)
     }
+  }
+
+  // From a last row that is still empty the way goes on out of the table, without that row, as in a list. Below the header one row always stays.
+  function leaveEmptyRow(): boolean {
+    const { row } = place.value
+    if (row === 0 || !isEmptyRow(table.value.rows[row]!)) {
+      return false
+    }
+
+    if (row > 1 || !table.value.header) {
+      const from = selection()
+      active.value = undefined
+      change(deleteRow(table.value, row), { from })
+    }
+
+    emit("leave", "down")
+    return true
   }
 
   // False when the Tab goes out of the table by itself
@@ -329,9 +349,7 @@
       void (column > 0 ? activate(row, column - 1) : activate(row - 1, columns.value - 1))
     } else if (column < columns.value - 1 || row < table.value.rows.length - 1) {
       void (column < columns.value - 1 ? activate(row, column + 1) : activate(row + 1, 0))
-    } else if (row > 0 && isEmptyRow(table.value.rows[row]!)) {
-      emit("leave", "down")
-    } else {
+    } else if (!leaveEmptyRow()) {
       addRow(row + 1, 0)
     }
 

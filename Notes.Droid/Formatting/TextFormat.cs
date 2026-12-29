@@ -82,6 +82,9 @@ public sealed record FormatRun
     // The site a link opens, which AddHosts puts after its text
     public bool Host { get; init; }
 
+    // A space that is this many characters wide, which lines up the columns of a table in the widgets
+    public double? Stretch { get; init; }
+
     // Separators, code blocks, sliders, calculations, tick boxes, tables and mismatched links never join their neighbours
     public bool HasSameStyle(FormatRun other)
         => !Separator
@@ -106,6 +109,21 @@ public sealed record FormatRun
         && Color == other.Color
         && Size == other.Size
         && Scripts.SequenceEqual(other.Scripts);
+}
+
+/// <summary>
+///     How the widgets show results in the language's number format, and what they show for a calculation that fails and for a link whose text names another site.
+/// </summary>
+/// <param name="GroupSeparator">Between thousands, where a calculation's format asks for it.</param>
+public sealed record ResolveTexts(string DecimalSeparator, string GroupSeparator, string Error, string LinkError)
+{
+    /// <summary>
+    ///     What a calculation shows: its result, null when it failed, in its own format, else its fallback or the error.
+    /// </summary>
+    internal string ShowResult(FormatRun run, double? result)
+        => result is {} value
+               ? Calc.FormatResult(value, run.Calc!, DecimalSeparator, GroupSeparator)
+               : run.Fallback ?? Error;
 }
 
 /// <summary>
@@ -477,11 +495,12 @@ public static partial class TextFormat
 
     /// <summary>
     ///     The runs as the widgets show them. A slider is left out, with its line break when it is alone on its line, and a calculation becomes its result with the
-    ///     given values (the sliders' defaults), its fallback, or <paramref name="errorText" />. A link whose text names another site becomes <paramref name="linkErrorText" />
-    ///     and opens nothing.
+    ///     given values (the sliders' defaults), its fallback, or an error. A link whose text names another site becomes an error and opens nothing.
+    ///     A tick box becomes ☐ or ☑, and a table lines of text (<see cref="TableText" />).
     /// </summary>
     /// <param name="values">The values of the note's variables by name, in lower case.</param>
-    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, string decimalSeparator, string errorText, string linkErrorText)
+    /// <param name="room">The room the tables have; null when it doesn't matter.</param>
+    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, ResolveTexts texts, LineRoom? room = null)
     {
         var resolved = new List<FormatRun>();
 
@@ -495,13 +514,16 @@ public static partial class TextFormat
                 continue;
             }
 
+            if (run.Table is {} table)
+            {
+                resolved.AddRange(TableText.Draw(table, values, texts, room ?? LineRoom.Unlimited));
+                dropLineBreak = false;
+                continue;
+            }
+
             var text = run.Calc is {} expression
-                           ? Calc.Calculate(expression, values) is {} value
-                                 ? Calc.FormatNumber(value, decimalSeparator)
-                                 : run.Fallback ?? errorText
-                           : run.Mismatch
-                               ? linkErrorText
-                               : run.Text;
+                           ? texts.ShowResult(run, Calc.Calculate(expression, values))
+                           : ShowText(run, texts);
 
             if (dropLineBreak && run.Code != FormatCode.Block && text.StartsWith('\n'))
                 text = text[1..];
@@ -513,6 +535,7 @@ public static partial class TextFormat
                     Text = text,
                     Calc = null,
                     Fallback = null,
+                    Tick = null,
                     Link = run.Mismatch
                                ? null
                                : run.Link
@@ -530,6 +553,16 @@ public static partial class TextFormat
 
         return resolved;
     }
+
+    // What the widgets show for a run that isn't a calculation
+    internal static string ShowText(FormatRun run, ResolveTexts texts)
+        => run.Mismatch
+               ? texts.LinkError
+               : run.Tick is null
+                   ? run.Text
+                   : run.Text == "[ ]"
+                       ? "☐"
+                       : "☑";
 
     /// <summary>
     ///     The runs with the site of each link after its text, in brackets, unless the text shows it: the widgets have no tooltip. A link that runs over several lines gets it on
