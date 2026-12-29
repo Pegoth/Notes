@@ -144,7 +144,7 @@
     link: []
     // The slider button, which opens the slider creator
     slider: []
-    // The table button, which makes a table or opens the one at the caret
+    // The table button, which makes a table, or opens or switches the one at the caret
     table: []
   }>()
 

@@ -508,7 +508,7 @@
   const focusFirst = () => activate(0, 0)
   const focusLast = (column = columns.value - 1) => activate(table.value.rows.length - 1, column)
 
-  defineExpose({ focusFirst, focusLast, select, selection })
+  defineExpose({ focusFirst, focusLast, leave, select, selection })
   // #endregion
 
   // #region Batches

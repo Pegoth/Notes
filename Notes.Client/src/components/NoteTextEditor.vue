@@ -49,7 +49,7 @@
   import { addAlert } from "@/services/alert.ts"
   import { isCaretOnEdgeLine } from "@/utils/caret.ts"
   import { insertLine, removeLines } from "@/utils/formatEdit.ts"
-  import { findTableTarget } from "@/utils/tableEdit.ts"
+  import { emptyTable, findTableTarget, writeTableText } from "@/utils/tableEdit.ts"
   import { findTables, type TablePlace } from "@/utils/textFormat.ts"
   import { createTextHistory, historyKey, type TextChangeInfo, type TextSelection } from "@/utils/textHistory.ts"
   import { rebaseSelection } from "@/utils/textRebase.ts"
@@ -424,15 +424,26 @@
     asText = asText.length > 0 ? findTables(result.text).filter(table => touches(table, result.selection)).map(table => table.start) : []
     refresh(result.text)
     emit("update:text", result.text)
-    void select(result.selection)
+    // What was taken back began in the empty field beside a table: no cell is at a table's edge
+    const { start, end } = result.selection
+    const beside = direction === "undo" && start === end ? parts.value.findIndex(part => part.extra && part.start === start) : -1
+    if (beside === -1) {
+      void select(result.selection)
+    } else {
+      void nextTick(() => focusPart(beside, "start"))
+    }
   }
   // #endregion
 
   // #region Tables
-  function editAsText({ start }: Part) {
-    asText.push(start)
+  // The caret stays in the text of its cell
+  function editAsText(part: Part) {
+    const caret = selectionIn(part) ?? { start: part.start, end: part.start }
+    // Calculations follow a header that was renamed once its cell is left
+    tableGrids.get(part.id)?.leave()
+    asText.push(part.start)
     refresh(latest.value)
-    void select({ start, end: start })
+    void select(caret)
   }
 
   function removeTable({ start, end }: Part) {
@@ -443,37 +454,52 @@
   }
 
   /**
-   * Makes a table of the lines that are selected in the field, or an empty one after its caret, and goes into its first cell.
+   * The Table button: a grid becomes text, and a table that is text for now a grid. Elsewhere it makes a table of the lines that are selected in the field, or an empty one after
+   * its caret, and goes into its first cell.
    */
-  async function insertTable(field: HTMLTextAreaElement) {
+  async function toggleTable(field: HTMLTextAreaElement) {
     const part = partOf(field)
-    const caret = part && !part.table ? selectionIn(part) : undefined
-    const target = caret && findTableTarget(latest.value, caret.start, caret.end)
+    if (part?.table) {
+      editAsText(part)
+      return
+    }
+
+    const caret = part && selectionIn(part)
+    if (!caret) {
+      return
+    }
+
+    // A field beside a table that isn't a line of the note yet is at the table's edge, but not in it
+    const isBeside = part.extra && document.activeElement === field
+    const target = isBeside ? { ...caret, existing: false, text: writeTableText(emptyTable()) } : findTableTarget(latest.value, caret.start, caret.end)
     if (!target) {
       return
     }
 
-    let { start } = target
     if (target.existing) {
-      // One that was typed by hand
-      asText = asText.filter(place => place !== start)
-      refresh(latest.value)
-    } else {
-      // The line of a field that isn't one of the note yet
-      const { before, after } = part!.extra ? placeOf(part!) : { before: "", after: "" }
-      const edit = insertLine(latest.value, target.start, target.end, target.text)!
-      const inserted = part!.extra ? before + target.text + after : edit.insert
-      const text = latest.value.slice(0, edit.from) + inserted + latest.value.slice(edit.to)
-      if (text.length > props.maxLength) {
-        addAlert({ type: "warning", message: t("tooLong") })
+      // The note starts with it, and nothing had the focus yet
+      const grid = parts.value.find(({ table, start }) => table && start === target.start)
+      if (grid) {
+        editAsText(grid)
         return
       }
 
-      start = edit.from + (inserted.startsWith("\n") ? 1 : 0)
-      shiftAsText(part!, text.length - latest.value.length)
-      change(text, { from: caret!, to: { start, end: start } })
+      asText = asText.filter(start => start !== target.start)
+      refresh(latest.value)
+      void select(caret)
+      return
     }
 
+    const edit = insertLine(latest.value, target.start, target.end, target.text)!
+    const text = latest.value.slice(0, edit.from) + edit.insert + latest.value.slice(edit.to)
+    if (text.length > props.maxLength) {
+      addAlert({ type: "warning", message: t("tooLong") })
+      return
+    }
+
+    const start = edit.from + (edit.insert.startsWith("\n") ? 1 : 0)
+    shiftAsText(part, text.length - latest.value.length)
+    change(text, { from: caret, to: { start, end: start } })
     await nextTick()
     const table = parts.value.find(part => part.table && part.start === start)
     void (table && tableGrids.get(table.id)?.focusFirst())
@@ -483,7 +509,7 @@
     focus: () => fieldOf(parts.value[0]!)?.focus(),
     firstField: () => fieldOf(parts.value[0]!),
     hasTables: () => parts.value.length > 1,
-    insertTable
+    toggleTable
   })
   // #endregion
 </script>

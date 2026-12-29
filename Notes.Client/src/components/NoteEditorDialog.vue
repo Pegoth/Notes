@@ -748,7 +748,7 @@
     return model.value.type === "Text" && !(formatTarget && bodyField.value?.hasTables()) ? bodyField.value?.firstField() : undefined
   }
 
-  // Whether the field is a cell of a table, which is one line: sliders, tables and indents need lines of their own
+  // Whether the field is a cell of a table, which is one line: sliders and indents need lines of their own
   const isCell = (textarea: HTMLTextAreaElement) => textarea.closest(".table-grid") !== null
 
   // How long the text the format bar works on can get
@@ -885,15 +885,16 @@
     }
   }
 
-  // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once.
+  // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once, and the button switches the one at the caret
+  // between a grid and text.
   function openTable() {
     const textarea = formatTextarea()
-    if (!textarea || isCell(textarea)) {
+    if (!textarea) {
       return
     }
 
     if (model.value?.type === "Text" && appStore.tableGrids) {
-      void bodyField.value?.insertTable(textarea)
+      void bodyField.value?.toggleTable(textarea)
       return
     }
 
