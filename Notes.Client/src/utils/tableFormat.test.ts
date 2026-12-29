@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { formatResult } from "./calc.ts"
-import { calculateTable, readNumber, readTableOptions, tableTag } from "./tableFormat.ts"
+import { calculateTable, orderRows, readNumber, readTableOptions, tableTag } from "./tableFormat.ts"
 import cases from "./textFormat.cases.json"
 import { parseFormatted } from "./textFormat.ts"
 
@@ -32,6 +32,23 @@ describe("calculateTable with 100 000 characters", () => {
     const start = performance.now()
     calculateTable(table, new Map())
     expect(performance.now() - start).toBeLessThan(1000)
+  })
+})
+
+describe("orderRows", () => {
+  const table = tableOf("${table}\nName|Qty\n---\nb|10 kg\nÁ|x\nc|\na|9\n---\nTotal|${calc:1+1}\nAll|1\n${/table}")
+  const results = calculateTable(table, new Map())
+  const order = (column: number, down: boolean) => orderRows(table, results, { column, down }, "en").map(({ index, line }) => (line ? "-" : "") + index).join(" ")
+
+  it("keeps the rows as typed, without the header", () => {
+    expect(orderRows(table).map(row => row.index)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(orderRows(table).map(row => row.line)).toEqual([false, false, false, false, true, false])
+  })
+
+  it("sorts between the lines across: numbers, then texts, and empty cells at the end either way", () => {
+    expect(order(1, false)).toBe("4 1 2 3 -6 5")
+    expect(order(1, true)).toBe("2 1 4 3 -5 6")
+    expect(order(0, false)).toBe("4 2 1 3 -6 5")
   })
 })
 

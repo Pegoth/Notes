@@ -215,6 +215,76 @@ export function readTable(text: string, start: number, end: number, raw: readonl
 }
 // #endregion
 
+// #region Sorting
+export interface TableSort {
+  column: number
+  down: boolean
+}
+
+/**
+ * A row in the order to show.
+ */
+export interface TableOrder {
+  // Its place in the table's rows
+  index: number
+  line: boolean
+}
+
+/**
+ * What a cell shows, without its formats. Calculations are their plain results, whatever format they are shown in.
+ */
+export function cellText(cell: readonly FormatRun[], results: ReadonlyMap<FormatRun, number | undefined>): string {
+  return cell.map(run => {
+    if (run.calc === undefined) {
+      return run.text
+    }
+
+    const result = results.get(run)
+    return result === undefined ? run.fallback ?? "" : formatNumber(result, ".", 10)
+  }).join("")
+}
+
+/**
+ * The rows below the header, as typed or sorted by a column: numbers first, then texts, and empty cells at the end either way. The lines across stay where they are, and rows are
+ * sorted only between two of them, so a line with the totals stays at the end.
+ */
+export function orderRows(table: FormatTable, results?: ReadonlyMap<FormatRun, number | undefined>, sort?: TableSort, locale?: string): TableOrder[] {
+  const parts: { line: boolean, rows: number[] }[] = [{ line: false, rows: [] }]
+  for (let index = table.header ? 1 : 0; index < table.rows.length; index++) {
+    if (table.rows[index]!.line) {
+      parts.push({ line: true, rows: [] })
+    }
+
+    parts.at(-1)!.rows.push(index)
+  }
+
+  if (sort && results) {
+    const collator = new Intl.Collator(locale, { numeric: true })
+    const keys = table.rows.map(row => {
+      const text = cellText(row.cells[sort.column] ?? [], results)
+      return { text, number: readNumber(text) }
+    })
+    const compare = (a: number, b: number) => {
+      const [first, second] = [keys[a]!, keys[b]!]
+      if (first.text === "" || second.text === "") {
+        return Number(first.text === "") - Number(second.text === "")
+      }
+
+      const difference = first.number !== undefined && second.number !== undefined
+        ? first.number - second.number
+        : Number(first.number === undefined) - Number(second.number === undefined) || collator.compare(first.text, second.text)
+      return sort.down ? -difference : difference
+    }
+
+    for (const part of parts) {
+      part.rows.sort(compare)
+    }
+  }
+
+  return parts.flatMap(({ line, rows }) => rows.map((index, place) => ({ index, line: line && place === 0 })))
+}
+// #endregion
+
 // #region Calculating
 // The sign of a currency: spelled out, because the Unicode classes differ between JavaScript and .NET
 const CURRENCY = String.raw`[$\u00A2-\u00A5\u0E3F\u20A0-\u20CF\uFF04\uFFE0\uFFE1\uFFE5\uFFE6]`

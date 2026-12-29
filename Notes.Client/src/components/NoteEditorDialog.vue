@@ -148,7 +148,7 @@
       <!-- The format bar acts on the text field that had the focus last -->
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
         <div v-if="formatted" class="note-editor__formatted">
-          <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" /></div>
+          <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" :tickable="!readOnly" @tick="tick" /></div>
 
           <ChecklistPreview
             v-else
@@ -224,7 +224,7 @@
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH, reuseItems } from "@/utils/checklistTree.ts"
   import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
-  import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
+  import { findSliders, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseEdit } from "@/utils/textRebase.ts"
 
   // The fields the editor changes
@@ -631,6 +631,11 @@
       // Too long together: what is stored stays, and shows once the typing pauses
       return rebased.length > MAX_TEXT_LENGTH ? {} : { type: "Text", text: rebased, items: null }
     })
+  }
+
+  // A tick box in the preview
+  function tick(place: number) {
+    setText(toggleTick(model.value?.text ?? "", place))
   }
 
   // ChecklistEditor hands over a new tree for every change. It is merged with the stored one like the versions of two devices.

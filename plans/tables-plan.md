@@ -6,8 +6,8 @@
 |---|---|
 | Plan | Approved by the user on 2026-12-29 |
 | 1 Parsers and calculator | Done: both parsers agree on the shared cases and on 6000 random texts |
-| 2 Drawing and ticking | In progress |
-| 3 Merging | Next |
+| 2 Drawing and ticking | Done: checked in cards, checklists and the preview; public and read-only notes still to check |
+| 3 Merging | In progress |
 | 4 Table button and dialog | Next |
 | 5 Grid in the editor | Next |
 | 6 Help | Next |

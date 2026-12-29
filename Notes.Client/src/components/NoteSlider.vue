@@ -2,7 +2,7 @@
   <!-- A line of its own, as wide as the text, like a separator. Clicks stay here: on a card they would open the note, on a checklist entry tick it. -->
   <span ref="root" class="note-slider" @click.stop @pointerdown="onPointerDown">
     <!-- The label may hold formats and calculations; FormattedText marks the filter's matches in it too. Only hyphens would be a separator line there, so they stay text. -->
-    <span v-if="label" class="note-slider__label"><template v-if="isSeparatorLine(label)">{{ label }}</template><FormattedText v-else :text="label" /></span>
+    <span v-if="label" class="note-slider__label"><template v-if="isSeparatorLine(label)">{{ label }}</template><FormattedText v-else :text="label" :tickable="tickBoxes?.tickable.value" @tick="emit('tick', $event)" /></span>
 
     <span class="note-slider__controls">
       <v-btn
@@ -74,6 +74,7 @@
 
 <script setup lang="ts">
   import { useLocale } from "vuetify/framework"
+  import { useTickBoxes } from "@/composables/useTickBoxes.ts"
   import { formatNumber } from "@/utils/calc.ts"
   import { sliderDecimals, stepSlider } from "@/utils/slider.ts"
   import { isSeparatorLine, parseFormatted, type SliderDefinition } from "@/utils/textFormat.ts"
@@ -88,10 +89,13 @@
 
   const emit = defineEmits<{
     update: [value: number]
+    // A tick box in the label was clicked: where it is in the label
+    tick: [place: number]
   }>()
 
   const { t } = useI18n()
   const { decimalSeparator } = useLocale()
+  const tickBoxes = useTickBoxes()
 
   const resetText = computed(() => t("reset", { value: formatNumber(props.slider.value, decimalSeparator.value, sliderDecimals(props.slider)) }))
 
