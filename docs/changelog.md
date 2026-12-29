@@ -6,9 +6,14 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.24.0: server and web app (2026-12-29)
+
 - **Changed** (web app): the titles and texts of notes are in a monospace font, Roboto Mono, on the cards, in the editor, on the History page and in shared links, so columns line up. Code has the size of the text around it now. Menus, buttons and settings keep their font.
-- **Changed** (Android app): the widgets are in a monospace font too. It is the phone's own, because Android doesn't let a widget bring one. Bold code now shows bold.
 - **Fixed** (web app): a long title of a note wraps on its card and on the History page. It was cut at the card's edge, together with the pin.
+
+## Android app 1.10.0 (2026-12-29)
+
+- **Changed:** the widgets are in a monospace font, as the notes in the web app are since 1.24.0. It is the phone's own, because Android doesn't let a widget bring one. Bold code now shows bold.
 
 ## 1.23.1: server and web app (2026-12-28)
 
