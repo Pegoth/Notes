@@ -6,15 +6,15 @@
 |---|---|
 | Plan | Approved by the user on 2026-12-29 |
 | 1 Parsers and calculator | Done: both parsers agree on the shared cases and on 6000 random texts |
-| 2 Drawing and ticking | Done: checked in cards, checklists and the preview; public and read-only notes still to check |
-| 3 Merging | Done |
+| 2 Drawing and ticking | Done: checked in cards, checklists, the preview, read-only notes and public pages |
+| 3 Merging | Done: also checked with two sessions that changed the same table offline |
 | 4 Table button and dialog | Done, in one commit with part 5: checked at desktop and phone width, in texts and in entries |
 | 5 Grid in the editor | Done: checked with keys, pasting, formats, undo, changes from elsewhere, the setting off, and the emulator's keyboard (its Next key goes to the next cell; an empty last row goes away when the way leads out of it) |
 | 6 Help | Done: every link of the list checked, also at phone width and in Hungarian |
 | 7 Widgets | Done: checked on the emulator, also resized, dark and in Hungarian; numbers are never cut |
-| 8 AI apps, docs and images | Next |
+| 8 AI apps, docs and images | Done |
 
-**Open items:** none yet.
+**Open items:** the user tries the grid with the keyboard of their own phone. A release (server and web app, and the Android app) when they ask for one; then this plan can go.
 
 ## Context
 

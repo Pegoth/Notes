@@ -1,6 +1,6 @@
 # Text formatting
 
-Formats are tags in a note's text or in a checklist entry: `${name}` opens one and `${/name}` closes it. The tags are ordinary text, so every device and the server keep them as typed. The editor's Help button shows all of this with examples.
+Formats are tags in a note's text or in a checklist entry: `${name}` opens one and `${/name}` closes it. The tags are ordinary text, so every device and the server keep them as typed. The editor's Help button shows all of this with examples, below a list of the commands to click on.
 
 | Short | Full | Value | Effect |
 |---|---|---|---|
@@ -47,6 +47,79 @@ ${l:https://example.com/a/very/long/address}the shop's ${b}opening hours${/b}${/
 - Only plain web addresses are links: no other schemes (`javascript:`, `file:`…), and no addresses with a user name, such as `https://bank.com@example.org`, which look like another site.
 - The opened site gets nothing from Notes: not your login (browsers send that only to your Notes server), and not the address of the page the link was on.
 
+## Tick boxes
+
+```
+[ ] Call the bank
+[x] Buy milk
+\[ \] is no tick box
+```
+
+- `[ ]` is a tick box and `[x]` a ticked one, anywhere in a text, in a checklist entry or in a table. A click on it on the card, in a checklist or in the editor's preview changes that one character of the note.
+- In code, in titles, and in the address or the text of a link they stay as typed. For the characters themselves put a backslash before both brackets: `\[ \]` or `\[x\]` shows `[ ]` or `[x]`. Every other backslash is only a backslash.
+- A note that you may only read, and the page of a public link, show the boxes without letting you tick them. So do the Android widgets, where a tap opens the note.
+
+## Tables
+
+```
+${table:sortable/rows}
+Item  | Qty  | Price | Total                    | Bought
+---   | ---: | ---:  | ---:                     | :---:
+Milk  | 2    | 450   | ${calc:[Qty]*[Price]}    | [x]
+Bread | 1    | 620   | ${calc:[Qty]*[Price]}    | [ ]
+---
+Sum   |      |       | ${calc:sum(above):#,##0} |
+${/table}
+```
+
+- `${table}` and `${/table}` are each alone on their lines. Every line between them is a row, with `|` between its cells, and `\|` for this character in a cell. The spaces around a cell don't count, so the columns can be lined up. A table has at most 50 columns.
+- **Header:** a line of hyphens (`---`) below the first row makes that row the header. As the first line of the table it says that there is none.
+- **Lines across:** a line of hyphens further down draws a line across the table, for example above the totals.
+- All formats, links, tick boxes and calculations work in the cells. Sliders and code blocks don't, because they need a line of their own; the calculations can use the note's sliders.
+
+### Options
+
+They follow the tag's name, separated by `/`, in any order: `${table:wrap/sortable/stripes}`.
+
+| Option | Effect |
+|---|---|
+| `grid` | lines around every cell (the default) |
+| `rows` | lines between the rows only |
+| `stripes` | every second row is shaded |
+| `scroll` | a table that is wider than the note scrolls sideways (the default) |
+| `wrap` | long texts are wrapped instead |
+| `sortable` | a click on a header sorts the rows by it: up, then down, then back as typed |
+
+- Sorting changes only what the device shows, never the note. Rows stay between their lines across, so totals stay at the end.
+- An option that doesn't exist, or two that exclude each other (`grid/rows`), leaves the tags as typed.
+
+### Alignment
+
+The line below the header can have a part for every column, with colons that align it, as in Markdown:
+
+```
+---      left (the default, also for numbers)
+:---:    center
+---:     right
+```
+
+### Calculating in tables
+
+- `[Price]` is the number under the header "Price" in the same row, and `[3]` the one in the third column (when no header is called "3"). An empty cell is 0.
+- `sum(above)` adds up the numbers above the cell, up to the next line across, and `sum(left)` those left of it. `avg`, `count`, `min` and `max` work the same way. They leave out empty cells, texts and dates.
+- The numbers may have a unit or a currency, spaces between thousands, and a decimal point or comma: `1 250,50 Ft`. So `1,234` is a bit more than one. A number that can't be read, such as `1,234.50`, gives "calculation error" instead of a wrong sum.
+- Everything else is the same as in the note's other [calculations](#sliders-and-calculations).
+
+### Editing a table
+
+- The **Table** button of the format bar makes a table of the selected lines, whose cells have tabs, semicolons or `|` between them, or an empty one.
+- In a text note a table is a **grid** between the lines. A cell shows its result, and its text while you are in it. Tab, Shift+Tab, Enter and the arrow keys go from cell to cell and out into the text; past the last row they add one, and an empty last row goes away when you leave it with them. On phones the keyboard's Next key goes to the next cell.
+- Cells copied from a spreadsheet or a web page can be pasted: they fill the cells from the one you are in on.
+- **The bar above the grid** adds, moves and deletes rows and columns, aligns a column and draws a line across. Its menu "Table options" has the options above, the header, a row of totals, "Edit as text" and "Delete table".
+- Calculations follow a header that is renamed, and a column that is moved.
+- A table that you type by hand becomes a grid when you leave it. A selection of text can't go across a grid: "Edit as text" shows the tags again until you leave the table.
+- **In a dialog:** when "Edit tables as a grid" is off in Settings, This device, tables stay text in the editor, and the Table button opens the one at the caret in a dialog with the same grid and a preview. In checklist entries it always does.
+
 ## Sliders and calculations
 
 A slider sets a number, and calculations in the same note use it. A recipe for 5 servings that scales:
@@ -59,10 +132,24 @@ ${calc:4.7/5*x} dl water
 
 - `${slider:name/min/default/max}` or `${slider:name/min/default/max/step}` draws a slider across the whole width, on a line of its own, with − and + buttons (to the next step), a field to type any value in the range, and a button that resets it to the default. The step is 1 unless given. An optional `${/slider}` ends the slider's label: the text between the tags, shown above it.
 - A name is ASCII letters, digits and `_`, starting with a letter, and case doesn't matter. The numbers use a decimal point and may be negative. A slider is shown as typed when its minimum isn't below its maximum, its default isn't between them, or its step isn't above zero.
-- `${calc:formula}` (or `${calculate:…}`) shows the formula's result, with at most 2 decimals, in the language's number format (`4.7` in English, `4,7` in Hungarian). A formula has numbers with a decimal point, the note's slider names, `+ - * / ^`, parentheses, and the functions `round(x)` or `round(x, digits)`, `floor`, `ceil`, `abs`, `min` and `max`, whose arguments are separated by commas. Spaces don't matter.
+- `${calc:formula}` (or `${calculate:…}`) shows the formula's result, with at most 2 decimals, in the language's number format (`4.7` in English, `4,7` in Hungarian). A formula has numbers with a decimal point, the note's slider names, `+ - * / ^`, parentheses, and the functions `round(x)` or `round(x, digits)`, `floor`, `ceil`, `abs`, `min`, `max`, `sum`, `avg` and `count`, whose arguments are separated by commas. Spaces don't matter. In a table it can [use the other cells](#calculating-in-tables).
+- A **number format** may follow after a second colon (see [below](#number-format)).
 - A formula that can't be calculated (a division by zero, an unknown name) shows "calculation error", or the text before an optional `${/calc}`: `${calc:x/y}n/a${/calc}`.
 - Calculations use the sliders anywhere in the note: in the text, or in any entry of a checklist. Sliders of the same name share one value, with the first one's range and default.
 - The tags stay on one line. A slider's label may hold formats and calculations: `${slider:x/1/5/10}${calc:x} servings${/slider}` shows the slider's value before the label. A calculation's fallback is shown as typed, tags included. A checklist entry that is only a slider has no checkbox.
 - The editor's **Slider** button (next to Code) opens a slider creator with fields for the label, the name and the numbers, and a preview. It puts the slider on a line of its own at the caret; text selected on one line becomes its label.
 - A slider's value is kept on the device until you change it again, reset it or log out, so each device can scale differently. Editing the note keeps it, moved into the new range if it falls outside.
 - The Android widgets show no sliders, and their calculations use each slider's default.
+
+### Number format
+
+```
+${calc:1234.5}             1234.5
+${calc:1234.5:0.00}        1234.50
+${calc:1234.5:0.##}        1234.5
+${calc:1234.5:#,##0.00}    1,234.50   (in Hungarian 1 234,50)
+```
+
+- `0` is a digit that is always shown, and `#` one that is shown only when it is needed. The point is where the decimals start; without one the result is rounded to a whole number. A comma between the digits separates thousands.
+- The format is typed like this in every language, and the result has the separators of the language.
+- It works in every calculation, not only in tables. A format that isn't one gives "calculation error".

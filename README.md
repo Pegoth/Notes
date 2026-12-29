@@ -19,7 +19,7 @@ A self-hosted, multi-user notes service: plain-text and nested-checklist notes t
 
 - **Two kinds of notes:** plain text, and checklists with nested entries.
 - **Organising:** groups, pinned notes, a manual order, dashboards where you place the notes yourself, and a filter that forgives typing errors.
-- **Text formatting:** colours, sizes, code, links, and sliders whose calculations scale a recipe.
+- **Text formatting:** colours, sizes, code, links, tables that calculate, tick boxes, and sliders whose calculations scale a recipe.
 - **Local first:** every edit is saved on the device at once. The app works without a network, edits from several devices are merged, and a change shows on the other open devices about two seconds later.
 - **Sharing:** with other users of your server, to read or to edit, or with anyone through a public link.
 - **History:** every change is kept in versions. A single one can be undone, and a deleted note brought back.

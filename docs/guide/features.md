@@ -22,9 +22,19 @@ Optional groups, which can be reordered and hidden from the home page; pinned no
 
 ## Text formatting
 
-Bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](text-formatting.md)). A format bar inserts them, and a preview shows the result. Its first two buttons indent lines, or the entries of a checklist. On a narrow screen the formats are in two menus, Text formatting and Special.
+Bold, italic, underline, colours, sizes, superscript, subscript, inline code, code blocks with a Copy button, and separator lines, written as simple tags (see [Text formatting](text-formatting.md)). A format bar inserts them, and a preview shows the result. The help lists all commands and explains each with an example. The bar's first two buttons indent lines, or the entries of a checklist. On a narrow screen the formats are in two menus, Text formatting and Special.
 
 <p><a href="../public/images/text-formatting-editor.png"><img src="../public/images/text-formatting-editor.png" alt="The editor with the format bar and the tags" height="140"></a> <a href="../public/images/text-formatting-editor-phone.png"><img src="../public/images/text-formatting-editor-phone.png" alt="The Text formatting menu on a phone" height="140"></a> <a href="../public/images/text-formatting-preview.png"><img src="../public/images/text-formatting-preview.png" alt="The editor's preview of the same note" height="140"></a> <a href="../public/images/text-formatting-help.png"><img src="../public/images/text-formatting-help.png" alt="The formatting help" height="140"></a></p>
+
+## Tables
+
+A table is a few lines between two tags, with `|` between the cells (see [Tables](text-formatting.md#tables)). In the editor it is a grid to type in, with a bar that adds, moves and aligns rows and columns, and cells copied from a spreadsheet can be pasted. It can have lines around every cell, only between the rows, or stripes; scroll or wrap its long texts; and be sorted by a click on a header. Cells hold everything a text can, and calculate with each other, such as a sum above. When two people change different cells at the same time, both changes stay. *Edit tables as a grid* in Settings, This device, turns the grid off: the Table button then opens it in a dialog, as it always does in checklists.
+
+<p><a href="../public/images/tables.png"><img src="../public/images/tables.png" alt="Notes with tables" height="140"></a> <a href="../public/images/tables-editor.png"><img src="../public/images/tables-editor.png" alt="Editing a table as a grid" height="140"></a> <a href="../public/images/tables-dialog.png"><img src="../public/images/tables-dialog.png" alt="Editing a table in the dialog" height="140"></a> <a href="../public/images/tables-phone.png"><img src="../public/images/tables-phone.png" alt="Editing a table on a phone" height="140"></a> <a href="../public/images/android-widget-table.png"><img src="../public/images/android-widget-table.png" alt="A table in a widget" height="140"></a></p>
+
+## Tick boxes in texts
+
+`[ ]` in a text, a checklist entry or a table is a [tick box](text-formatting.md#tick-boxes), and `[x]` a ticked one. A click ticks it on the card, without opening the note.
 
 ## Links
 
@@ -34,13 +44,13 @@ Web addresses in notes can be clicked, and link tags show another text for an ad
 
 ## Sliders and calculations
 
-A slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](text-formatting.md#sliders-and-calculations)). Each device keeps its own slider values.
+A slider in a note sets a number, and calculations in the same note follow it, for example to scale a recipe (see [Sliders and calculations](text-formatting.md#sliders-and-calculations)). A [number format](text-formatting.md#number-format) sets how a result is shown, such as `1,234.50`. Each device keeps its own slider values.
 
 <p><a href="../public/images/sliders-calculations.png"><img src="../public/images/sliders-calculations.png" alt="A recipe scaled by a slider" height="140"></a> <a href="../public/images/sliders-dialog.png"><img src="../public/images/sliders-dialog.png" alt="The slider creator" height="140"></a></p>
 
 ## Local first
 
-Every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
+Every edit is saved to the device at once and synced in the background. The app keeps working without a network, and edits made on several devices at the same time are merged. Tables merge cell by cell. Text that can't be merged line by line becomes a separate "conflict copy" note, so nothing is lost.
 
 <p><a href="../public/images/settings-sync.png"><img src="../public/images/settings-sync.png" alt="The sync status in Settings" height="90"></a></p>
 

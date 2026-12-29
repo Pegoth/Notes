@@ -80,12 +80,17 @@ Every local edit goes through the helpers in `db/database.ts` (wrapped by `store
 
 ## Merge rules
 
-The merge functions (`sync/merge.ts`, `textMerge.ts`, `checklistMerge.ts`) are pure and table-tested.
+The merge functions (`sync/merge.ts`, `textMerge.ts`, `tableMerge.ts`, `checklistMerge.ts`) are pure and table-tested.
 - **Shortcuts:** if local equals server, keep it; if local equals base, take the server; if the server equals base, keep local. A tombstone base counts as no base.
 - **Deleted on both sides:** the delete is done: take the server tombstone and clear `dirty`, without another push. This also covers the Conflict a delete of a tombstone gets with an outdated base.
 - **Shared notes** (`NoteAccess`): a delete wins on either side, because the others keep their note. In a read-only note the server's content wins, and the group, key, pin and collapsing merge as usual. Content that was changed here before the note became read-only goes into a conflict copy, which is an own note.
 - **Fields** (title, entry text, group, sort key, pin, checked, collapsed; a group's name, key and `hiddenFromHome`): the local value wins if it changed since base, otherwise the server's.
 - **Plain text** merges by line with `node-diff3` (false conflicts excluded). Edits of adjacent lines conflict, as in GNU diff3; edits separated by an unchanged line merge.
+- **Tick boxes and tables** merge in smaller pieces, but only where the merge by line finds a conflict (`mergeTicksAndTables`), so everything else keeps its result.
+  - A tick box is a value of its own: a box ticked on one side stays ticked when the other side changes the text around it or ticks the box on the next line.
+  - A table merges row by row and cell by cell. Rows have no ids, so `matchRows` finds them by their texts and then by how much two rows have in common. Rows added on both sides stay, a changed row survives being deleted on the other side, and the order is the server's, with the rows added or moved here after the row they follow here.
+  - It stays a conflict when both sides changed the same cell differently, or when one side added, deleted or moved a column and the other changed the table too.
+  - The texts of checklist entries with a tick box or a table merge the same way; where that fails, the local text wins, as for every entry.
 - **Type:** when both sides changed the content and the types differ, it is a conflict.
 - **Checklists** are flattened to `id → {parent, order, text, checked, collapsed}` and merged entry by entry. Additions from both sides stay; edit beats delete, and an orphan joins its nearest surviving ancestor (or the root). The order starts from the server's and re-inserts locally moved or added entries after their local previous sibling. A move that would make a cycle falls back to the server's parent, entries deeper than 8 levels move up beside their depth-8 ancestor, and more than 2000 entries is a conflict.
 - **Dashboards:** name, key, Columns and Rows merge as fields. Each side's items are first scaled to the merged size (a drawer item keeps its place), then merged by page and note: an item takes the local side if it changed since base, otherwise the server's; additions from both sides stay, and a removal applies unless the other side changed the item. Overlaps are left to the grid, which moves the later card down, so a dashboard never makes a conflict copy.

@@ -34,5 +34,5 @@ How Notes works: the server, the web app, the text format and the Android app. [
 | [History](history.md) | How versions are recorded, downloaded and shown, and how restoring works. |
 | [AI apps](ai-apps.md) | Connections, the sign-in with OAuth, permissions, and the MCP tools. |
 | [Web client](web-client.md) | The structure, API calls, the notes page with its editor and dashboard, the checklist editor, Settings, and the PWA. |
-| [Text formatting](text-formatting.md) | The two parsers, links, sliders and calculations, and how they are shown and edited. |
+| [Text formatting](text-formatting.md) | The two parsers, links, tick boxes, tables, sliders and calculations, and how they are shown and edited. |
 | [Android app](android-app.md) | The WebView shell, its bridge to the page, the widgets and their refresh, and the self-update. |

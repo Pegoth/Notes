@@ -36,11 +36,13 @@ public static class McpSetup
         - ${b}bold${/b} ${i}italic${/i} ${u}underline${/u} ${pow}superscript${/pow} ${sub}subscript${/sub}
         - ${c:red}color${/c}: red, orange, yellow, green, teal, blue, purple, pink, brown, grey
         - ${s:3}size${/s}: 0 to 4, normal is 1
-        - ${code}code${/code}: shown as typed, a block when both tags are alone on their lines
+        - ${code}code${/code}: as typed, a block when both tags are alone on their lines
         - --- alone on a line: a separator
-        - ${l:https://example.com/a}text${/l}: a link; plain http(s) addresses are links too. A text that names another site than the address is shown as an error.
-        - ${slider:x/1/5/10/0.25}Servings${/slider} alone on a line: a slider named x, from 1 to 10, default 5, step 0.25 (1 if left out), with a label
-        - ${calc:200/5*x}: the result for the sliders of the same note, with + - * / ^ ( ) and round(x, digits), floor, ceil, abs, min, max
+        - [ ] or [x]: a tick box; \[ \] is the plain text
+        - ${l:https://example.com/a}text${/l}: a link, like plain addresses. A text that names another site is an error.
+        - ${table} and ${/table}, each alone on a line, with a line per row between them: a | b | c. --- below the first row makes it the header; ---: | :---: aligns right, center. Options: ${table:rows/wrap/sortable}
+        - ${slider:x/1/5/10/0.25}Servings${/slider} alone on a line: x from 1 to 10, default 5, step 0.25
+        - ${calc:200/5*x:0.00}: the result with the note's sliders, + - * / ^ ( ), round(x, digits), floor, ceil, abs, min, max; the format is optional. In a table [Price] is the row's cell in that column, sum(above) adds up the cells above.
         """;
 
     private const string ToolNotAllowed = "The user hasn't allowed this connection to do that. They can change it in Notes: Settings, Connected apps.";
