@@ -52,22 +52,22 @@ internal static class TableText
         var widths = new int[rows.Max(row => row.Count)];
         var least  = new int[widths.Length];
         for (var index = 0; index < rows.Count; index++)
-            for (var column = 0; column < rows[index].Count; column++)
-                if (!spans.ContainsKey((index, column)))
-                {
-                    var (width, narrowest) = Measure(rows[index][column]);
-                    widths[column]         = Math.Max(widths[column], width);
-                    least[column]          = Math.Max(least[column], narrowest);
-                }
+        for (var column = 0; column < rows[index].Count; column++)
+            if (!spans.ContainsKey((index, column)))
+            {
+                var (width, narrowest) = Measure(rows[index][column]);
+                widths[column]         = Math.Max(widths[column], width);
+                least[column]          = Math.Max(least[column], narrowest);
+            }
 
         // The last column of a merged cell gets what its text needs besides the others
         foreach (var ((index, column), span) in spans)
         {
-            var (width, narrowest) =  Measure(rows[index][column]);
-            var last               =  column + span - 1;
-            var gaps               =  Gap * (span - 1);
-            widths[last]           += Math.Max(0, width - gaps - widths.AsSpan(column, span).ToArray().Sum());
-            least[last]            += Math.Max(0, Math.Min(narrowest, widths[last]) - gaps - least.AsSpan(column, span).ToArray().Sum());
+            var (width, narrowest) = Measure(rows[index][column]);
+            var last = column + span - 1;
+            var gaps = Gap * (span - 1);
+            widths[last] += Math.Max(0, width - gaps - widths.AsSpan(column, span).ToArray().Sum());
+            least[last]  += Math.Max(0, Math.Min(narrowest, widths[last]) - gaps - least.AsSpan(column, span).ToArray().Sum());
         }
 
         var fitting = FitColumns(widths, least, Math.Max(room.Columns, LeastWidth));

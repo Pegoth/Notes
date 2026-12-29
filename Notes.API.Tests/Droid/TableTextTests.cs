@@ -75,6 +75,21 @@ public class TableTextTests
         => Assert.Equal(["a long…   b", "x         a long…"], Lines("${table}\na long text|b\nx|a longer text\n${/table}", 17));
 
     [Fact]
+    public void Draw_GivesMergedCellsTheRoomOfTheirColumns()
+    {
+        Assert.Equal(["Team  Quarter 1", "Anna  5  6       7", "      1  2       3", "Bela  all of it  4"],
+                     Lines("${table}\nTeam | Quarter 1 | < |\n---\nAnna | 5 | 6 | 7\n^ | 1 | 2 | 3\nBela | all of it | < | 4\n${/table}").Select(line => line.TrimEnd()));
+
+        // Aligned as its first column, and cut with it
+        Assert.Equal(["a longer text  x", "1           2"], Lines("${table}\n---:|---:\na longer text|<|x\n1|2\n${/table}").Select(line => line.TrimEnd()));
+        Assert.Equal(["a lon…", "1  2"], Lines("${table}\na longer text|<\n1|2\n${/table}", 6));
+
+        // A number that is merged isn't cut either
+        Assert.Equal(["1234567", "a  b"], Lines("${table}\n1234567|<\na|b\n${/table}", 7));
+        Assert.All(Lines("${table}\nab|cd|ef\nx|a long text over two columns|<\n^|y|z\n${/table}", 12), line => Assert.InRange(line.Length, 0, 12));
+    }
+
+    [Fact]
     public void Draw_HasNoSizesAndLinksInCells()
     {
         var runs = Resolve("${table}\n${s:4}big${/s}|${l:https://a.hu}link${/l} https://b.hu\n${/table}");
@@ -108,25 +123,6 @@ public class TableTextTests
     }
 
     [Fact]
-    public void Draw_GivesMergedCellsTheRoomOfTheirColumns()
-    {
-        Assert.Equal(["Team  Quarter 1", "Anna  5  6       7", "      1  2       3", "Bela  all of it  4"],
-                     Lines("${table}\nTeam | Quarter 1 | < |\n---\nAnna | 5 | 6 | 7\n^ | 1 | 2 | 3\nBela | all of it | < | 4\n${/table}").Select(line => line.TrimEnd()));
-
-        // Aligned as its first column, and cut with it
-        Assert.Equal(["a longer text  x", "1           2"], Lines("${table}\n---:|---:\na longer text|<|x\n1|2\n${/table}").Select(line => line.TrimEnd()));
-        Assert.Equal(["a lon…", "1  2"], Lines("${table}\na longer text|<\n1|2\n${/table}", 6));
-
-        // A number that is merged isn't cut either
-        Assert.Equal(["1234567", "a  b"], Lines("${table}\n1234567|<\na|b\n${/table}", 7));
-        Assert.All(Lines("${table}\nab|cd|ef\nx|a long text over two columns|<\n^|y|z\n${/table}", 12), line => Assert.InRange(line.Length, 0, 12));
-    }
-
-    [Fact]
-    public void Draw_MarksTheHeaderColumnBold()
-        => Assert.Equal(["a", "c"], Resolve("${table}\na || b\nc | d\n${/table}").Where(run => run.Bold).Select(run => run.Text));
-
-    [Fact]
     public void Draw_MarksTheHeaderBold()
     {
         var runs = Resolve("${table}\na|${i}b${/i}\n---\nc|${b}d${/b}\n${/table}").Where(run => run.Text.Trim().Length > 0).ToList();
@@ -135,6 +131,10 @@ public class TableTextTests
         Assert.Equal([true, true, false, true], runs.Select(run => run.Bold));
         Assert.True(runs[1].Italic);
     }
+
+    [Fact]
+    public void Draw_MarksTheHeaderColumnBold()
+        => Assert.Equal(["a", "c"], Resolve("${table}\na || b\nc | d\n${/table}").Where(run => run.Bold).Select(run => run.Text));
 
     [Fact]
     public void Draw_MeasuresSmallAndWideCharacters()

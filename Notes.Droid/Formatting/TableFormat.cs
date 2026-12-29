@@ -45,7 +45,15 @@ public sealed record TableMerge(int Row, int Column, int Rows, int Columns)
 /// <param name="HeaderColumn">The first column is a header.</param>
 /// <param name="Aligns">Columns after the last one are on the left.</param>
 /// <param name="Merges">The merged cells. The ones that they cover are empty.</param>
-public sealed record FormatTable(TableOptions Options, bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<TableRow> Rows, IReadOnlyList<TableMerge> Merges);
+public sealed record FormatTable
+(
+    TableOptions              Options,
+    bool                      Header,
+    bool                      HeaderColumn,
+    IReadOnlyList<TableAlign> Aligns,
+    List<TableRow>            Rows,
+    IReadOnlyList<TableMerge> Merges
+);
 
 /// <summary>
 ///     The lines between <c>${table}</c> and <c>${/table}</c>: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
@@ -289,8 +297,15 @@ public static partial class TableFormat
     {
         var merges = new List<TableMerge>();
         for (var row = 0; row < rows.Count; row++)
-        // An empty cell at the end of a row can be left out, and still be merged with the one below
-        for (var column = 0; column < Math.Max(rows[row].Cells.Count, row + 1 < rows.Count ? rows[row + 1].Cells.Count : 0); column++)
+
+            // An empty cell at the end of a row can be left out, and still be merged with the one below
+        for (var column = 0;
+             column
+           < Math.Max(rows[row].Cells.Count,
+                      row + 1 < rows.Count
+                          ? rows[row + 1].Cells.Count
+                          : 0);
+             column++)
         {
             if (MarkAt(row, column) is not null)
                 continue;

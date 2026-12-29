@@ -7,14 +7,16 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 | Part | State |
 |---|---|
 | 1 Header column: parsers, writing, calculations, drawing | Done |
-| 2 Header column: the grid's button, merging of versions, widgets | Done; not looked at in a browser yet (part 7) |
-| 3 Merged cells: parsers, calculations, sorting, drawing | Done; not looked at in a browser yet (part 7) |
-| 4 Merged cells: editing in the grid | Done; not looked at in a browser yet (part 7) |
-| 5 Merged cells: merging of versions, widgets | Done; not looked at on the emulator yet (part 7) |
+| 2 Header column: the grid's button, merging of versions, widgets | Done |
+| 3 Merged cells: parsers, calculations, sorting, drawing | Done |
+| 4 Merged cells: editing in the grid | Done |
+| 5 Merged cells: merging of versions, widgets | Done |
 | 6 Help, docs, AI instructions, images | Done |
-| 7 Checks in the browser and on the emulator | |
+| 7 Checks in the browser and on the emulator | Done |
 
-**Open items:** none yet. Not released either: the Table button that switches all tables of a note (`aeb3dd4`).
+**Checked** on 2026-12-29 with Playwright (Chromium, 1280×860 and 375×812, on its own server and database): the cards in every look, sums, sorting, the grid's buttons and menus, keys, typing `<`, pasting, undo and redo, "Edit as text", the dialog of a checklist, the help in both languages, the dark theme on the phone, and two devices that changed one table offline. On the emulator (Debug build): the Note widget with both headers and merged cells. All tests pass. Not checked: Firefox and Safari, a phone's own keyboard, a Release build of the app.
+
+**Next:** the release, when the user asks for it (a new feature: 1.26.0 and app 1.12.0). Then move "Checked" to `docs/internal/release-checks.md`. Not released either: the Table button that switches all tables of a note (`aeb3dd4`).
 
 ## Header column
 
