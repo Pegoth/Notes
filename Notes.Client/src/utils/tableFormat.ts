@@ -98,6 +98,13 @@ export function tableTag({ look, wrap, sortable }: TableOptions): string {
   return `\${table${names.length > 0 ? `:${names.join("/")}` : ""}}`
 }
 
+/**
+ * The line of hyphens that aligns the columns.
+ */
+export function tableRuler(aligns: readonly TableAlign[]): string {
+  return aligns.some(align => align !== "left") ? aligns.map(align => ({ left: "---", center: ":---:", right: "---:" })[align]).join(" | ") : "---"
+}
+
 const isSpace = (char: string | undefined) => char !== undefined && " \t\u00A0".includes(char)
 
 /**

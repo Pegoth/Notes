@@ -1,5 +1,7 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { countItems, MAX_CHECKLIST_DEPTH, MAX_CHECKLIST_ITEMS } from "@/utils/checklistTree.ts"
+import { mergeText } from "@/sync/textMerge.ts"
+import { countItems, MAX_CHECKLIST_DEPTH, MAX_CHECKLIST_ITEMS, MAX_ITEM_TEXT_LENGTH } from "@/utils/checklistTree.ts"
+import { hasTable, mayHaveTick } from "@/utils/textFormat.ts"
 
 type ItemFields = Pick<ChecklistItemData, "text" | "checked" | "collapsed">
 
@@ -30,7 +32,7 @@ export interface ChecklistMergeResult {
 
 /**
  * Merges two versions of a checklist entry by entry. It never fails to merge, but the result can have too many entries.
- * - Fields: the local value wins if it changed relative to the base; otherwise the server's.
+ * - Fields: the local value wins if it changed relative to the base; otherwise the server's. In a text with tick boxes or a table, both sides' changes of different ones are kept.
  * - Entries added on either side are kept. An entry deleted on one side survives if the other side edited it.
  * - An entry whose parent is gone moves to its nearest surviving ancestor, at the parent's place.
  * - Order: the server's, with the entries added or moved locally re-inserted after their local previous sibling. A move that would create a cycle keeps the server's parent.
@@ -116,7 +118,7 @@ export function mergeChecklist(baseTree: readonly ChecklistItemData[], localTree
 
     const baseItem = base.items.get(id)
     return {
-      text: pick(baseItem?.text, localItem.text, serverItem.text),
+      text: mergeEntryText(baseItem?.text, localItem.text, serverItem.text),
       checked: pick(baseItem?.checked, localItem.checked, serverItem.checked),
       collapsed: pick(baseItem?.collapsed, localItem.collapsed, serverItem.collapsed)
     }
@@ -178,6 +180,18 @@ function contentChanged(base: ItemFields, other: ItemFields) {
 // The local value wins if it changed relative to the base
 function pick<T>(base: T | undefined, local: T, server: T): T {
   return base !== undefined && local === base ? server : local
+}
+
+// As pick, but tick boxes and tables keep the changes of both sides where they can
+function mergeEntryText(base: string | undefined, local: string, server: string): string {
+  if (base !== undefined && local !== base && server !== base && local !== server && (mayHaveTick(base) || hasTable(base))) {
+    const merged = mergeText(base, local, server)
+    if (merged !== undefined && merged.length <= MAX_ITEM_TEXT_LENGTH) {
+      return merged
+    }
+  }
+
+  return pick(base, local, server)
 }
 
 /**

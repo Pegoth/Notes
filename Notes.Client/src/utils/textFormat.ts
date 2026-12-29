@@ -250,8 +250,10 @@ export function hasFormatTags(text: string): boolean {
   return text.includes("${")
 }
 
-// Whether the text holds something shaped like a tick box, with or without backslashes
-function mayHaveTick(text: string): boolean {
+/**
+ * Whether the text holds something shaped like a tick box, with or without backslashes.
+ */
+export function mayHaveTick(text: string): boolean {
   return /\[[ x]\\?\]/i.test(text)
 }
 
