@@ -281,7 +281,7 @@ public static partial class TableFormat
         var value = double.Parse(digits.ToString(), CultureInfo.InvariantCulture);
 
         // Adding zero turns -0 into 0
-        return ((match.Groups[1].Value + match.Groups[2].Value) is "" or "+"
+        return (match.Groups[1].Value + match.Groups[2].Value is "" or "+"
                     ? value
                     : -value)
              + 0.0;
@@ -305,13 +305,13 @@ public static partial class TableFormat
 
     private sealed class Calculator
     {
-        private readonly int                                columns;
-        private readonly Dictionary<int, ColumnAbove>       columnsAbove = [];
-        private readonly int                                firstRow;
-        private readonly Dictionary<string, int>            names   = new(StringComparer.Ordinal);
-        private readonly Dictionary<FormatRun, double?>     results = new(ReferenceEqualityComparer.Instance);
-        private readonly FormatTable                        table;
-        private readonly Dictionary<(int, int), CellValue?> values = [];
+        private readonly int                                 columns;
+        private readonly Dictionary<int, ColumnAbove>        columnsAbove = [];
+        private readonly int                                 firstRow;
+        private readonly Dictionary<string, int>             names   = new(StringComparer.Ordinal);
+        private readonly Dictionary<FormatRun, double?>      results = new(ReferenceEqualityComparer.Instance);
+        private readonly FormatTable                         table;
+        private readonly Dictionary<(int, int), CellValue?>  values = [];
         private readonly IReadOnlyDictionary<string, double> variables;
 
         public Calculator(FormatTable table, IReadOnlyDictionary<string, double> variables)
@@ -336,9 +336,9 @@ public static partial class TableFormat
         public Dictionary<FormatRun, double?> Calculate()
         {
             for (var row = 0; row < table.Rows.Count; row++)
-                for (var column = 0; column < table.Rows[row].Cells.Count; column++)
-                    if (table.Rows[row].Cells[column].Exists(run => run.Calc is not null))
-                        ValueOf(row, column);
+            for (var column = 0; column < table.Rows[row].Cells.Count; column++)
+                if (table.Rows[row].Cells[column].Exists(run => run.Calc is not null))
+                    ValueOf(row, column);
 
             return results;
         }
@@ -350,8 +350,8 @@ public static partial class TableFormat
                 return known;
 
             values[(row, column)] = null;
-            var cells = new Cells(this, row, column);
-            var shown = new StringBuilder();
+            var cells  = new Cells(this, row, column);
+            var shown  = new StringBuilder();
             var failed = false;
             foreach (var run in column < table.Rows[row].Cells.Count
                                     ? table.Rows[row].Cells[column]
@@ -394,7 +394,7 @@ public static partial class TableFormat
             return ValueOf(row, column) switch
             {
                 { Failed: false, Text: "" } => 0,
-                var value => value?.Number
+                var value                   => value?.Number
             };
         }
 

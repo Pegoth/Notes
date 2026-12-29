@@ -32,19 +32,6 @@ public class TableTextTests
                                                : run.Text))
                  .Split('\n');
 
-    [Fact]
-    public void Draw_LinesUpTheColumns()
-        => Assert.Equal([
-                            "above",
-                            "Item         Qty    Price    Total",
-                            "Milk          2       450      900",
-                            "Bread rolls  10   62.5 Ft      625",
-                            "---",
-                            "Sum                        1,525.0",
-                            "below"
-                        ],
-                        Lines($"above\n{Shopping}\nbelow"));
-
     // The widest columns are cut first, the last ones are left out at the end
     [Theory]
     [InlineData(34, "Item         Qty    Price    Total")]
@@ -66,9 +53,34 @@ public class TableTextTests
         Assert.Equal(header, lines[0]);
     }
 
+    // A shared note's text may be made to be slow
+    [Theory]
+    [InlineData("a|b\n")]
+    [InlineData("|")]
+    [InlineData("é")]
+    [InlineData("[ ]")]
+    [InlineData("a\n---\n")]
+    public void Draw_IsFastForLongTables(string part)
+    {
+        var text  = "${table}\n" + string.Concat(Enumerable.Repeat(part, 100_000 / part.Length)) + "\n${/table}";
+        var watch = Stopwatch.StartNew();
+        Resolve(text, 30);
+
+        Assert.InRange(watch.ElapsedMilliseconds, 0, 3000);
+    }
+
     [Fact]
     public void Draw_CutsLongTexts()
         => Assert.Equal(["a long…   b", "x         a long…"], Lines("${table}\na long text|b\nx|a longer text\n${/table}", 17));
+
+    [Fact]
+    public void Draw_HasNoSizesAndLinksInCells()
+    {
+        var runs = Resolve("${table}\n${s:4}big${/s}|${l:https://a.hu}link${/l} https://b.hu\n${/table}");
+
+        Assert.Equal("big  link https://b.hu", string.Concat(runs.Select(run => run.Text)));
+        Assert.All(runs, run => Assert.True(run is { Size: null, Link: null }));
+    }
 
     // A part of a number looks like another number
     [Fact]
@@ -81,23 +93,9 @@ public class TableTextTests
     }
 
     [Fact]
-    public void Draw_MarksTheHeaderBold()
-    {
-        var runs = Resolve("${table}\na|${i}b${/i}\n---\nc|${b}d${/b}\n${/table}").Where(run => run.Text.Trim().Length > 0).ToList();
-
-        Assert.Equal(["a", "b", "c", "d"], runs.Select(run => run.Text));
-        Assert.Equal([true, true, false, true], runs.Select(run => run.Bold));
-        Assert.True(runs[1].Italic);
-    }
-
-    [Fact]
-    public void Draw_HasNoSizesAndLinksInCells()
-    {
-        var runs = Resolve("${table}\n${s:4}big${/s}|${l:https://a.hu}link${/l} https://b.hu\n${/table}");
-
-        Assert.Equal("big  link https://b.hu", string.Concat(runs.Select(run => run.Text)));
-        Assert.All(runs, run => Assert.True(run is { Size: null, Link: null }));
-    }
+    public void Draw_LinesUpTheColumns()
+        => Assert.Equal(["above", "Item         Qty    Price    Total", "Milk          2       450      900", "Bread rolls  10   62.5 Ft      625", "---", "Sum                        1,525.0", "below"],
+                        Lines($"above\n{Shopping}\nbelow"));
 
     [Fact]
     public void Draw_LinesUpTickBoxes()
@@ -106,6 +104,16 @@ public class TableTextTests
         Assert.Equal(["☑<0.75>done  x", "☐<0.75>      y", "no box  z"], Lines("${table}\n[x] done|x\n[ ]|y\nno box|z\n${/table}", tickWidth: 1.25));
         Assert.Equal(["☑ done  x"], Lines("${table}\n[x]done|x\n${/table}", tickWidth: 1));
         Assert.Equal(["☑done  x", "abcdef  y"], Lines("${table}\n[x] done|x\nabcdef|y\n${/table}"));
+    }
+
+    [Fact]
+    public void Draw_MarksTheHeaderBold()
+    {
+        var runs = Resolve("${table}\na|${i}b${/i}\n---\nc|${b}d${/b}\n${/table}").Where(run => run.Text.Trim().Length > 0).ToList();
+
+        Assert.Equal(["a", "b", "c", "d"], runs.Select(run => run.Text));
+        Assert.Equal([true, true, false, true], runs.Select(run => run.Bold));
+        Assert.True(runs[1].Italic);
     }
 
     [Fact]
@@ -123,21 +131,5 @@ public class TableTextTests
 
         Assert.Equal(5, lines.Count);
         Assert.True(Assert.Single(lines[3]).Separator);
-    }
-
-    // A shared note's text may be made to be slow
-    [Theory]
-    [InlineData("a|b\n")]
-    [InlineData("|")]
-    [InlineData("é")]
-    [InlineData("[ ]")]
-    [InlineData("a\n---\n")]
-    public void Draw_IsFastForLongTables(string part)
-    {
-        var text  = "${table}\n" + string.Concat(Enumerable.Repeat(part, 100_000 / part.Length)) + "\n${/table}";
-        var watch = Stopwatch.StartNew();
-        Resolve(text, 30);
-
-        Assert.InRange(watch.ElapsedMilliseconds, 0, 3000);
     }
 }

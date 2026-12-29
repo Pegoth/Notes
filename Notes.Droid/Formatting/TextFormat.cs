@@ -349,16 +349,16 @@ public static partial class TextFormat
                                 : 0;
 
             steps.Add((pair.OpenStart, pair.OpenEnd + lineBreak, () =>
-                                                                 {
-                                                                     active.Add(pair);
-                                                                     current = null;
-                                                                 }));
+                          {
+                              active.Add(pair);
+                              current = null;
+                          }));
 
             steps.Add((pair.CloseStart - lineBreak, pair.CloseEnd, () =>
-                                                                   {
-                                                                       active.RemoveAt(active.LastIndexOf(pair));
-                                                                       current = null;
-                                                                   }));
+                          {
+                              active.RemoveAt(active.LastIndexOf(pair));
+                              current = null;
+                          }));
         }
 
         // Everything in a table that isn't in a cell is passed over: its tags, the pipes with the spaces around them, and the lines of hyphens
@@ -377,17 +377,17 @@ public static partial class TextFormat
                     var cell   = new RunList();
                     var enters = first;
                     steps.Add((from, start, () =>
-                                            {
-                                                if (enters)
-                                                    runs.Add(new()
-                                                             {
-                                                                 Text  = "",
-                                                                 Table = table
-                                                             },
-                                                             null);
+                                  {
+                                      if (enters)
+                                          runs.Add(new()
+                                                   {
+                                                       Text  = "",
+                                                       Table = table
+                                                   },
+                                                   null);
 
-                                                target = cell;
-                                            }));
+                                      target = cell;
+                                  }));
 
                     cells.Add(cell.Runs);
                     cellRuns.Add(cell);
@@ -804,7 +804,7 @@ public static partial class TextFormat
             return (pairs, []);
 
         // The lines of the tables' tags. A closing one ends the latest open table, so tables don't nest.
-        var tableTags = new List<TableTags>();
+        var                                         tableTags = new List<TableTags>();
         (TableOptions Options, int Start, int End)? openTable = null;
 
         var open     = new Dictionary<Command, Stack<Tag>>();

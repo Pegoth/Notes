@@ -10,7 +10,7 @@ namespace Notes.API.Tests.Droid;
 /// </summary>
 public class TextFormatTests
 {
-    private static readonly JsonElement Cases = LoadCases();
+    private static readonly JsonElement  Cases = LoadCases();
     private static readonly ResolveTexts Texts = new(".", " ", "ERR", "LINK");
 
     public static TheoryData<string> CaseNames => new(Cases.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!));
@@ -57,8 +57,8 @@ public class TextFormatTests
                                                                                                               {
                                                                                                                   JsonValueKind.Array => JsonSerializer.Serialize(p.Value.EnumerateArray().Select(e => e.GetString())),
                                                                                                                   JsonValueKind.Object => JsonSerializer.Serialize(new SortedDictionary<string, string>(p.Value
-                                                                                                                                                                      .EnumerateObject()
-                                                                                                                                                                      .ToDictionary(q => q.Name, q => q.Value.ToString()))),
+                                                                                                                     .EnumerateObject()
+                                                                                                                     .ToDictionary(q => q.Name, q => q.Value.ToString()))),
                                                                                                                   _ => p.Value.ToString()
                                                                                                               })));
 

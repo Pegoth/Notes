@@ -122,8 +122,8 @@ public static partial class Calc
         if (SplitFormat(calc).Format is not {} format || ReadFormat(format) is not var (leastWhole, grouped, least, most))
             return FormatNumber(value, decimalSeparator);
 
-        var rounded  = RoundTo(value, most);
-        var parts    = Math.Abs(rounded).ToString("F" + most, CultureInfo.InvariantCulture).Split('.');
+        var rounded = RoundTo(value, most);
+        var parts   = Math.Abs(rounded).ToString("F" + most, CultureInfo.InvariantCulture).Split('.');
         var decimals = parts.Length > 1
                            ? parts[1]
                            : "";

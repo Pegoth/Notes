@@ -115,9 +115,6 @@ internal static class TableText
         return result;
     }
 
-    // Results are numbers too: their separators depend on the language, and a cell with "1,525.0" isn't read as one
-    private sealed record Cell(List<FormatRun> Runs, double Width, bool IsNumber);
-
     // The cell as shown. Other sizes would shift the columns after it, and only a whole line can be tapped, so there are neither sizes nor links.
     private static Cell ReadCell(List<FormatRun> cell, Dictionary<FormatRun, double?> results, ResolveTexts texts, LineRoom room, bool isHeader)
     {
@@ -271,6 +268,9 @@ internal static class TableText
                      });
     }
 
+    // Results are numbers too: their separators depend on the language, and a cell with "1,525.0" isn't read as one
+    private sealed record Cell(List<FormatRun> Runs, double Width, bool IsNumber);
+
     #region Measuring
     private static double Measure(FormatRun run)
     {
@@ -300,14 +300,14 @@ internal static class TableText
                      ? 0
                      : element.Contains('\uFE0F')
                     || rune.Value is >= 0x1100 and <= 0x115F
-                                  or >= 0x2E80 and <= 0xA4CF
-                                  or >= 0xAC00 and <= 0xD7A3
-                                  or >= 0xF900 and <= 0xFAFF
-                                  or >= 0xFE30 and <= 0xFE6F
-                                  or >= 0xFF00 and <= 0xFF60
-                                  or >= 0xFFE0 and <= 0xFFE6
-                                  or >= 0x1F300 and <= 0x1FAFF
-                                  or >= 0x20000 and <= 0x3FFFD
+                           or >= 0x2E80 and <= 0xA4CF
+                           or >= 0xAC00 and <= 0xD7A3
+                           or >= 0xF900 and <= 0xFAFF
+                           or >= 0xFE30 and <= 0xFE6F
+                           or >= 0xFF00 and <= 0xFF60
+                           or >= 0xFFE0 and <= 0xFFE6
+                           or >= 0x1F300 and <= 0x1FAFF
+                           or >= 0x20000 and <= 0x3FFFD
                          ? 2
                          : 1
                : 1;

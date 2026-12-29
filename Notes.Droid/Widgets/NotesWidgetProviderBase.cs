@@ -1,6 +1,5 @@
 using Android.Appwidget;
 using Android.Content;
-using Android.OS;
 using Android.Util;
 using Notes.Droid.Work;
 
