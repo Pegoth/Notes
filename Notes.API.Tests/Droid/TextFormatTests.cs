@@ -71,6 +71,9 @@ public class TextFormatTests
                        table.GetProperty("header").GetBoolean(),
                        table.TryGetProperty("headerColumn", out _),
                        string.Join(',', table.GetProperty("aligns").EnumerateArray().Select(align => align.GetString())),
+                       table.TryGetProperty("merges", out var merges)
+                           ? string.Join(' ', merges.EnumerateArray().Select(merge => string.Join(',', ((string[]) ["row", "column", "rows", "columns"]).Select(name => merge.GetProperty(name).GetInt32()))))
+                           : "",
                        string.Join('\n',
                                    table.GetProperty("rows")
                                         .EnumerateArray()
@@ -85,6 +88,7 @@ public class TextFormatTests
                        table.Header,
                        table.HeaderColumn,
                        string.Join(',', table.Aligns.Select(align => align.ToString().ToLowerInvariant())),
+                       string.Join(' ', table.Merges.Select(merge => $"{merge.Row},{merge.Column},{merge.Rows},{merge.Columns}")),
                        string.Join('\n', table.Rows.Select(row => $"{row.Line}: {string.Join(" | ", row.Cells.Select(cell => string.Join("", cell.Select(Describe))))}")));
 
     private static string Describe(FormatRun run)

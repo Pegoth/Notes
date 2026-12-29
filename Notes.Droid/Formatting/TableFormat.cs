@@ -27,18 +27,32 @@ public sealed record TableOptions(TableLook Look, bool Fit, bool Wrap, bool Sort
 public sealed record TableRow(bool Line, List<List<FormatRun>> Cells);
 
 /// <summary>
+///     A merged cell: the one at <paramref name="Row" /> and <paramref name="Column" />, with the cells that it covers to the right and below.
+/// </summary>
+public sealed record TableMerge(int Row, int Column, int Rows, int Columns)
+{
+    /// <summary>
+    ///     Whether a place in it is covered, and not the cell itself.
+    /// </summary>
+    public bool Covers(int row, int column)
+        => row != Row || column != Column;
+}
+
+/// <summary>
 ///     A table to draw. Rows may have fewer cells than the table has columns.
 /// </summary>
 /// <param name="Header">The first row is the header.</param>
 /// <param name="HeaderColumn">The first column is a header.</param>
 /// <param name="Aligns">Columns after the last one are on the left.</param>
-public sealed record FormatTable(TableOptions Options, bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<TableRow> Rows);
+/// <param name="Merges">The merged cells. The ones that they cover are empty.</param>
+public sealed record FormatTable(TableOptions Options, bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<TableRow> Rows, IReadOnlyList<TableMerge> Merges);
 
 /// <summary>
 ///     The lines between <c>${table}</c> and <c>${/table}</c>: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
 ///     A line of hyphens below the first row makes that row the header, and as the first line it says that there is none. Its colons align the columns (:---: center, ---: right).
 ///     Every other line of hyphens is a line across the table, above the row after it. Blank lines don't count.
 ///     Two pipes right after the first cell of the first row (a || b | c) make the first column a header too. The other rows may have them there as well; elsewhere they are an empty cell.
+///     A cell that is only &lt; is merged with the one on its left, and one that is only ^ with the one above (see FindMerges). \&lt; and \^ are the characters.
 ///     A port of the SPA's <c>Notes.Client/src/utils/tableFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TableFormat
@@ -57,7 +71,7 @@ public static partial class TableFormat
     /// <summary>
     ///     Where the rows and the cells of a table are in its text.
     /// </summary>
-    internal sealed record Source(bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<RowSource> Rows);
+    internal sealed record Source(bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<RowSource> Rows, IReadOnlyList<TableMerge> Merges);
 
     /// <summary>
     ///     The options of a table's opening tag, in any order; null when one is unknown, or says the opposite of another.
@@ -260,7 +274,70 @@ public static partial class TableFormat
 
         return rows.Count == 0
                    ? null
-                   : new(header, headerColumn, aligns ?? [], rows);
+                   : new(header, headerColumn, aligns ?? [], rows, FindMerges(text, rows, header));
+    }
+
+    /// <summary>
+    ///     Whether a character that is a cell of its own merges it with another cell, where there is one.
+    /// </summary>
+    internal static bool IsMark(char c)
+        => c is '<' or '^';
+
+    // The merged cells: a cell with < after it in its row, and rows below that have ^ under it and < or ^ under the rest. Neither the end of the header nor a line across is inside one.
+    // A mark that belongs to none is text.
+    private static List<TableMerge> FindMerges(string text, List<RowSource> rows, bool header)
+    {
+        var merges = new List<TableMerge>();
+        for (var row = 0; row < rows.Count; row++)
+        for (var column = 0; column < rows[row].Cells.Count; column++)
+        {
+            if (MarkAt(row, column) is not null)
+                continue;
+
+            var columns = 1;
+            while (MarkAt(row, column + columns) == '<')
+                columns++;
+
+            var height = 1;
+            while (row + height < rows.Count && !rows[row + height].Line && !(header && row == 0) && IsBelow(row + height, column, columns))
+                height++;
+
+            if (height * columns > 1)
+                merges.Add(new(row, column, height, columns));
+        }
+
+        return merges;
+
+        char? MarkAt(int row, int column)
+            => column < rows[row].Cells.Count && rows[row].Cells[column] is var (start, end) && end - start == 1 && IsMark(text[start])
+                   ? text[start]
+                   : null;
+
+        bool IsBelow(int row, int column, int columns)
+        {
+            if (MarkAt(row, column) != '^')
+                return false;
+
+            for (var index = 1; index < columns; index++)
+                if (MarkAt(row, column + index) is null)
+                    return false;
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    ///     The merged cells by the places that belong to them.
+    /// </summary>
+    internal static Dictionary<(int Row, int Column), TableMerge> PlacesOf(IReadOnlyList<TableMerge> merges)
+    {
+        var places = new Dictionary<(int Row, int Column), TableMerge>();
+        foreach (var merge in merges)
+            for (var row = merge.Row; row < merge.Row + merge.Rows; row++)
+            for (var column = merge.Column; column < merge.Column + merge.Columns; column++)
+                places[(row, column)] = merge;
+
+        return places;
     }
 
     [GeneratedRegex(@"^:?-{3,}:?\z")]
@@ -319,8 +396,9 @@ public static partial class TableFormat
     /// <summary>
     ///     The results of the calculations in a table's cells, by their runs; null for one that fails.
     ///     <c>[Price]</c> is the row's cell in the column with that header, and <c>[2]</c> the one in the second column. An empty cell is 0.
-    ///     <c>above</c> and <c>left</c> are the numbers above the cell, up to the next line across, or left of it, without the headers. Text is left out; something that looks like
-    ///     a number but can't be read as one fails.
+    ///     A merged cell is the cell of all its places.
+    ///     <c>above</c> and <c>left</c> are the numbers above the cell, up to the next line across, or left of it, without the headers. A merged cell counts once, in its first
+    ///     row and column. Text is left out; something that looks like a number but can't be read as one fails.
     /// </summary>
     /// <param name="variables">The values of the note's variables by name, in lower case.</param>
     public static Dictionary<FormatRun, double?> Calculate(FormatTable table, IReadOnlyDictionary<string, double> variables)
@@ -337,6 +415,7 @@ public static partial class TableFormat
         private readonly int                                 columns;
         private readonly Dictionary<int, ColumnAbove>        columnsAbove = [];
         private readonly int                                 firstRow;
+        private readonly Dictionary<(int, int), TableMerge>  merges;
         private readonly Dictionary<string, int>             names   = new(StringComparer.Ordinal);
         private readonly Dictionary<FormatRun, double?>      results = new(ReferenceEqualityComparer.Instance);
         private readonly FormatTable                         table;
@@ -348,6 +427,7 @@ public static partial class TableFormat
             this.table     = table;
             this.variables = variables;
             columns        = table.Rows.Max(row => row.Cells.Count);
+            merges         = PlacesOf(table.Merges);
             if (!table.Header)
                 return;
 
@@ -420,10 +500,14 @@ public static partial class TableFormat
             if (column < 0 || column >= columns)
                 return null;
 
-            return ValueOf(row, column) switch
+            var value = merges.TryGetValue((row, column), out var merge)
+                            ? ValueOf(merge.Row, merge.Column)
+                            : ValueOf(row, column);
+
+            return value switch
             {
                 { Failed: false, Text: "" } => 0,
-                var value                   => value?.Number
+                _                           => value?.Number
             };
         }
 

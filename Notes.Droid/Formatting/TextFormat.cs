@@ -365,9 +365,10 @@ public static partial class TextFormat
         var cellRuns = new List<RunList>();
         foreach (var place in tables)
         {
-            var table = new FormatTable(place.Options, place.Source.Header, place.Source.HeaderColumn, place.Source.Aligns, []);
-            var from  = place.Start;
-            var first = true;
+            var table  = new FormatTable(place.Options, place.Source.Header, place.Source.HeaderColumn, place.Source.Aligns, [], place.Source.Merges);
+            var merges = TableFormat.PlacesOf(place.Source.Merges);
+            var from   = place.Start;
+            var first  = true;
             foreach (var row in place.Source.Rows)
             {
                 var cells = new List<List<FormatRun>>();
@@ -376,7 +377,15 @@ public static partial class TextFormat
                 {
                     var cell   = new RunList();
                     var enters = first;
-                    steps.Add((from, start, () =>
+
+                    // The mark of a covered cell shows nothing, and neither does the backslash before one that is only a character
+                    var shown = merges.TryGetValue((table.Rows.Count - 1, cells.Count), out var merge) && merge.Covers(table.Rows.Count - 1, cells.Count)
+                                    ? end
+                                    : end - start == 2 && text[start] == '\\' && TableFormat.IsMark(text[start + 1])
+                                        ? start + 1
+                                        : start;
+
+                    steps.Add((from, shown, () =>
                                   {
                                       if (enters)
                                           runs.Add(new()

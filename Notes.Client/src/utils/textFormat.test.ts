@@ -47,6 +47,7 @@ describe("findTables", () => {
       source: {
         header: true,
         headerColumn: false,
+        merges: [],
         aligns: [],
         ruler: { start: 24, end: 27 },
         rows: [{ start: 17, end: 23, line: false, cells: [{ start: 17, end: 19 }, { start: 22, end: 23 }] }]

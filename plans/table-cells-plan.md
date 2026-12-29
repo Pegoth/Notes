@@ -8,8 +8,8 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 |---|---|
 | 1 Header column: parsers, writing, calculations, drawing | Done |
 | 2 Header column: the grid's button, merging of versions, widgets | Done; not looked at in a browser yet (part 7) |
-| 3 Merged cells: parsers, calculations, sorting, drawing | In progress |
-| 4 Merged cells: editing in the grid | |
+| 3 Merged cells: parsers, calculations, sorting, drawing | Done; not looked at in a browser yet (part 7) |
+| 4 Merged cells: editing in the grid | In progress |
 | 5 Merged cells: merging of versions, widgets | |
 | 6 Help, docs, AI instructions, images | |
 | 7 Checks in the browser and on the emulator | |

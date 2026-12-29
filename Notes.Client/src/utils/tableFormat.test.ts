@@ -25,6 +25,8 @@ describe("calculateTable with 100 000 characters", () => {
     ["totals below each other", "1|${calc:sum(above)}"],
     ["totals of totals", Array.from({ length: 50 }, () => "${calc:sum(left)+sum(above)}").join("|")],
     ["names", Array.from({ length: 50 }, (_, i) => i === 49 ? "1" : `\${calc:[${i + 2}]}`).join("|")],
+    ["merged cells", Array.from({ length: 50 }, (_, i) => i === 0 ? "${calc:sum(left)}" : "<").join("|")],
+    ["cells merged down", "^|${calc:[1]}|^"],
     ["long numbers", "1".repeat(50_000)],
     ["spaces between digits", "1 ".repeat(50_000)]
   ])("is fast with %s", (_, row) => {
@@ -49,6 +51,22 @@ describe("orderRows", () => {
     expect(order(1, false)).toBe("4 1 2 3 -6 5")
     expect(order(1, true)).toBe("2 1 4 3 -5 6")
     expect(order(0, false)).toBe("4 2 1 3 -6 5")
+  })
+})
+
+describe("orderRows with merged cells", () => {
+  const table = tableOf("${table}\nTeam|Qty|<\n---\nCecil|3|x\n^|9|<\nAnna|7|<\nBela|1|<\n^|2|y\n---\nAll|0\n${/table}")
+  const results = calculateTable(table, new Map())
+  const order = (column: number, down: boolean) => orderRows(table, results, { column, down }, "en").map(row => (row.joined ? "+" : "") + row.index).join(" ")
+
+  it("keeps the rows together that a cell joins, in the place of the first one", () => {
+    expect(order(0, false)).toBe("3 4 +5 1 +2 6")
+    expect(order(1, false)).toBe("4 +5 1 +2 3 6")
+    expect(order(1, true)).toBe("3 1 +2 4 +5 6")
+  })
+
+  it("sorts by the merged cell where a column is covered", () => {
+    expect(order(2, false)).toBe("4 +5 3 1 +2 6")
   })
 })
 

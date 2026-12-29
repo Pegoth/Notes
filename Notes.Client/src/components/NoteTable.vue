@@ -5,10 +5,11 @@
       <thead v-if="table.header">
         <tr>
           <th
-            v-for="(cell, column) in table.rows[0]!.cells"
+            v-for="{ cell, column, columns: span } in cellsOf(0)"
             :key="column"
             :aria-sort="ariaSort(column)"
-            :class="{ 'note-table__cell--short': isShort(0, column), 'note-table__cell--sortable': table.sortable, 'note-table__cell--side': table.headerColumn && column === 0 }"
+            :class="[classOf(0, column, span), { 'note-table__cell--sortable': table.sortable }]"
+            :colspan="span"
             scope="col"
             :style="styleOf(0, column)"
             @click="onHeaderClick($event, column)"
@@ -29,15 +30,17 @@
       <tbody>
         <tr v-for="{ index, line, stripe } in rows" :key="index" :class="{ 'note-table__row--line': line, 'note-table__row--stripe': stripe }">
           <component
-            :is="table.headerColumn && column === 1 ? 'th' : 'td'"
-            v-for="column in columns"
+            :is="isRowHeader(column) ? 'th' : 'td'"
+            v-for="{ cell, column, rows: rowSpan, columns: span } in cellsOf(index)"
             :key="column"
-            :class="{ 'note-table__cell--short': isShort(index, column - 1), 'note-table__cell--side': table.headerColumn && column === 1 }"
-            :scope="table.headerColumn && column === 1 ? 'row' : undefined"
-            :style="styleOf(index, column - 1)"
+            :class="classOf(index, column, span)"
+            :colspan="span"
+            :rowspan="rowSpan"
+            :scope="isRowHeader(column) ? 'row' : undefined"
+            :style="styleOf(index, column)"
           >
-            <template v-if="isPlain(cellOf(index, column - 1))">{{ cellOf(index, column - 1)[0]?.text }}</template>
-            <FormattedRuns v-else :results="results" :runs="cellOf(index, column - 1)" />
+            <template v-if="isPlain(cell)">{{ cell[0]?.text }}</template>
+            <FormattedRuns v-else :results="results" :runs="cell" />
           </component>
         </tr>
       </tbody>
@@ -53,7 +56,7 @@
   import { useIntersectionObserver } from "@vueuse/core"
   import { useHighlight } from "@/composables/useHighlight.ts"
   import { useSliders } from "@/composables/useSliders.ts"
-  import { calculateTable, cellText, type FormatTable, orderRows, type TableOrder, type TableSort } from "@/utils/tableFormat.ts"
+  import { calculateTable, cellText, type FormatTable, isCovered, mergeFinder, orderRows, type TableOrder, type TableSort } from "@/utils/tableFormat.ts"
 
   const props = defineProps<{ table: FormatTable }>()
 
@@ -70,7 +73,23 @@
   const results = computed(() => calculateTable(props.table, values.value))
   const columns = computed(() => props.table.rows.reduce((most, row) => Math.max(most, row.cells.length), 0))
 
-  const cellOf = (row: number, column: number) => props.table.rows[row]?.cells[column] ?? EMPTY
+  const mergeAt = computed(() => mergeFinder(props.table.merges))
+
+  // A place that is covered has the cell that covers it
+  function cellOf(row: number, column: number) {
+    const place = mergeAt.value(row, column) ?? { row, column }
+    return props.table.rows[place.row]?.cells[place.column] ?? EMPTY
+  }
+
+  // The cells to draw in a row, with the rows and columns that a merged one takes
+  function cellsOf(row: number) {
+    const count = row === 0 && props.table.header ? props.table.rows[0]!.cells.length : columns.value
+    return Array.from({ length: count }, (_, column) => ({ column, cell: cellOf(row, column), merge: mergeAt.value(row, column) }))
+      .filter(({ column, merge }) => !isCovered(merge, row, column))
+      .map(({ column, cell, merge }) => ({ column, cell, rows: merge?.rows, columns: merge?.columns }))
+  }
+
+  const isRowHeader = (column: number) => props.table.headerColumn === true && column === 0
 
   // Most cells are plain text, which needs no component of its own
   function isPlain(cell: readonly FormatRun[]) {
@@ -82,8 +101,9 @@
   const sorted = shallowRef<TableOrder[]>()
 
   // What the rows are sorted by, without the state of the tick boxes: a row stays in its place when it is ticked, until the header is clicked again
-  const content = computed(() => sort.value && props.table.rows.map(row => cellText(row.cells[sort.value!.column] ?? [], results.value).replaceAll("[x]", "[ ]")).join("\n"))
-  watch([sort, content, locale, () => props.table.rows.map(row => row.line ? 1 : 0).join("")], () => {
+  const content = computed(() => sort.value && props.table.rows.map((_, row) => cellText(cellOf(row, sort.value!.column), results.value).replaceAll("[x]", "[ ]")).join("\n"))
+  const shape = computed(() => [props.table.rows.map(row => row.line ? 1 : 0).join(""), ...props.table.merges?.map(({ row, rows }) => `${row}+${rows}`) ?? []].join(" "))
+  watch([sort, content, locale, shape], () => {
     sorted.value = sort.value && orderRows(props.table, results.value, sort.value, locale.value)
   })
 
@@ -121,7 +141,14 @@
   // #region Batches
   const more = useTemplateRef("more")
   const limit = ref(BATCH_SIZE)
-  const rows = computed(() => order.value.slice(0, limit.value).map((row, place) => ({ ...row, stripe: place % 2 === 1 })))
+  // Rows that a merged cell joins are one stripe
+  const rows = computed(() => {
+    let stripe = true
+    return order.value.slice(0, limit.value).map(row => {
+      stripe = row.joined ? stripe : !stripe
+      return { ...row, stripe }
+    })
+  })
 
   useIntersectionObserver(more, ([entry]) => {
     if (entry?.isIntersecting) {
@@ -133,6 +160,15 @@
   // #region Looks
   function isShort(row: number, column: number) {
     return !props.table.wrap || cellText(cellOf(row, column), results.value).length <= SHORT
+  }
+
+  function classOf(row: number, column: number, span = 1) {
+    return {
+      "note-table__cell--short": isShort(row, column),
+      "note-table__cell--first": column === 0,
+      "note-table__cell--last": column + span >= columns.value,
+      "note-table__cell--side": isRowHeader(column) && span === 1
+    }
   }
 
   function styleOf(row: number, column: number) {
@@ -229,11 +265,11 @@
   }
 
   /* Without lines at the sides the text starts where the note's text does */
-  .note-table--rows :is(th, td):first-child {
+  .note-table--rows .note-table__cell--first {
     padding-inline-start: 0;
   }
 
-  .note-table--rows :is(th, td):last-child {
+  .note-table--rows .note-table__cell--last {
     padding-inline-end: 0;
   }
 
