@@ -107,6 +107,10 @@ public class TableTextTests
     }
 
     [Fact]
+    public void Draw_MarksTheHeaderColumnBold()
+        => Assert.Equal(["a", "c"], Resolve("${table}\na || b\nc | d\n${/table}").Where(run => run.Bold).Select(run => run.Text));
+
+    [Fact]
     public void Draw_MarksTheHeaderBold()
     {
         var runs = Resolve("${table}\na|${i}b${/i}\n---\nc|${b}d${/b}\n${/table}").Where(run => run.Text.Trim().Length > 0).ToList();

@@ -1,9 +1,9 @@
 import { diffIndices } from "node-diff3"
-import { joinTable, readTypedRow, type TableAlign, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
+import { joinTable, readTypedRow, type RowOptions, type TableAlign, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
 import { findTables, type TablePlace } from "@/utils/textFormat.ts"
 
 /**
- * What mergeText does where its merge by line finds a conflict: tick boxes and tables merge in smaller pieces than lines.
+ * What mergeText does where its merge by line finds a conflict, or isn't enough: tick boxes and tables merge in smaller pieces than lines.
  * - A tick box is a value of its own, so a box ticked on one side stays ticked when the other side changes the text around it, or ticks the box on the next line.
  * - A table merges row by row and cell by cell: changes of different cells, and rows added on both sides, are all kept, and a changed row survives being deleted on the other side.
  * - The rest merges by line, as before: different changes of the same or adjacent lines are a conflict.
@@ -275,10 +275,10 @@ function orderRows(base: readonly Row[], local: readonly Row[], server: readonly
   return order
 }
 
-function mergeRow({ base, local, server }: MergedRow): { text: string, cells: readonly string[] } | undefined {
+function mergeRow({ base, local, server }: MergedRow, options: RowOptions): { text: string, cells: readonly string[] } | undefined {
   if (!local || !server) {
-    const { text, cells } = (local ?? server)!
-    return { text, cells }
+    const typed = (local ?? server)!
+    return { text: writeRow(typed.cells, typed, options), cells: typed.cells }
   }
 
   const cells: string[] = []
@@ -294,7 +294,7 @@ function mergeRow({ base, local, server }: MergedRow): { text: string, cells: re
 
   // As typed on the side that has these cells already
   const typed = [local, server].find(row => sameCells(row, cells)) ?? (local.cells.length === cells.length ? local : server)
-  return { text: writeRow(cells, typed, true), cells }
+  return { text: writeRow(cells, typed, options), cells }
 }
 
 const pick = <T>(base: T, local: T, server: T) => local === base ? server : local
@@ -325,10 +325,11 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
 
   const alignOf = ({ place }: Table, column: number): TableAlign => place.source.aligns[column] ?? "left"
   const aligns = Array.from({ length: base.columns }, (_, column) => pick(alignOf(base, column), alignOf(local, column), alignOf(server, column)))
+  const headerColumn = pick(base.place.source.headerColumn, local.place.source.headerColumn, server.place.source.headerColumn)
   const lines: { text: string, line: boolean }[] = []
   const expected: string[] = []
   if (base.header) {
-    const header = mergeRow({ base: base.header, local: local.header, server: server.header })
+    const header = mergeRow({ base: base.header, local: local.header, server: server.header }, { isFirst: true, headerColumn, isWhole: true })
     if (!header) {
       return undefined
     }
@@ -343,7 +344,7 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
   }
 
   for (const row of rows) {
-    const merged = mergeRow(row)
+    const merged = mergeRow(row, { isFirst: lines.length === 0, headerColumn, isWhole: true })
     if (!merged) {
       return undefined
     }
@@ -356,12 +357,35 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
   // Read again, so a table is never written that means something else
   const text = joinTable(open, local.close, base.header !== undefined, tableRuler(aligns), lines)
   const [place] = findTables(text)
-  const result = place?.start === 0 && place.end === text.length ? place.source.rows.map(row => row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")) : []
+  const isWhole = place?.start === 0 && place.end === text.length && place.source.headerColumn === headerColumn
+  const result = isWhole ? place.source.rows.map(row => row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")) : []
   return result.join("\n\n") === expected.join("\n\n") ? text : undefined
 }
 // #endregion
 
 // #region Texts
+/**
+ * Whether the rows of the tables in a text that was merged by line still have the cells that they had on their side. They depend on the first row, which can turn the header column on.
+ */
+export function keepsRows(merged: string, local: string, server: string): boolean {
+  const read = (text: string) => findTables(text).flatMap(({ source }) => source.rows.map(row => ({
+    line: text.slice(row.start, row.end),
+    cells: row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")
+  })))
+  const rows = read(merged)
+  if (rows.length === 0) {
+    return true
+  }
+
+  const known = new Map<string, Set<string>>()
+  for (const { line, cells } of [...read(local), ...read(server)]) {
+    known.set(line, (known.get(line) ?? new Set()).add(cells))
+  }
+
+  // A line that was in no table can be a row of one now, when the other side put the tags around it
+  return rows.every(({ line, cells }) => known.get(line)?.has(cells) ?? true)
+}
+
 /**
  * A line of the text, or a whole table.
  */

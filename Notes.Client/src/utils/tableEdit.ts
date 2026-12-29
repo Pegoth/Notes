@@ -11,6 +11,8 @@ export interface EditTable {
   options: TableOptions
   // The first row is the header
   header: boolean
+  // The first column is a header
+  headerColumn: boolean
   aligns: readonly TableAlign[]
   rows: readonly EditRow[]
   // Its tags and the line that aligns the columns as typed, with what they stand for
@@ -87,6 +89,7 @@ export function readTableText(text: string): EditTable | undefined {
   return {
     options,
     header: source.header,
+    headerColumn: source.headerColumn,
     aligns: source.aligns,
     rows: source.rows.map(row => {
       const typed = readTypedRow(text, row)
@@ -124,7 +127,7 @@ function write(table: EditTable): string {
   const columns = columnCount(table)
   const rows = table.rows.map(({ cells, line, typed }, index) => ({
     // The first row says how many columns there are, even when it is empty
-    text: writeRow(padded(cells, index === 0 ? columns : 1).map(cell => escapeCell(cell)), typed, index === 0),
+    text: writeRow(padded(cells, index === 0 ? columns : 1).map(cell => escapeCell(cell)), typed, { isFirst: index === 0, headerColumn: table.headerColumn, isWhole: index === 0 }),
     line
   }))
   const ruler = table.typed?.sides === sidesOf(table) ? table.typed.ruler : tableRuler(table.aligns)
@@ -133,7 +136,7 @@ function write(table: EditTable): string {
 
 function isSameTable(table: EditTable, read: EditTable | undefined): boolean {
   const first = table.header ? 1 : 0
-  return read !== undefined && read.header === table.header && read.rows.length === table.rows.length && table.rows.every(({ cells, line }, index) => {
+  return read !== undefined && read.header === table.header && read.headerColumn === (table.headerColumn && columnCount(table) > 1) && read.rows.length === table.rows.length && table.rows.every(({ cells, line }, index) => {
     const row = read.rows[index]!
     return row.line === (line && index > first) && Array.from({ length: Math.max(cells.length, row.cells.length) }, (_, column) => escapeCell(cells[column] ?? "") === escapeCell(row.cells[column] ?? "")).every(Boolean)
   })
@@ -145,7 +148,7 @@ function isSameTable(table: EditTable, read: EditTable | undefined): boolean {
  * An empty table with a header.
  */
 export function emptyTable(columns = 3, rows = 3): EditTable {
-  return { options: DEFAULT_TABLE_OPTIONS, header: true, aligns: [], rows: Array.from({ length: rows }, () => emptyRow(columns)) }
+  return { options: DEFAULT_TABLE_OPTIONS, header: true, headerColumn: false, aligns: [], rows: Array.from({ length: rows }, () => emptyRow(columns)) }
 }
 
 const emptyRow = (columns: number): EditRow => ({ line: false, cells: Array.from({ length: columns }, () => "") })
@@ -176,7 +179,7 @@ export function tableFromText(text: string): EditTable | undefined {
   const rows = (separator ? splitQuoted(text.replaceAll(/\r\n?/g, "\n"), separator) : lines.map(line => [line.trim()]))
     .filter(cells => cells.some(cell => cell !== ""))
     .map((cells): EditRow => ({ line: false, cells }))
-  return rows.length === 0 || rows.some(row => row.cells.length > MAX_TABLE_COLUMNS) ? undefined : { options: DEFAULT_TABLE_OPTIONS, header: looksLikeHeader(rows), aligns: [], rows }
+  return rows.length === 0 || rows.some(row => row.cells.length > MAX_TABLE_COLUMNS) ? undefined : { options: DEFAULT_TABLE_OPTIONS, header: looksLikeHeader(rows), headerColumn: false, aligns: [], rows }
 }
 
 /**
@@ -254,9 +257,13 @@ export const isEmptyRow = (row: EditRow) => row.cells.every(cell => cell === "")
 const padded = (cells: readonly string[], length: number) => Array.from({ length: Math.max(length, cells.length) }, (_, index) => cells[index] ?? "")
 const alignsOf = (table: EditTable) => Array.from({ length: columnCount(table) }, (_, column) => table.aligns[column] ?? "left")
 
-// The first row, and the first one below a header, have no line across above them
+// The first row, and the first one below a header, have no line across above them. A single column is no header.
 function tidy(table: EditTable): EditTable {
   const first = table.header ? 1 : 0
+  if (table.headerColumn && columnCount(table) === 1) {
+    table = { ...table, headerColumn: false }
+  }
+
   return table.rows.some((row, index) => row.line && index <= first) ? { ...table, rows: table.rows.map((row, index) => row.line && index <= first ? { ...row, line: false } : row) } : table
 }
 
@@ -300,9 +307,12 @@ export function insertColumn(table: EditTable, index: number): EditTable {
   return changeColumns(table, column => column < index ? column : column + 1, cells => padded(cells, count).toSpliced(index, 0, ""), aligns => aligns.toSpliced(index, 0, "left"))
 }
 
+/**
+ * Deletes a column. Without its header column the table has none.
+ */
 export function deleteColumn(table: EditTable, index: number): EditTable {
   const count = columnCount(table)
-  return changeColumns(table, column => column === index ? undefined : (column < index ? column : column - 1), cells => padded(cells, count).toSpliced(index, 1), aligns => aligns.toSpliced(index, 1))
+  return changeColumns({ ...table, headerColumn: table.headerColumn && index > 0 }, column => column === index ? undefined : (column < index ? column : column - 1), cells => padded(cells, count).toSpliced(index, 1), aligns => aligns.toSpliced(index, 1))
 }
 
 export function moveColumn(table: EditTable, index: number, by: 1 | -1): EditTable {
@@ -323,7 +333,7 @@ function changeColumns(table: EditTable, moved: (column: number) => number | und
     const place = column < 0 ? undefined : moved(column)
     return place === undefined ? name : String(place + 1)
   }
-  return { ...table, aligns: changeAligns(alignsOf(table)), rows: table.rows.map(row => ({ ...row, cells: change(row.cells.map(cell => renameReferences(cell, rename))) })) }
+  return tidy({ ...table, aligns: changeAligns(alignsOf(table)), rows: table.rows.map(row => ({ ...row, cells: change(row.cells.map(cell => renameReferences(cell, rename))) })) })
 }
 
 const foldName = (name: string) => name.trim().toLowerCase()
@@ -355,6 +365,15 @@ export function setAlign(table: EditTable, column: number, align: TableAlign): E
 
 export function toggleHeader(table: EditTable): EditTable {
   return tidy({ ...table, header: !table.header })
+}
+
+/**
+ * Whether the first column can be a header: not the only one.
+ */
+export const canHaveHeaderColumn = (table: EditTable) => columnCount(table) > 1
+
+export function toggleHeaderColumn(table: EditTable): EditTable {
+  return tidy({ ...table, headerColumn: !table.headerColumn })
 }
 
 /**

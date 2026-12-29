@@ -69,6 +69,7 @@ public class TextFormatTests
                        table.GetProperty("wrap").GetBoolean(),
                        table.GetProperty("sortable").GetBoolean(),
                        table.GetProperty("header").GetBoolean(),
+                       table.TryGetProperty("headerColumn", out _),
                        string.Join(',', table.GetProperty("aligns").EnumerateArray().Select(align => align.GetString())),
                        string.Join('\n',
                                    table.GetProperty("rows")
@@ -82,6 +83,7 @@ public class TextFormatTests
                        table.Options.Wrap,
                        table.Options.Sortable,
                        table.Header,
+                       table.HeaderColumn,
                        string.Join(',', table.Aligns.Select(align => align.ToString().ToLowerInvariant())),
                        string.Join('\n', table.Rows.Select(row => $"{row.Line}: {string.Join(" | ", row.Cells.Select(cell => string.Join("", cell.Select(Describe))))}")));
 

@@ -515,6 +515,42 @@
       ]
     },
     {
+      "name": "two pipes after the first cell make the first column a header",
+      "input": "${table}\na || b | c\n---\nd | e | f\ng||h||\n| i || j |\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [{ "text": "e" }], [{ "text": "f" }]] }, { "cells": [[{ "text": "g" }], [{ "text": "h" }], [], []] }, { "cells": [[{ "text": "i" }], [{ "text": "j" }]] }] } }
+      ]
+    },
+    {
+      "name": "a header column with an empty corner, and one in a frame",
+      "input": "${table}\n|| b\nc | d\n|| e\n${/table}\n${table}\n--- || ---:\n| || b |\n| c | d |\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }, { "cells": [[], [{ "text": "e" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": ["left", "right"], "headerColumn": true, "rows": [{ "cells": [[], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "two pipes anywhere else are an empty cell",
+      "input": "${table}\na | | b || c\nd || e\n|| f |\n${/table}\n${table}\n| a ||\n${/table}\n${table}\n|||\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [], [{ "text": "b" }], [], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [], [{ "text": "e" }]] }, { "cells": [[], [{ "text": "f" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], []] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[], []] }] } }
+      ]
+    },
+    {
+      "name": "an empty cell after the header column",
+      "input": "${table}\na || | c\nd ||| f\n${/table}\n${table}\na ||\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], [], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [], [{ "text": "f" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], []] }] } }
+      ]
+    },
+    {
       "name": "a pipe after a backslash is text",
       "input": "${table}\na\\|b | \\|\\\\| c\\d\n${/table}",
       "runs": [
@@ -857,6 +893,11 @@
       "results": [null, null, null, null, "7", "0"]
     },
     { "name": "sliders, formats and tick boxes", "input": "${table}\n[x] ${b}4${/b} kg|${calc:[1]*x}|${calc:sum(left):0.0}\n${/table}", "variables": { "x": 2.5 }, "results": ["10", "14.0"] },
+    {
+      "name": "left leaves out the header column",
+      "input": "${table}\nYear || Q1 | Q2 | Sum\n---\n2026 || 5 | 6 | ${calc:sum(left)}\n2027 | 7 | 8 | ${calc:[Year]+count(left)}\n${/table}",
+      "results": ["11", "2029"]
+    },
     {
       "name": "above and left are variables elsewhere",
       "input": "${table}\n1\n${calc:above+1}|${calc:sum(above, 1)}|${calc:abs(left)}\n${/table}",

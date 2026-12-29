@@ -30,13 +30,15 @@ public sealed record TableRow(bool Line, List<List<FormatRun>> Cells);
 ///     A table to draw. Rows may have fewer cells than the table has columns.
 /// </summary>
 /// <param name="Header">The first row is the header.</param>
+/// <param name="HeaderColumn">The first column is a header.</param>
 /// <param name="Aligns">Columns after the last one are on the left.</param>
-public sealed record FormatTable(TableOptions Options, bool Header, IReadOnlyList<TableAlign> Aligns, List<TableRow> Rows);
+public sealed record FormatTable(TableOptions Options, bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<TableRow> Rows);
 
 /// <summary>
 ///     The lines between <c>${table}</c> and <c>${/table}</c>: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
 ///     A line of hyphens below the first row makes that row the header, and as the first line it says that there is none. Its colons align the columns (:---: center, ---: right).
 ///     Every other line of hyphens is a line across the table, above the row after it. Blank lines don't count.
+///     Two pipes right after the first cell of the first row (a || b | c) make the first column a header too. The other rows may have them there as well; elsewhere they are an empty cell.
 ///     A port of the SPA's <c>Notes.Client/src/utils/tableFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TableFormat
@@ -55,7 +57,7 @@ public static partial class TableFormat
     /// <summary>
     ///     Where the rows and the cells of a table are in its text.
     /// </summary>
-    internal sealed record Source(bool Header, IReadOnlyList<TableAlign> Aligns, List<RowSource> Rows);
+    internal sealed record Source(bool Header, bool HeaderColumn, IReadOnlyList<TableAlign> Aligns, List<RowSource> Rows);
 
     /// <summary>
     ///     The options of a table's opening tag, in any order; null when one is unknown, or says the opposite of another.
@@ -120,7 +122,7 @@ public static partial class TableFormat
                    : null;
     }
 
-    // The cells of a line, without the spaces around them; null when there are too many. A pipe is text in the raw places; those before the line are passed over from next on.
+    // The cells of a line, without the spaces around them; null when there are far too many. A pipe is text in the raw places; those before the line are passed over from next on.
     private static List<(int Start, int End)>? ReadCells(string text, int lineStart, int lineEnd, List<(int Start, int End)> raw, int next)
     {
         var cuts = new List<int>();
@@ -136,7 +138,7 @@ public static partial class TableFormat
             else if (text[position] == '|')
             {
                 cuts.Add(position);
-                if (cuts.Count > MaxColumns + 1)
+                if (cuts.Count > MaxColumns + 2)
                     return null;
             }
         }
@@ -161,15 +163,23 @@ public static partial class TableFormat
         if (cells.Count > 2 && cells[0].Start == cells[0].End && cells[^1].Start == cells[^1].End)
             cells = cells[1..^1];
 
-        return cells.Count > MaxColumns
-                   ? null
-                   : cells;
+        return cells;
     }
+
+    // Whether there are two pipes after the first cell, with a cell after them. They were read as an empty cell.
+    private static bool HasHeaderLine(string text, List<(int Start, int End)> cells)
+        => cells.Count > 2 && cells[1].Start == cells[1].End && text[cells[1].Start - 1] == '|' && text[cells[1].Start] == '|';
 
     // The sides that a line of hyphens gives the columns; null when the line is something else
     private static List<TableAlign>? ReadRuler(string text, int lineStart, int lineEnd)
     {
         if (text.AsSpan(lineStart, lineEnd - lineStart).ContainsAnyExcept("-:| \t\u00A0") || ReadCells(text, lineStart, lineEnd, [], 0) is not {} cells)
+            return null;
+
+        if (HasHeaderLine(text, cells))
+            cells.RemoveAt(1);
+
+        if (cells.Count > MaxColumns)
             return null;
 
         var aligns = new List<TableAlign>();
@@ -198,11 +208,12 @@ public static partial class TableFormat
     /// <param name="raw">Where a pipe is text: the code and the tags in these lines, in order. None of them goes over a line break.</param>
     internal static Source? Read(string text, int start, int end, List<(int Start, int End)> raw)
     {
-        var               rows     = new List<RowSource>();
-        List<TableAlign>? aligns   = null;
-        var               header   = false;
-        var               isAcross = false;
-        var               next     = 0;
+        var               rows         = new List<RowSource>();
+        List<TableAlign>? aligns       = null;
+        var               header       = false;
+        var               headerColumn = false;
+        var               isAcross     = false;
+        var               next         = 0;
         while (start < end)
         {
             var lineStart = start;
@@ -219,6 +230,16 @@ public static partial class TableFormat
 
             if (ReadRuler(text, lineStart, lineEnd) is not {} ruler)
             {
+                if (HasHeaderLine(text, cells))
+                {
+                    headerColumn |= rows.Count == 0;
+                    if (headerColumn)
+                        cells.RemoveAt(1);
+                }
+
+                if (cells.Count > MaxColumns)
+                    return null;
+
                 rows.Add(new(isAcross
                           && rows.Count
                            > (header
@@ -239,7 +260,7 @@ public static partial class TableFormat
 
         return rows.Count == 0
                    ? null
-                   : new(header, aligns ?? [], rows);
+                   : new(header, headerColumn, aligns ?? [], rows);
     }
 
     [GeneratedRegex(@"^:?-{3,}:?\z")]
@@ -298,8 +319,8 @@ public static partial class TableFormat
     /// <summary>
     ///     The results of the calculations in a table's cells, by their runs; null for one that fails.
     ///     <c>[Price]</c> is the row's cell in the column with that header, and <c>[2]</c> the one in the second column. An empty cell is 0.
-    ///     <c>above</c> and <c>left</c> are the numbers above the cell, up to the next line across, or left of it. Text is left out; something that looks like a number but can't be read
-    ///     as one fails.
+    ///     <c>above</c> and <c>left</c> are the numbers above the cell, up to the next line across, or left of it, without the headers. Text is left out; something that looks like
+    ///     a number but can't be read as one fails.
     /// </summary>
     /// <param name="variables">The values of the note's variables by name, in lower case.</param>
     public static Dictionary<FormatRun, double?> Calculate(FormatTable table, IReadOnlyDictionary<string, double> variables)
@@ -442,7 +463,11 @@ public static partial class TableFormat
         private List<double>? NumbersLeft(int row, int column)
         {
             var numbers = new List<double>();
-            for (var index = 0; index < column; index++)
+            for (var index = table.HeaderColumn
+                                 ? 1
+                                 : 0;
+                 index < column;
+                 index++)
                 if (!Collect(numbers, row, index))
                     return null;
 

@@ -97,11 +97,11 @@
     <div class="table-grid__scroll">
       <table class="table-grid__table" :class="{ 'table-grid__table--fit': table.options.fit }">
         <tbody>
-          <tr v-for="(row, r) in rows" :key="r" :class="{ 'table-grid__row--header': table.header && r === 0, 'table-grid__row--line': row.line }">
+          <tr v-for="(row, r) in rows" :key="r" :class="{ 'table-grid__row--line': row.line }">
             <td
               v-for="c in columns"
               :key="c"
-              :class="{ 'table-grid__cell--active': isActive(r, c - 1) }"
+              :class="{ 'table-grid__cell--active': isActive(r, c - 1), 'table-grid__cell--header': (table.header && r === 0) || (table.headerColumn && c === 1) }"
               :style="{ textAlign: alignOf(c - 1) }"
               @click="!isActive(r, c - 1) && activate(r, c - 1)"
             >
@@ -150,7 +150,7 @@
   import { provideTickBoxes } from "@/composables/useTickBoxes.ts"
   import { addAlert } from "@/services/alert.ts"
   import { isCaretOnEdgeLine } from "@/utils/caret.ts"
-  import { addTotals, canHaveLine, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapePipes, insertColumn, insertRow, isEmptyRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
+  import { addTotals, canHaveHeaderColumn, canHaveLine, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapePipes, insertColumn, insertRow, isEmptyRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleHeaderColumn, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
   import { calculateTable, cellText, MAX_TABLE_COLUMNS, readNumber, TABLE_LOOKS, type TableAlign, type TableOptions } from "@/utils/tableFormat.ts"
   import { findTables, parseFormatted, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseSelection } from "@/utils/textRebase.ts"
@@ -576,13 +576,14 @@
 
   const columnTools = computed<Tool[]>(() => {
     const { row, column } = place.value
+    const first = table.value.headerColumn ? 1 : 0
     const last = columns.value - 1
     const isFull = columns.value >= MAX_TABLE_COLUMNS
     return [
-      { text: "insertLeft", icon: "mdi-table-column-plus-before", disabled: isFull, run: () => changeAndGo(insertColumn(table.value, column), row, column) },
+      { text: "insertLeft", icon: "mdi-table-column-plus-before", disabled: isFull || column < first, run: () => changeAndGo(insertColumn(table.value, column), row, column) },
       { text: "insertRight", icon: "mdi-table-column-plus-after", disabled: isFull, run: () => changeAndGo(insertColumn(table.value, column + 1), row, column + 1) },
-      { text: "columnLeft", icon: "mdi-arrow-left", disabled: column === 0, run: () => changeAndGo(moveColumn(table.value, column, -1), row, column - 1) },
-      { text: "columnRight", icon: "mdi-arrow-right", disabled: column >= last, run: () => changeAndGo(moveColumn(table.value, column, 1), row, column + 1) },
+      { text: "columnLeft", icon: "mdi-arrow-left", disabled: column <= first, run: () => changeAndGo(moveColumn(table.value, column, -1), row, column - 1) },
+      { text: "columnRight", icon: "mdi-arrow-right", disabled: column < first || column >= last, run: () => changeAndGo(moveColumn(table.value, column, 1), row, column + 1) },
       ...(["left", "center", "right"] satisfies TableAlign[]).map(align => ({
         text: `align.${align}`,
         icon: `mdi-format-align-${align}`,
@@ -595,6 +596,7 @@
 
   const tableTools = computed<Tool[]>(() => [
     { text: "header", icon: "mdi-page-layout-header", on: table.value.header, run: () => changeHere(toggleHeader(table.value)) },
+    { text: "headerColumn", icon: "mdi-page-layout-sidebar-left", on: table.value.headerColumn, disabled: !canHaveHeaderColumn(table.value), run: () => changeHere(toggleHeaderColumn(table.value)) },
     { text: "totals", icon: "mdi-sigma", run: () => changeHere(addTotals(table.value, summedColumns(), t("total"))) }
   ])
 
@@ -686,7 +688,7 @@
     vertical-align: top;
   }
 
-  .table-grid__row--header td {
+  .table-grid__table .table-grid__cell--header {
     background-color: rgba(var(--v-theme-on-surface), 0.06);
     font-weight: 700;
   }
@@ -782,6 +784,7 @@
   "deleteColumn": "Delete column",
   "options": "Table options",
   "header": "Header row",
+  "headerColumn": "Header column",
   "totals": "Add a row of totals",
   "total": "Total",
   "style": "Style",
@@ -825,7 +828,8 @@
   },
   "deleteColumn": "Oszlop törlése",
   "options": "Táblázat beállításai",
-  "header": "Fejléc",
+  "header": "Fejlécsor",
+  "headerColumn": "Fejlécoszlop",
   "totals": "Összegző sor hozzáadása",
   "total": "Összesen",
   "style": "Stílus",

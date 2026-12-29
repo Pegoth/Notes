@@ -82,6 +82,18 @@ describe("mergeText with tables", () => {
     expect(mergeText(lined("1", "1"), lined("2", "1"), lined("1", "3"))).toBe(lined("2", "3"))
   })
 
+  it("merges a header column with the cells, whichever side turned it on or off", () => {
+    const [plain, column] = [table("a|b|c", "d||f"), table("a||b|c", "d|e|f")]
+    expect(mergeText(plain, table("a || b | c", "d| |f"), table("a|b|C", "d|e|f"))).toBe(table("a||b|C", "d|e|f"))
+    expect(mergeText(column, table("a|b|c", "d|e|f"), table("a||b|c", "d|e|f", "g||h|i"))).toBe(table("a|b|c", "d|e|f", "g|h|i"))
+    // The row that becomes the first one has the header column's line too
+    expect(mergeText(table("a||b", "c|d", "e|f"), table("c||d", "e|f"), table("a||b", "c|d", "e|F"))).toBe(table("c||d", "e|F"))
+  })
+
+  it("merges a line that was added where the other side made a table", () => {
+    expect(mergeText("a|b\nc|d\ne|f\ng|h", table("a|b", "c|d", "e|f", "g|h"), "a|b\nc|d\nx|y\ne|f\ng|h")).toBe(table("a|b", "c|d", "x|y", "e|f", "g|h"))
+  })
+
   it("never loses a row or a cell", () => {
     // A small generator with a fixed start, so a failure can be repeated
     let state = 12_345

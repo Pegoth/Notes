@@ -17,7 +17,7 @@ public readonly record struct LineRoom(int Columns, double TickWidth)
 }
 
 /// <summary>
-///     A table as lines of text, for the widgets, which can't draw one: its columns are lined up with spaces, its header is bold and a line across is a separator.
+///     A table as lines of text, for the widgets, which can't draw one: its columns are lined up with spaces, its headers are bold and a line across is a separator.
 ///     When it is too wide, the widest columns are cut first, and the last ones are left out when all are as narrow as they can be. Numbers aren't cut: a part of one looks like another number.
 /// </summary>
 internal static class TableText
@@ -43,7 +43,7 @@ internal static class TableText
     public static List<FormatRun> Draw(FormatTable table, IReadOnlyDictionary<string, double> values, ResolveTexts texts, LineRoom room)
     {
         var results = TableFormat.Calculate(table, values);
-        var rows = table.Rows.Select((row, index) => row.Cells.ConvertAll(cell => ReadCell(cell, results, texts, room, table.Header && index == 0)))
+        var rows = table.Rows.Select((row, index) => row.Cells.Select((cell, column) => ReadCell(cell, results, texts, room, table.Header && index == 0 || table.HeaderColumn && column == 0)).ToList())
                         .ToList();
 
         var widths = new int[rows.Max(row => row.Count)];

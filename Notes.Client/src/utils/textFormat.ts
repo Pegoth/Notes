@@ -778,6 +778,10 @@ export function parseFormatted(text: string): FormatRun[] {
   const cellRuns: FormatRun[][] = []
   for (const { start, end, options, source } of tables) {
     const table: FormatTable = { ...options, header: source.header, aligns: source.aligns, rows: [] }
+    if (source.headerColumn) {
+      table.headerColumn = true
+    }
+
     let from = start
     let enter = () => {
       runs.push({ text: "", table })

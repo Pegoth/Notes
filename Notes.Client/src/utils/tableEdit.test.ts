@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { addTotals, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, firstCellStart, insertColumn, insertRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
+import { addTotals, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, firstCellStart, insertColumn, insertRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleHeaderColumn, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
 
 const lines = (...rows: string[]) => ["${table}", ...rows, "${/table}"].join("\n")
 const read = (text: string) => readTableText(text)!
@@ -32,7 +32,7 @@ describe("writeTableText", () => {
   it("changes only the cell's text", () => {
     expect(writeTableText(setCell(read(shopping), 1, 0, "Oat milk"))).toBe(shopping.replace("Milk", "Oat milk"))
     expect(writeTableText(setCell(read(lines("a | | c")), 0, 1, "b"))).toBe(lines("a | b | c"))
-    expect(writeTableText(setCell(read(lines("a||c")), 0, 1, "b"))).toBe(lines("a|b|c"))
+    expect(writeTableText(setCell(read(lines("x", "a||c")), 1, 1, "b"))).toBe(lines("x | |", "a|b|c"))
     expect(writeTableText(setCell(read(lines("a | b |")), 0, 2, "c"))).toBe(lines("a | b | c"))
   })
 
@@ -62,6 +62,7 @@ describe("writeTableText", () => {
     for (let round = 0; round < 3000; round++) {
       const columns = 1 + random(4)
       const header = random(2) === 0
+      const headerColumn = columns > 1 && random(2) === 0
       const rows = Array.from({ length: 1 + random(4) }, (_, row) => ({
         line: row > (header ? 1 : 0) && random(4) === 0,
         cells: Array.from({ length: columns }, () => Array.from({ length: random(4) }, () => pieces[random(pieces.length)]).join("").trim())
@@ -70,12 +71,47 @@ describe("writeTableText", () => {
         continue
       }
 
-      const table: EditTable = { ...emptyTable(), header, rows, aligns: random(2) === 0 ? [] : ["right"] }
+      const table: EditTable = { ...emptyTable(), header, headerColumn, rows, aligns: random(2) === 0 ? [] : ["right"] }
       const text = writeTableText(table)
       const result = readTableText(text)
-      const plain = (table: EditTable | undefined) => table && { header: table.header, rows: table.rows.map(row => ({ line: row.line, cells: Array.from({ length: columns }, (_, column) => (row.cells[column] ?? "").replaceAll("\u2010", "-")) })) }
+      const plain = (table: EditTable | undefined) => table && { header: table.header, headerColumn: table.headerColumn, rows: table.rows.map(row => ({ line: row.line, cells: Array.from({ length: columns }, (_, column) => (row.cells[column] ?? "").replaceAll("\u2010", "-")) })) }
       expect(plain(result), text).toEqual(plain(table))
     }
+  })
+})
+
+describe("the header column", () => {
+  const change = (text: string, ...changes: ((table: EditTable) => EditTable)[]) => writeTableText(changes.reduce((table, change) => change(table), read(text))).split("\n").slice(1, -1)
+
+  it("is turned on and off without changing how the rows are typed", () => {
+    const typed = lines("a | b | c", "---", "d|e|f", "| g | h | i |", "j||l")
+    expect(change(typed, toggleHeaderColumn)).toEqual(["a || b | c", "---", "d|e|f", "| g | h | i |", "j| |l"])
+    expect(change(lines("a || b | c", "--- || ---:", "d || e | f"), toggleHeaderColumn)).toEqual(["a | b | c", "--- || ---:", "d | e | f"])
+    expect(change(lines("| a | b |"), toggleHeaderColumn)).toEqual(["| a || b |"])
+    expect(change(lines("|b|c"), toggleHeaderColumn)).toEqual(["||b|c"])
+    expect(change(lines("a"), toggleHeaderColumn)).toEqual(["a"])
+  })
+
+  it("is never made or lost by a cell that is cleared", () => {
+    const clear = (row: number, column: number) => (table: EditTable) => setCell(table, row, column, "")
+    expect(change(lines("a|b|c", "d|e|f"), clear(0, 1), clear(1, 1))).toEqual(["a| |c", "d||f"])
+    expect(change(lines("a||b|c", "d|e|f", "g||h|i"), clear(0, 1), clear(1, 1), clear(2, 1))).toEqual(["a|||c", "d| |f", "g|||i"])
+    expect(change(lines("a || b", "c || d"), clear(0, 0), clear(0, 1), clear(1, 0), clear(1, 1))).toEqual(["| || |", " || "])
+    expect(cells(read(lines("| || |", " || ")))).toEqual([["", ""], [""]])
+  })
+
+  it("stays when rows and columns change, and goes with its column", () => {
+    const text = lines("a || b | c", "d | e | f")
+    expect(change(text, table => insertRow(table, 0))).toEqual(["| || | |", "a || b | c", "d | e | f"])
+    expect(change(text, table => deleteRow(table, 0))).toEqual(["d || e | f"])
+    expect(change(text, table => insertColumn(table, 1))).toEqual(["a || | b | c", "d | | e | f"])
+    expect(change(text, table => deleteColumn(table, 1))).toEqual(["a || c", "d | f"])
+    expect(change(text, table => deleteColumn(table, 0))).toEqual(["b | c", "e | f"])
+    expect(change(lines("a || b", "c | d"), table => deleteColumn(table, 1))).toEqual(["a", "c"])
+  })
+
+  it("is read from pasted pipes", () => {
+    expect(tableFromText("a || b | c\nd | e | f")).toMatchObject({ headerColumn: true, rows: [{ cells: ["a", "b", "c"] }, { cells: ["d", "e", "f"] }] })
   })
 })
 

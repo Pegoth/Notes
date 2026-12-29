@@ -365,7 +365,7 @@ public static partial class TextFormat
         var cellRuns = new List<RunList>();
         foreach (var place in tables)
         {
-            var table = new FormatTable(place.Options, place.Source.Header, place.Source.Aligns, []);
+            var table = new FormatTable(place.Options, place.Source.Header, place.Source.HeaderColumn, place.Source.Aligns, []);
             var from  = place.Start;
             var first = true;
             foreach (var row in place.Source.Rows)

@@ -8,7 +8,7 @@
             v-for="(cell, column) in table.rows[0]!.cells"
             :key="column"
             :aria-sort="ariaSort(column)"
-            :class="{ 'note-table__cell--short': isShort(0, column), 'note-table__cell--sortable': table.sortable }"
+            :class="{ 'note-table__cell--short': isShort(0, column), 'note-table__cell--sortable': table.sortable, 'note-table__cell--side': table.headerColumn && column === 0 }"
             scope="col"
             :style="styleOf(0, column)"
             @click="onHeaderClick($event, column)"
@@ -28,10 +28,17 @@
 
       <tbody>
         <tr v-for="{ index, line, stripe } in rows" :key="index" :class="{ 'note-table__row--line': line, 'note-table__row--stripe': stripe }">
-          <td v-for="column in columns" :key="column" :class="{ 'note-table__cell--short': isShort(index, column - 1) }" :style="styleOf(index, column - 1)">
+          <component
+            :is="table.headerColumn && column === 1 ? 'th' : 'td'"
+            v-for="column in columns"
+            :key="column"
+            :class="{ 'note-table__cell--short': isShort(index, column - 1), 'note-table__cell--side': table.headerColumn && column === 1 }"
+            :scope="table.headerColumn && column === 1 ? 'row' : undefined"
+            :style="styleOf(index, column - 1)"
+          >
             <template v-if="isPlain(cellOf(index, column - 1))">{{ cellOf(index, column - 1)[0]?.text }}</template>
             <FormattedRuns v-else :results="results" :runs="cellOf(index, column - 1)" />
-          </td>
+          </component>
         </tr>
       </tbody>
     </table>
@@ -180,6 +187,9 @@
 
   .note-table__table th {
     font-weight: 700;
+  }
+
+  .note-table__table thead th {
     vertical-align: bottom;
   }
 
@@ -209,8 +219,13 @@
     background-color: rgba(var(--v-theme-on-surface), 0.06);
   }
 
-  .note-table--grid .note-table__row--line td {
+  .note-table--grid .note-table__row--line :is(th, td) {
     border-top: 2px solid rgba(var(--v-theme-on-surface), 0.5);
+  }
+
+  /* After the header column, as below the header */
+  .note-table__table .note-table__cell--side {
+    border-inline-end: thin solid rgba(var(--v-theme-on-surface), 0.38);
   }
 
   /* Without lines at the sides the text starts where the note's text does */
