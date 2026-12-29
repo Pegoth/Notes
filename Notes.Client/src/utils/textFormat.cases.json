@@ -515,6 +515,91 @@
       ]
     },
     {
+      "name": "two pipes after the first cell make the first column a header",
+      "input": "${table}\na || b | c\n---\nd | e | f\ng||h||\n| i || j |\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [{ "text": "e" }], [{ "text": "f" }]] }, { "cells": [[{ "text": "g" }], [{ "text": "h" }], [], []] }, { "cells": [[{ "text": "i" }], [{ "text": "j" }]] }] } }
+      ]
+    },
+    {
+      "name": "a header column with an empty corner, and one in a frame",
+      "input": "${table}\n|| b\nc | d\n|| e\n${/table}\n${table}\n--- || ---:\n| || b |\n| c | d |\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }, { "cells": [[], [{ "text": "e" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": ["left", "right"], "headerColumn": true, "rows": [{ "cells": [[], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "two pipes anywhere else are an empty cell",
+      "input": "${table}\na | | b || c\nd || e\n|| f |\n${/table}\n${table}\n| a ||\n${/table}\n${table}\n|||\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [], [{ "text": "b" }], [], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [], [{ "text": "e" }]] }, { "cells": [[], [{ "text": "f" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], []] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[], []] }] } }
+      ]
+    },
+    {
+      "name": "an empty cell after the header column",
+      "input": "${table}\na || | c\nd ||| f\n${/table}\n${table}\na ||\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], [], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [], [{ "text": "f" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[{ "text": "a" }], []] }] } }
+      ]
+    },
+    {
+      "name": "merged cells",
+      "input": "${table}\nTeam | Q1 | < | Q2 | <\n---\nAnna | 5 | 6 | 7 | 8\n^ | 1 | 2 | 3 | 4\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "Team" }], [{ "text": "Q1" }], [], [{ "text": "Q2" }], []] }, { "cells": [[{ "text": "Anna" }], [{ "text": "5" }], [{ "text": "6" }], [{ "text": "7" }], [{ "text": "8" }]] }, { "cells": [[], [{ "text": "1" }], [{ "text": "2" }], [{ "text": "3" }], [{ "text": "4" }]] }], "merges": [{ "row": 0, "column": 1, "rows": 1, "columns": 2 }, { "row": 0, "column": 3, "rows": 1, "columns": 2 }, { "row": 1, "column": 0, "rows": 2, "columns": 1 }] } }
+      ]
+    },
+    {
+      "name": "a merged cell over rows and columns",
+      "input": "${table}\na|<|b\n^|<|^\n^|^|c\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [], [{ "text": "b" }]] }, { "cells": [[], [], []] }, { "cells": [[], [], [{ "text": "c" }]] }], "merges": [{ "row": 0, "column": 0, "rows": 3, "columns": 2 }, { "row": 0, "column": 2, "rows": 2, "columns": 1 }] } }
+      ]
+    },
+    {
+      "name": "a mark below a cell that is left out",
+      "input": "${table}\na\nb | ^\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }, { "cells": [[{ "text": "b" }], []] }], "merges": [{ "row": 0, "column": 1, "rows": 2, "columns": 1 }] } }
+      ]
+    },
+    {
+      "name": "marks that make no rectangle are text",
+      "input": "${table}\n<|^|a|<\n<|b|^|c\nd|<|<|^\n^|^|e\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "<" }], [{ "text": "^" }], [{ "text": "a" }], []] }, { "cells": [[{ "text": "<" }], [{ "text": "b" }], [{ "text": "^" }], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [], [], []] }, { "cells": [[{ "text": "^" }], [{ "text": "^" }], [{ "text": "e" }]] }], "merges": [{ "row": 0, "column": 2, "rows": 1, "columns": 2 }, { "row": 1, "column": 3, "rows": 2, "columns": 1 }, { "row": 2, "column": 0, "rows": 1, "columns": 3 }] } }
+      ]
+    },
+    {
+      "name": "a cell isn't merged over the end of the header or a line across",
+      "input": "${table}\na|b\n---\n^|c\nd|e\n---\n^|<\n^|^\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "^" }], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], [{ "text": "e" }]] }, { "line": true, "cells": [[{ "text": "^" }], [{ "text": "<" }]] }, { "cells": [[{ "text": "^" }], [{ "text": "^" }]] }] } }
+      ]
+    },
+    {
+      "name": "a merged cell that starts in the header column",
+      "input": "${table}\n|| a | b\nAll | < | <\n^ || < | ^\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "headerColumn": true, "rows": [{ "cells": [[], [{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "All" }], [], []] }, { "cells": [[], [], []] }], "merges": [{ "row": 1, "column": 0, "rows": 2, "columns": 3 }] } }
+      ]
+    },
+    {
+      "name": "a mark after a backslash is text, and so is one with something else",
+      "input": "${table}\na | \\< | << | \\\\<\n\\^ | x< | ${b}<${/b} | \\<b\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "<" }], [{ "text": "<<" }], [{ "text": "\\\\<" }]] }, { "cells": [[{ "text": "^" }], [{ "text": "x<" }], [{ "text": "<", "bold": true }], [{ "text": "\\<b" }]] }] } }
+      ]
+    },
+    {
       "name": "a pipe after a backslash is text",
       "input": "${table}\na\\|b | \\|\\\\| c\\d\n${/table}",
       "runs": [
@@ -857,6 +942,22 @@
       "results": [null, null, null, null, "7", "0"]
     },
     { "name": "sliders, formats and tick boxes", "input": "${table}\n[x] ${b}4${/b} kg|${calc:[1]*x}|${calc:sum(left):0.0}\n${/table}", "variables": { "x": 2.5 }, "results": ["10", "14.0"] },
+    {
+      "name": "left leaves out the header column",
+      "input": "${table}\nYear || Q1 | Q2 | Sum\n---\n2026 || 5 | 6 | ${calc:sum(left)}\n2027 | 7 | 8 | ${calc:[Year]+count(left)}\n${/table}",
+      "results": ["11", "2029"]
+    },
+    {
+      "name": "a merged cell counts once, in its first row and column",
+      "input": "${table}\nTeam | Q1 | <\n---\nAnna | 5 | <\n^ | 1 | 2\n${calc:count(above)} | ${calc:sum(above)} | ${calc:sum(above)}\n7 | 8 | ${calc:sum(left)}\n^ | 9 | ${calc:sum(left)}\n${/table}",
+      "results": ["0", "6", "2", "15", "9"]
+    },
+    {
+      "name": "a name finds the merged cell of its row",
+      "input": "${table}\nRate | Hours | Pay\n---\n20 | 3 | ${calc:[Rate]*[Hours]}\n^ | 4 | ${calc:[Rate]*[Hours]}\n5 | < | ${calc:[Rate]*[Hours]}\n${calc:[2]} | < | ${calc:[1]}\n${/table}",
+      "results": ["60", "80", "25", null, null]
+    },
+    { "name": "a merged header names its first column", "input": "${table}\na | b | < | c\n---\n1 | 2 | 3 | ${calc:[b]*10+[3]}\n${/table}", "results": ["23"] },
     {
       "name": "above and left are variables elsewhere",
       "input": "${table}\n1\n${calc:above+1}|${calc:sum(above, 1)}|${calc:abs(left)}\n${/table}",

@@ -6,6 +6,18 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.25.1: server and web app (2026-12-29)
+
+- **Added: a header column in tables.** Two pipes after the first cell of the first row (`a || b | c`) make the first column a header, with or without a header row. The bar above the table has a button for it, and `sum(left)` leaves the column out.
+- **Added: merged cells in tables.** A cell that is only `<` is merged with the one on its left, and one that is only `^` with the one above. The bar has buttons to merge with the cell to the right or below, and to split a cell. A merged cell counts once in sums, and rows that it joins stay together when the table is sorted. Update the Android app too: widgets of an older one show an empty column for `||`, and the marks as typed.
+- **Changed:** `||` after the first cell of a table's first row was an empty cell until now. It needs a space for that: `a | | c`. A cell with only `<` or `^` needs a backslash (`\<`).
+- **Changed:** the instructions for AI apps include the header column and merged cells.
+- **Changed:** the Table button and "Edit as text" switch all tables of the note to text, and they stay text until you switch them back, also when the note is opened again. Until now only the one table changed, and it became a grid again as soon as the caret left it.
+
+## Android app 1.11.1 (2026-12-29)
+
+- **Added:** the widgets show the header column of a table in bold, and merged cells with the room of all their columns.
+
 ## 1.25.0: server and web app (2026-12-29)
 
 - **Added: tables.** Lines between `${table}` and `${/table}`, with `|` between the cells, are a table. Options in the tag set its look (`grid`, `rows`, `stripes`), whether it takes up the `full` width (the default) or only what its cells need (`fit`), whether long texts `scroll` or `wrap`, and whether a click on a header sorts it (`sortable`); colons in the line below the header align the columns. In the editor a table is a grid between the lines, and the format bar's new Table button makes one of the selected lines or an empty one, and in a table switches between the grid and its text. "Table editor" in Settings, This device, sets how a device edits them: inline, in a dialog, or only as text; checklists use the dialog instead of the inline one.

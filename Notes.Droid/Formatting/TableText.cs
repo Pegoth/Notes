@@ -17,7 +17,8 @@ public readonly record struct LineRoom(int Columns, double TickWidth)
 }
 
 /// <summary>
-///     A table as lines of text, for the widgets, which can't draw one: its columns are lined up with spaces, its header is bold and a line across is a separator.
+///     A table as lines of text, for the widgets, which can't draw one: its columns are lined up with spaces, its headers are bold and a line across is a separator.
+///     A merged cell has the room of all its columns in its first row, and its place in the rows below is empty.
 ///     When it is too wide, the widest columns are cut first, and the last ones are left out when all are as narrow as they can be. Numbers aren't cut: a part of one looks like another number.
 /// </summary>
 internal static class TableText
@@ -43,21 +44,31 @@ internal static class TableText
     public static List<FormatRun> Draw(FormatTable table, IReadOnlyDictionary<string, double> values, ResolveTexts texts, LineRoom room)
     {
         var results = TableFormat.Calculate(table, values);
-        var rows = table.Rows.Select((row, index) => row.Cells.ConvertAll(cell => ReadCell(cell, results, texts, room, table.Header && index == 0)))
+        var rows = table.Rows.Select((row, index) => row.Cells.Select((cell, column) => ReadCell(cell, results, texts, room, table.Header && index == 0 || table.HeaderColumn && column == 0)).ToList())
                         .ToList();
 
+        // How many columns the merged cells take
+        var spans  = table.Merges.Where(merge => merge.Columns > 1).ToDictionary(merge => (merge.Row, merge.Column), merge => merge.Columns);
         var widths = new int[rows.Max(row => row.Count)];
         var least  = new int[widths.Length];
-        foreach (var row in rows)
-            for (var column = 0; column < row.Count; column++)
+        for (var index = 0; index < rows.Count; index++)
+        for (var column = 0; column < rows[index].Count; column++)
+            if (!spans.ContainsKey((index, column)))
             {
-                var width = (int) Math.Ceiling(row[column].Width);
-                widths[column] = Math.Max(widths[column], width);
-                least[column] = Math.Max(least[column],
-                                         width is > LeastWidth and <= LongestNumber && row[column].IsNumber
-                                             ? width
-                                             : Math.Min(width, LeastWidth));
+                var (width, narrowest) = Measure(rows[index][column]);
+                widths[column]         = Math.Max(widths[column], width);
+                least[column]          = Math.Max(least[column], narrowest);
             }
+
+        // The last column of a merged cell gets what its text needs besides the others
+        foreach (var ((index, column), span) in spans)
+        {
+            var (width, narrowest) = Measure(rows[index][column]);
+            var last = column + span - 1;
+            var gaps = Gap * (span - 1);
+            widths[last] += Math.Max(0, width - gaps - widths.AsSpan(column, span).ToArray().Sum());
+            least[last]  += Math.Max(0, Math.Min(narrowest, widths[last]) - gaps - least.AsSpan(column, span).ToArray().Sum());
+        }
 
         var fitting = FitColumns(widths, least, Math.Max(room.Columns, LeastWidth));
         var result  = new List<FormatRun>();
@@ -79,13 +90,16 @@ internal static class TableText
 
             // The space before the next text, so none is left at the end of a line
             var space = 0d;
-            for (var column = 0; column < fitting.Count; column++)
+            var next  = 0;
+            for (var column = 0; column < fitting.Count; column = next)
             {
+                next = Math.Min(column + spans.GetValueOrDefault((index, column), 1), fitting.Count);
+                var width = fitting.GetRange(column, next - column).Sum() + Gap * (next - column - 1);
                 var cell = column < rows[index].Count
-                               ? CutCell(rows[index][column], fitting[column])
+                               ? CutCell(rows[index][column], width)
                                : new([], 0, false);
 
-                var free = fitting[column] - cell.Width;
+                var free = width - cell.Width;
                 var before = (column < table.Aligns.Count
                                   ? table.Aligns[column]
                                   : TableAlign.Left) switch
@@ -102,7 +116,7 @@ internal static class TableText
                     space = free - before + Gap;
                 }
                 else
-                    space += fitting[column] + Gap;
+                    space += width + Gap;
             }
 
             if (index == 0 && fitting.Count < widths.Length)
@@ -113,6 +127,16 @@ internal static class TableText
         }
 
         return result;
+
+        // How wide a cell is, and how narrow it can be cut
+        static (int Width, int Least) Measure(Cell cell)
+        {
+            var width = (int) Math.Ceiling(cell.Width);
+            return (width,
+                    width is > LeastWidth and <= LongestNumber && cell.IsNumber
+                        ? width
+                        : Math.Min(width, LeastWidth));
+        }
     }
 
     // The cell as shown. Other sizes would shift the columns after it, and only a whole line can be tapped, so there are neither sizes nor links.

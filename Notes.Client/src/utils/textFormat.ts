@@ -15,7 +15,7 @@
 
 import { trimSpaces } from "@/utils/calc.ts"
 import { findAddresses, findNamedSites, fitsHost, isBlank, mayHaveAddress, readAddressHost } from "@/utils/linkHost.ts"
-import { type FormatTable, lineAround, readTable, readTableOptions, type TableOptions, type TableSource } from "@/utils/tableFormat.ts"
+import { type FormatTable, isCovered, isMark, lineAround, mergeFinder, readTable, readTableOptions, type TableOptions, type TableSource } from "@/utils/tableFormat.ts"
 
 export type FormatCommand = "color" | "bold" | "italic" | "underline" | "size" | "power" | "subscript" | "code" | "link"
 // The tags that stand for something rather than give text a look: a slider of a note's variable and a calculation with them
@@ -778,18 +778,29 @@ export function parseFormatted(text: string): FormatRun[] {
   const cellRuns: FormatRun[][] = []
   for (const { start, end, options, source } of tables) {
     const table: FormatTable = { ...options, header: source.header, aligns: source.aligns, rows: [] }
+    if (source.headerColumn) {
+      table.headerColumn = true
+    }
+
+    if (source.merges.length > 0) {
+      table.merges = source.merges
+    }
+
+    const mergeAt = mergeFinder(source.merges)
     let from = start
     let enter = () => {
       runs.push({ text: "", table })
     }
-    for (const row of source.rows) {
+    for (const [rowIndex, row] of source.rows.entries()) {
       const cells = row.cells.map((): FormatRun[] => [])
       table.rows.push(row.line ? { line: true, cells } : { cells })
       for (const [index, cell] of row.cells.entries()) {
         const before = enter
+        const typed = cell.end - cell.start === 2 && text[cell.start] === "\\" && isMark(text[cell.start + 1])
         steps.push({
           start: from,
-          end: cell.start,
+          // The mark of a covered cell shows nothing, and neither does the backslash before one that is only a character
+          end: isCovered(mergeAt(rowIndex, index), rowIndex, index) ? cell.end : cell.start + (typed ? 1 : 0),
           pass: () => {
             before()
             target = cells[index]!

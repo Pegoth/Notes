@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { addTotals, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, insertColumn, insertRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
+import { addTotals, canHaveLine, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, firstCellStart, insertColumn, insertRow, mergeArea, mergeCells, mergesOf, moveColumn, movedColumn, movedRow, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, shownCell, splitCell, tableFromText, toggleHeader, toggleHeaderColumn, toggleLine, typedCell, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
 
 const lines = (...rows: string[]) => ["${table}", ...rows, "${/table}"].join("\n")
 const read = (text: string) => readTableText(text)!
@@ -32,7 +32,7 @@ describe("writeTableText", () => {
   it("changes only the cell's text", () => {
     expect(writeTableText(setCell(read(shopping), 1, 0, "Oat milk"))).toBe(shopping.replace("Milk", "Oat milk"))
     expect(writeTableText(setCell(read(lines("a | | c")), 0, 1, "b"))).toBe(lines("a | b | c"))
-    expect(writeTableText(setCell(read(lines("a||c")), 0, 1, "b"))).toBe(lines("a|b|c"))
+    expect(writeTableText(setCell(read(lines("x", "a||c")), 1, 1, "b"))).toBe(lines("x | |", "a|b|c"))
     expect(writeTableText(setCell(read(lines("a | b |")), 0, 2, "c"))).toBe(lines("a | b | c"))
   })
 
@@ -58,10 +58,11 @@ describe("writeTableText", () => {
   it("writes and reads random tables", () => {
     let state = 4242
     const random = (below: number) => (state = (state * 48_271) % 2_147_483_647) % below
-    const pieces = ["", "a", "|", "\\", "---", ":", " ", "${b}", "${/b}", "[ ]", "${calc:1|2}", "1 000", "${/table}"]
+    const pieces = ["", "a", "<", "^", "|", "\\", "---", ":", " ", "${b}", "${/b}", "[ ]", "${calc:1|2}", "1 000", "${/table}"]
     for (let round = 0; round < 3000; round++) {
       const columns = 1 + random(4)
       const header = random(2) === 0
+      const headerColumn = columns > 1 && random(2) === 0
       const rows = Array.from({ length: 1 + random(4) }, (_, row) => ({
         line: row > (header ? 1 : 0) && random(4) === 0,
         cells: Array.from({ length: columns }, () => Array.from({ length: random(4) }, () => pieces[random(pieces.length)]).join("").trim())
@@ -70,12 +71,189 @@ describe("writeTableText", () => {
         continue
       }
 
-      const table: EditTable = { ...emptyTable(), header, rows, aligns: random(2) === 0 ? [] : ["right"] }
+      const table: EditTable = { ...emptyTable(), header, headerColumn, rows, aligns: random(2) === 0 ? [] : ["right"] }
       const text = writeTableText(table)
       const result = readTableText(text)
-      const plain = (table: EditTable | undefined) => table && { header: table.header, rows: table.rows.map(row => ({ line: row.line, cells: Array.from({ length: columns }, (_, column) => (row.cells[column] ?? "").replaceAll("\u2010", "-")) })) }
+      const plain = (table: EditTable | undefined) => table && { header: table.header, headerColumn: table.headerColumn, rows: table.rows.map(row => ({ line: row.line, cells: Array.from({ length: columns }, (_, column) => (row.cells[column] ?? "").replaceAll("\u2010", "-")) })) }
       expect(plain(result), text).toEqual(plain(table))
     }
+  })
+})
+
+describe("the header column", () => {
+  const change = (text: string, ...changes: ((table: EditTable) => EditTable)[]) => writeTableText(changes.reduce((table, change) => change(table), read(text))).split("\n").slice(1, -1)
+
+  it("is turned on and off without changing how the rows are typed", () => {
+    const typed = lines("a | b | c", "---", "d|e|f", "| g | h | i |", "j||l")
+    expect(change(typed, toggleHeaderColumn)).toEqual(["a || b | c", "---", "d|e|f", "| g | h | i |", "j| |l"])
+    expect(change(lines("a || b | c", "--- || ---:", "d || e | f"), toggleHeaderColumn)).toEqual(["a | b | c", "--- || ---:", "d | e | f"])
+    expect(change(lines("| a | b |"), toggleHeaderColumn)).toEqual(["| a || b |"])
+    expect(change(lines("|b|c"), toggleHeaderColumn)).toEqual(["||b|c"])
+    expect(change(lines("a"), toggleHeaderColumn)).toEqual(["a"])
+  })
+
+  it("is never made or lost by a cell that is cleared", () => {
+    const clear = (row: number, column: number) => (table: EditTable) => setCell(table, row, column, "")
+    expect(change(lines("a|b|c", "d|e|f"), clear(0, 1), clear(1, 1))).toEqual(["a| |c", "d||f"])
+    expect(change(lines("a||b|c", "d|e|f", "g||h|i"), clear(0, 1), clear(1, 1), clear(2, 1))).toEqual(["a|||c", "d| |f", "g|||i"])
+    expect(change(lines("a || b", "c || d"), clear(0, 0), clear(0, 1), clear(1, 0), clear(1, 1))).toEqual(["| || |", " || "])
+    expect(cells(read(lines("| || |", " || ")))).toEqual([["", ""], [""]])
+  })
+
+  it("stays when rows and columns change, and goes with its column", () => {
+    const text = lines("a || b | c", "d | e | f")
+    expect(change(text, table => insertRow(table, 0))).toEqual(["| || | |", "a || b | c", "d | e | f"])
+    expect(change(text, table => deleteRow(table, 0))).toEqual(["d || e | f"])
+    expect(change(text, table => insertColumn(table, 1))).toEqual(["a || | b | c", "d | | e | f"])
+    expect(change(text, table => deleteColumn(table, 1))).toEqual(["a || c", "d | f"])
+    expect(change(text, table => deleteColumn(table, 0))).toEqual(["b | c", "e | f"])
+    expect(change(lines("a || b", "c | d"), table => deleteColumn(table, 1))).toEqual(["a", "c"])
+  })
+
+  it("is read from pasted pipes", () => {
+    expect(tableFromText("a || b | c\nd | e | f")).toMatchObject({ headerColumn: true, rows: [{ cells: ["a", "b", "c"] }, { cells: ["d", "e", "f"] }] })
+  })
+})
+
+describe("merged cells", () => {
+  const change = (text: string, ...changes: ((table: EditTable) => EditTable)[]) => writeTableText(changes.reduce((table, change) => change(table), read(text))).split("\n").slice(1, -1)
+  const merge = (row: number, column: number, direction: "right" | "down") => (table: EditTable) => mergeCells(table, mergeArea(table, row, column, direction)!)
+  const teams = lines("Team | Q1 | < | Q2", "---", "Anna | 1 | 2 | 3", "^ | 4 | 5 | 6", "Bela | 7 | 8 | 9")
+
+  it("are made to the right and down, with the texts of all cells", () => {
+    expect(change(lines("a|b|c", "d|e|f"), merge(0, 0, "right"))).toEqual(["a b|<|c", "d|e|f"])
+    expect(change(lines("a|b|c", "d|e|f"), merge(0, 1, "down"))).toEqual(["a|b e|c", "d|^|f"])
+    expect(change(lines("a|b|c", "d|e|f"), merge(0, 0, "right"), merge(0, 0, "down"), merge(0, 0, "right"))).toEqual(["a b d e c f|<|<", "^|<|<"])
+    expect(change(lines("a||c", "d|e|f"), merge(1, 0, "right"), merge(0, 0, "right"))).toEqual(["a c || < |", "d e|<|f"])
+    expect(change(lines("|", "a|b"), merge(0, 0, "right"))).toEqual(["|<", "a|b"])
+  })
+
+  it("take whole merged cells with them, and only where that gives a rectangle", () => {
+    const text = lines("a | b | c", "d | e | <", "f | g | h", "^ | i | j")
+    expect(mergeArea(read(text), 0, 1, "down")).toBeUndefined()
+    expect(mergeArea(read(text), 1, 0, "right")).toEqual({ row: 1, column: 0, rows: 1, columns: 3 })
+    expect(mergeArea(read(text), 1, 1, "down")).toEqual({ row: 1, column: 1, rows: 2, columns: 2 })
+    expect(mergeArea(read(text), 2, 0, "right")).toEqual({ row: 2, column: 0, rows: 2, columns: 2 })
+    expect(mergeArea(read(text), 2, 1, "right")).toEqual({ row: 2, column: 1, rows: 1, columns: 2 })
+    expect(mergeArea(read(text), 1, 1, "right")).toBeUndefined()
+    expect(mergeArea(read(text), 2, 0, "down")).toBeUndefined()
+  })
+
+  it("don't go over the end of the header or a line across", () => {
+    const text = lines("a|b", "---", "c|d", "e|f", "---", "g|h")
+    expect([0, 1, 2, 3].map(row => mergeArea(read(text), row, 0, "down") !== undefined)).toEqual([false, true, false, false])
+    expect(change(lines("a|b", "^|c", "^|d"), toggleHeader)).toEqual(["a|b", "---", " |c", " |d"].map(line => line.replace(" ", "")))
+    expect(canHaveLine(read(teams), 2)).toBe(false)
+    expect(canHaveLine(read(teams), 3)).toBe(true)
+  })
+
+  it("are split, with the text in the first cell", () => {
+    expect(change(teams, table => splitCell(table, { row: 1, column: 0 }))).toEqual(["Team | Q1 | < | Q2", "---", "Anna | 1 | 2 | 3", " | 4 | 5 | 6", "Bela | 7 | 8 | 9"])
+    expect(change(lines("a | <", "^ | ^"), table => splitCell(table, { row: 0, column: 0 })).map(line => line.trim())).toEqual(["a |", "|"])
+  })
+
+  it("grow with rows and columns put into them, and get smaller without them", () => {
+    expect(change(teams, table => insertRow(table, 2))).toEqual(["Team | Q1 | < | Q2", "---", "Anna | 1 | 2 | 3", "^", "^ | 4 | 5 | 6", "Bela | 7 | 8 | 9"])
+    expect(change(teams, table => insertRow(table, 3))[4]).toBe("| |")
+    expect(change(teams, table => insertColumn(table, 2))[0]).toBe("Team | Q1 | < | < | Q2")
+    expect(change(teams, table => insertColumn(table, 3))[0]).toBe("Team | Q1 | < | | Q2")
+    expect(change(teams, table => deleteRow(table, 1))).toEqual(["Team | Q1 | < | Q2", "---", "Anna | 4 | 5 | 6", "Bela | 7 | 8 | 9"])
+    expect(change(teams, table => deleteRow(table, 2))).toEqual(["Team | Q1 | < | Q2", "---", "Anna | 1 | 2 | 3", "Bela | 7 | 8 | 9"])
+    expect(change(teams, table => deleteColumn(table, 1))).toEqual(["Team | Q1 | Q2", "---", "Anna | 2 | 3", "^ | 5 | 6", "Bela | 8 | 9"])
+    expect(change(teams, table => deleteColumn(table, 2))[0]).toBe("Team | Q1 | Q2")
+    expect(change(lines("a", "---", "b|c", "^|d"), table => deleteRow(table, 1))).toEqual(["a |", "---", "b|d"])
+  })
+
+  it("move with the rows and columns that they join", () => {
+    expect([movedRow(read(teams), 0, 1), movedRow(read(teams), 1, -1), movedRow(read(teams), 1, 1), movedRow(read(teams), 2, 1), movedRow(read(teams), 3, -1)]).toEqual([undefined, undefined, 2, 3, 1])
+    expect(change(teams, table => moveRow(table, 3, -1))).toEqual(["Team | Q1 | < | Q2", "---", "Bela | 7 | 8 | 9", "Anna | 1 | 2 | 3", "^ | 4 | 5 | 6"])
+    expect(change(teams, table => moveColumn(table, 3, -1)).slice(0, 3)).toEqual(["Team | Q2 | Q1 | <", "---", "Anna | 3 | 1 | 2"])
+    expect([movedColumn(read(teams), 0, 1), movedColumn(read(teams), 2, -1), movedColumn(read(teams), 3, 1)]).toEqual([2, 1, undefined])
+    expect([movedColumn(read(lines("a||b|c")), 1, -1), movedColumn(read(lines("a||b|c")), 0, 1), movedColumn(read(lines("a||b|c")), 1, 1), movedColumn(read(lines("a||b|c", "d|<|e")), 2, -1)]).toEqual([undefined, undefined, 2, undefined])
+    expect(change(lines("a|b", "^|c", "---", "d|e"), table => moveRow(table, 2, -1))).toEqual(["---", "d|e", "---", "a|b", "^|c"])
+  })
+
+  it("keep the calculations of a header that is merged", () => {
+    expect(change(lines("a|b|c", "---", "1|2|${calc:[a]+[ B ]*[2]}"), merge(0, 0, "right"))).toEqual(["a b|<|c", "---", "1|2|${calc:[a b]+[2]*[2]}"])
+  })
+
+  it("are split where cells are pasted", () => {
+    expect(change(teams, table => pasteTable(table, 2, 0, tableFromText("x\ty\n<\t^")!))).toEqual(["Team | Q1 | < | Q2", "---", "Anna | 1 | 2 | 3", "x | y | 5 | 6", String.raw`\< | \^ | 8 | 9`])
+    expect(change(teams, table => pasteTable(table, 3, 1, tableFromText("p | <\n^ | ^")!)).slice(4)).toEqual(["Bela | p | < | 9", "| ^ | <"])
+  })
+
+  it("aren't made by typing the marks", () => {
+    expect([typedCell("<"), typedCell(" ^ "), typedCell("< 5"), shownCell(String.raw`\<`), shownCell(String.raw`\<5`)]).toEqual([String.raw`\<`, String.raw`\^`, "< 5", "<", String.raw`\<5`])
+    expect(change(lines("<|a", "b|c"), table => insertColumn(table, 0))).toEqual([String.raw`| \< | a`, "| b | c"])
+  })
+
+  it("lose no text and stay whole with random changes", () => {
+    let state = 99
+    const random = (below: number) => (state = (state * 48_271) % 2_147_483_647) % below
+    let merged = 0
+    for (let round = 0; round < 1500; round++) {
+      const [rowCount, count] = [1 + random(5), 1 + random(5)]
+      const header = random(2) === 0
+      let table: EditTable = {
+        ...emptyTable(),
+        header,
+        headerColumn: count > 1 && random(3) === 0,
+        rows: Array.from({ length: rowCount }, (_, row) => ({ line: row > (header ? 1 : 0) && random(5) === 0, cells: Array.from({ length: count }, (_, column) => `r${row}c${column}`) }))
+      }
+      const words = (table: EditTable) => table.rows.flatMap(row => row.cells).flatMap(cell => cell.match(/r\d+c\d+/g) ?? []).toSorted()
+      for (let step = 0; step < 8; step++) {
+        const [row, column] = [random(table.rows.length), random(columnCount(table))]
+        const before = table
+        const kind = random(9)
+        if (kind < 3) {
+          const area = mergeArea(table, row, column, random(2) === 0 ? "right" : "down")
+          table = area ? mergeCells(table, area) : table
+          merged += area ? 1 : 0
+        } else {
+          switch (kind) {
+            case 3: {
+              table = splitCell(table, mergesOf(table)[random(3)] ?? { row, column })
+
+              break
+            }
+            case 4: {
+              table = insertRow(table, Math.max(row, table.header ? 1 : 0))
+
+              break
+            }
+            case 5: {
+              table = insertColumn(table, Math.max(column, table.headerColumn ? 1 : 0))
+
+              break
+            }
+            case 6: {
+              table = moveRow(table, row, random(2) === 0 ? 1 : -1)
+
+              break
+            }
+            case 7: {
+              table = moveColumn(table, column, random(2) === 0 ? 1 : -1)
+
+              break
+            }
+            default: {
+              table = toggleHeader(table)
+            }
+          }
+        }
+
+        expect(words(table), writeTableText(before)).toEqual(words(before))
+        expect(table.rows.filter(row => row.line)).toHaveLength(before.rows.filter((row, index) => row.line && index > (table.header ? 1 : 0)).length)
+        const text = writeTableText(table)
+        const result = read(text)
+        expect(mergesOf(result), text).toEqual(mergesOf(table))
+        // Every mark belongs to a merged cell
+        expect(mergesOf(result).reduce((sum, { rows, columns }) => sum + rows * columns - 1, 0), text).toBe(result.rows.flatMap(row => row.cells).filter(cell => cell === "<" || cell === "^").length)
+        table = result
+      }
+    }
+
+    expect(merged).toBeGreaterThan(1000)
   })
 })
 
@@ -125,6 +303,22 @@ describe("findTableTarget", () => {
 
   it("finds no place in code", () => {
     expect(findTableTarget("${code}\nx\n${/code}", 9, 9)).toBeUndefined()
+  })
+})
+
+describe("firstCellStart", () => {
+  it("finds the first cell, also of an empty table", () => {
+    const text = `x\n${lines("Item | Qty", "---", "Milk | 2")}\n${lines("a|b")}`
+    expect(text.slice(firstCellStart(text))).toMatch(/^Item \| Qty\n/)
+
+    // The caret goes between the pipes of an empty table, where the cell can be typed
+    const empty = writeTableText(emptyTable())
+    const at = firstCellStart(empty)
+    expect(cells(read(empty.slice(0, at) + "Item" + empty.slice(at)))?.[0]).toEqual(["Item", "", ""])
+  })
+
+  it("is the end of a text without a table", () => {
+    expect(firstCellStart("x\ny")).toBe(3)
   })
 })
 

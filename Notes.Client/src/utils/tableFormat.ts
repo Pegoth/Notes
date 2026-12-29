@@ -2,6 +2,8 @@
  * The lines between `${table}` and `${/table}`: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
  * A line of hyphens below the first row makes that row the header, and as the first line it says that there is none. Its colons align the columns (:---: center, ---: right).
  * Every other line of hyphens is a line across the table, above the row after it. Blank lines don't count.
+ * Two pipes right after the first cell of the first row (a || b | c) make the first column a header too. The other rows may have them there as well; elsewhere they are an empty cell.
+ * A cell that is only < is merged with the one on its left, and one that is only ^ with the one above (see findMerges). \< and \^ are the characters.
  * Notes.Droid/Formatting/TableFormat.cs is a port of this file: both are checked against textFormat.cases.json. White space is spelled out, because \s differs between the two.
  */
 
@@ -28,14 +30,28 @@ export interface TableRow {
 }
 
 /**
+ * A merged cell: the one at `row` and `column`, with the cells that it covers to the right and below.
+ */
+export interface TableMerge {
+  row: number
+  column: number
+  rows: number
+  columns: number
+}
+
+/**
  * A table to draw. Rows may have fewer cells than the table has columns.
  */
 export interface FormatTable extends TableOptions {
   // The first row is the header
   header: boolean
+  // The first column is a header
+  headerColumn?: true
   // Columns after the last one are on the left
   aligns: TableAlign[]
   rows: TableRow[]
+  // The cells that they cover are empty
+  merges?: readonly TableMerge[]
 }
 
 interface Range {
@@ -54,10 +70,12 @@ export interface TableRowSource extends Range {
  */
 export interface TableSource {
   header: boolean
+  headerColumn: boolean
   aligns: TableAlign[]
   // The line that says whether there is a header, and how the columns are aligned
   ruler?: Range
   rows: TableRowSource[]
+  merges: TableMerge[]
 }
 
 export const TABLE_LOOKS: readonly TableLook[] = ["grid", "rows", "stripes"]
@@ -113,7 +131,7 @@ export function lineAround(text: string, tag: Range): Range | undefined {
 }
 
 /**
- * The cells of a line, without the spaces around them; undefined when there are too many.
+ * The cells of a line, without the spaces around them; undefined when there are far too many.
  * @param raw Where a pipe is text, in order: code and tags. Those before the line are passed over from `next` on.
  */
 function readCells(text: string, line: Range, raw: readonly Range[], next = 0): Range[] | undefined {
@@ -127,7 +145,7 @@ function readCells(text: string, line: Range, raw: readonly Range[], next = 0): 
       position = raw[skipped]!.end - 1
     } else if (text[position] === "\\" && text[position + 1] === "|") {
       position++
-    } else if (text[position] === "|" && cuts.push(position) > MAX_TABLE_COLUMNS + 1) {
+    } else if (text[position] === "|" && cuts.push(position) > MAX_TABLE_COLUMNS + 2) {
       return undefined
     }
   }
@@ -146,9 +164,14 @@ function readCells(text: string, line: Range, raw: readonly Range[], next = 0): 
   })
 
   // The pipes at both ends are a frame only together, so "| 5" starts with an empty cell
-  const isEmpty = (cell: Range) => cell.start === cell.end
-  const framed = cells.length > 2 && isEmpty(cells[0]!) && isEmpty(cells.at(-1)!) ? cells.slice(1, -1) : cells
-  return framed.length > MAX_TABLE_COLUMNS ? undefined : framed
+  return cells.length > 2 && isEmpty(cells[0]!) && isEmpty(cells.at(-1)!) ? cells.slice(1, -1) : cells
+}
+
+const isEmpty = (cell: Range) => cell.start === cell.end
+
+// Whether there are two pipes after the first cell, with a cell after them. They were read as an empty cell.
+function hasHeaderLine(text: string, cells: readonly Range[]): boolean {
+  return cells.length > 2 && isEmpty(cells[1]!) && text[cells[1]!.start - 1] === "|" && text[cells[1]!.start] === "|"
 }
 
 // The sides that a line of hyphens gives the columns; undefined when the line is something else
@@ -157,8 +180,9 @@ function readRuler(text: string, line: Range): TableAlign[] | undefined {
     return undefined
   }
 
-  const parts = readCells(text, line, [])?.map(cell => text.slice(cell.start, cell.end))
-  if (!parts?.every(part => /^:?-{3,}:?$/.test(part))) {
+  const cells = readCells(text, line, []) ?? []
+  const parts = (hasHeaderLine(text, cells) ? cells.toSpliced(1, 1) : cells).map(cell => text.slice(cell.start, cell.end))
+  if (parts.length === 0 || parts.length > MAX_TABLE_COLUMNS || !parts.every(part => /^:?-{3,}:?$/.test(part))) {
     return undefined
   }
 
@@ -175,8 +199,9 @@ function readRuler(text: string, line: Range): TableAlign[] | undefined {
  * @param raw Where a pipe is text: the code and the tags in these lines, in order. None of them goes over a line break.
  */
 export function readTable(text: string, start: number, end: number, raw: readonly Range[]): TableSource | undefined {
-  const source: TableSource = { header: false, aligns: [], rows: [] }
+  const source: TableSource = { header: false, headerColumn: false, aligns: [], rows: [], merges: [] }
   let isAcross = false
+  let hasMarks = false
   for (let lineStart = start, next = 0; lineStart < end;) {
     const lineEnd = text.indexOf("\n", lineStart)
     const line = { start: lineStart, end: lineEnd }
@@ -190,12 +215,23 @@ export function readTable(text: string, start: number, end: number, raw: readonl
       return undefined
     }
 
-    if (cells.length === 1 && cells[0]!.start === cells[0]!.end && !text.slice(line.start, line.end).includes("|")) {
+    if (cells.length === 1 && isEmpty(cells[0]!) && !text.slice(line.start, line.end).includes("|")) {
       continue
     }
 
     const aligns = readRuler(text, line)
     if (!aligns) {
+      const hasLine = hasHeaderLine(text, cells)
+      source.headerColumn ||= hasLine && source.rows.length === 0
+      if (hasLine && source.headerColumn) {
+        cells.splice(1, 1)
+      }
+
+      if (cells.length > MAX_TABLE_COLUMNS) {
+        return undefined
+      }
+
+      hasMarks ||= cells.some(cell => isMark(text.slice(cell.start, cell.end)))
       source.rows.push({ ...line, line: isAcross && source.rows.length > (source.header ? 1 : 0), cells })
       isAcross = false
     } else if (!source.ruler && source.rows.length <= 1) {
@@ -207,7 +243,85 @@ export function readTable(text: string, start: number, end: number, raw: readonl
     }
   }
 
+  if (hasMarks) {
+    source.merges = findMerges(source.rows.map(row => ({ line: row.line, cells: row.cells.map(cell => text.slice(cell.start, cell.end)) })), source.header)
+  }
+
   return source.rows.length === 0 ? undefined : source
+}
+// #endregion
+
+// #region Merged cells
+export type TableMark = "<" | "^"
+
+/**
+ * Whether the cell's text merges it with another one, where there is one.
+ */
+export const isMark = (cell: string | undefined): cell is TableMark => cell === "<" || cell === "^"
+
+/**
+ * The merged cells: a cell with < after it in its row, and rows below that have ^ under it and < or ^ under the rest. Neither the end of the header nor a line across is inside one.
+ * A mark that belongs to none is text.
+ */
+export function findMerges(rows: readonly { line: boolean, cells: readonly string[] }[], header: boolean): TableMerge[] {
+  const merges: TableMerge[] = []
+  for (const [row, { cells }] of rows.entries()) {
+    // An empty cell at the end of a row can be left out, and still be merged with the one below
+    for (let column = 0; column < Math.max(cells.length, rows[row + 1]?.cells.length ?? 0); column++) {
+      if (isMark(cells[column])) {
+        continue
+      }
+
+      // Two merged cells never overlap: a mark right of a cell or below it can't belong to an earlier one without the cell itself
+      const merge = { row, column, rows: 1, columns: 1 }
+      while (cells[column + merge.columns] === "<") {
+        merge.columns++
+      }
+
+      for (let next = rows[row + 1]; next && !next.line && !(header && row === 0); next = rows[row + merge.rows]) {
+        const { cells } = next
+        if (cells[column] !== "^" || !Array.from({ length: merge.columns }, (_, index) => cells[column + index]).every(cell => isMark(cell))) {
+          break
+        }
+
+        merge.rows++
+      }
+
+      if (merge.rows * merge.columns > 1) {
+        merges.push(merge)
+      }
+    }
+  }
+
+  return merges
+}
+
+/**
+ * Finds the merged cell that a place in the table belongs to.
+ */
+export function mergeFinder(merges: readonly TableMerge[] = []): (row: number, column: number) => TableMerge | undefined {
+  const places = new Map<number, TableMerge>()
+  for (const merge of merges) {
+    for (let row = merge.row; row < merge.row + merge.rows; row++) {
+      for (let column = merge.column; column < merge.column + merge.columns; column++) {
+        places.set(row * MAX_TABLE_COLUMNS + column, merge)
+      }
+    }
+  }
+
+  return (row, column) => places.get(row * MAX_TABLE_COLUMNS + column)
+}
+
+/**
+ * Whether a place is covered by the merged cell that it belongs to.
+ */
+export const isCovered = (merge: TableMerge | undefined, row: number, column: number) => merge !== undefined && (merge.row !== row || merge.column !== column)
+
+/**
+ * The rows that a merged cell joins to the one above.
+ */
+export function joinedRows(merges: readonly TableMerge[] = []): Set<number> {
+  return new Set(merges.flatMap(({ row, rows }) => Array.from({ length: rows - 1 }, (_, index) => row + index + 1)))
 }
 // #endregion
 
@@ -248,21 +362,29 @@ export function readTypedRow(text: string, row: TableRowSource): TypedRow {
 
 const isRuler = (line: string) => readRuler(line, { start: 0, end: line.length }) !== undefined
 
+export interface RowOptions {
+  // The table's first row, whose pipes say whether there is a header column
+  isFirst: boolean
+  headerColumn: boolean
+  // Writes empty cells at the end too. Otherwise they are left out, as a table is as wide as its longest row.
+  isWhole?: boolean
+}
+
 /**
  * A line with these cells. As much as possible stays as it was typed, so the history and other devices' changes see only what is different.
  * @param cells As they are in the text: a pipe has its backslash.
  * @param typed The row they were in before.
- * @param isWhole Writes empty cells at the end too. The others are left out, as a table is as wide as its longest row.
  */
-export function writeRow(cells: readonly string[], typed?: TypedRow, isWhole = false): string {
-  const isFramed = cells.length > 2 && cells[0] === "" && cells.at(-1) === ""
+export function writeRow(cells: readonly string[], typed: TypedRow | undefined, { isFirst, headerColumn, isWhole }: RowOptions): string {
+  const hasLine = isFirst && headerColumn && cells.length > 1
+  const isFramed = cells.length > (hasLine ? 1 : 2) && cells[0] === "" && cells.at(-1) === ""
   if (typed && typed.cells.length === cells.length) {
-    if (typed.cells.every((cell, column) => cell === cells[column])) {
-      return typed.text
-    }
-
     let { text } = typed
     for (let column = cells.length - 1; column >= 0; column--) {
+      if (column === 0 && cells.length > 1) {
+        text = writeHeaderLine(text, typed.places[0]!.end, typed.places[1]!.start, { isFirst, headerColumn })
+      }
+
       const { start, end } = typed.places[column]!
       if (cells[column] !== typed.cells[column]) {
         // The place of an empty cell is right before the pipe, or at the end. It gets spaces around it when the others have them.
@@ -273,7 +395,7 @@ export function writeRow(cells: readonly string[], typed?: TypedRow, isWhole = f
       }
     }
 
-    if (!isFramed && isRow(text)) {
+    if (text === typed.text || (!isFramed && isRow(text))) {
       return text
     }
   }
@@ -283,14 +405,30 @@ export function writeRow(cells: readonly string[], typed?: TypedRow, isWhole = f
     count--
   }
 
-  const line = joinCells(cells.slice(0, count))
+  const line = joinCells(cells.slice(0, count), hasLine)
   if (isRow(line)) {
     return line
   }
 
   // Only hyphens would be a line across. With an empty cell they aren't, and otherwise another hyphen has to do.
-  const whole = joinCells(cells)
-  return isRow(whole) ? whole : joinCells(cells.map(cell => cell.replaceAll("-", "\u2010")))
+  const whole = joinCells(cells, hasLine)
+  return isRow(whole) ? whole : joinCells(cells.map(cell => cell.replaceAll("-", "\u2010")), hasLine)
+}
+
+// The row with the right pipes between its first two cells, the places `start` to `end`: two in the first row for a header column, and never two by accident
+function writeHeaderLine(text: string, start: number, end: number, { isFirst, headerColumn }: RowOptions): string {
+  const typed = text.slice(start, end)
+  let line = typed
+  if (isFirst || !headerColumn) {
+    line = typed.replace(/\|+/, headerColumn ? "||" : "|")
+  }
+
+  // An empty second cell gets a space, or its two pipes would be the header's line
+  if ((isFirst || headerColumn) && line.endsWith("|") && !line.endsWith("||") && text[end] === "|") {
+    line += " "
+  }
+
+  return text.slice(0, start) + line + text.slice(end)
 }
 
 // Whether the line is a row, and not the table's tag, a line across or nothing
@@ -298,9 +436,10 @@ function isRow(line: string): boolean {
   return trimSpaces(line) !== "" && !isRuler(line) && !/^\$\{\/?table[^{}]*\}$/i.test(trimSpaces(line))
 }
 
-function joinCells(cells: readonly string[]): string {
+function joinCells(cells: readonly string[], hasHeaderLine: boolean): string {
   // An empty cell is one space
-  const line = cells.map(cell => cell === "" ? " " : ` ${cell} `).join("|")
+  const [first, ...others] = cells.map(cell => cell === "" ? " " : ` ${cell} `)
+  const line = hasHeaderLine ? `${first}||${others.join("|")}` : [first, ...others].join("|")
   const trimmed = trimSpaces(line)
   // Pipes at both ends would be read as a frame, so they get one
   return trimmed === "" || !isRow(trimmed) || (trimmed.startsWith("|") && trimmed.endsWith("|")) ? `|${line}|` : trimmed
@@ -346,6 +485,8 @@ export interface TableOrder {
   // Its place in the table's rows
   index: number
   line: boolean
+  // A merged cell joins it to the row before
+  joined: boolean
 }
 
 /**
@@ -364,26 +505,34 @@ export function cellText(cell: readonly FormatRun[], results: ReadonlyMap<Format
 
 /**
  * The rows below the header, as typed or sorted by a column: numbers first, then texts, and empty cells at the end either way. The lines across stay where they are, and rows are
- * sorted only between two of them, so a line with the totals stays at the end.
+ * sorted only between two of them, so a line with the totals stays at the end. Rows that a merged cell joins stay together, in the place of the first one.
  */
 export function orderRows(table: FormatTable, results?: ReadonlyMap<FormatRun, number | undefined>, sort?: TableSort, locale?: string): TableOrder[] {
-  const parts: { line: boolean, rows: number[] }[] = [{ line: false, rows: [] }]
+  const joined = joinedRows(table.merges)
+  const parts: { line: boolean, blocks: number[][] }[] = [{ line: false, blocks: [] }]
   for (let index = table.header ? 1 : 0; index < table.rows.length; index++) {
     if (table.rows[index]!.line) {
-      parts.push({ line: true, rows: [] })
+      parts.push({ line: true, blocks: [] })
     }
 
-    parts.at(-1)!.rows.push(index)
+    const { blocks } = parts.at(-1)!
+    if (joined.has(index)) {
+      blocks.at(-1)!.push(index)
+    } else {
+      blocks.push([index])
+    }
   }
 
   if (sort && results) {
     const collator = new Intl.Collator(locale, { numeric: true })
-    const keys = table.rows.map(row => {
-      const text = cellText(row.cells[sort.column] ?? [], results)
+    const mergeAt = mergeFinder(table.merges)
+    const keys = table.rows.map((_, index) => {
+      const { row, column } = mergeAt(index, sort.column) ?? { row: index, column: sort.column }
+      const text = cellText(table.rows[row]!.cells[column] ?? [], results)
       return { text, number: readNumber(text) }
     })
-    const compare = (a: number, b: number) => {
-      const [first, second] = [keys[a]!, keys[b]!]
+    const compare = ([a]: number[], [b]: number[]) => {
+      const [first, second] = [keys[a!]!, keys[b!]!]
       if (first.text === "" || second.text === "") {
         return Number(first.text === "") - Number(second.text === "")
       }
@@ -395,11 +544,11 @@ export function orderRows(table: FormatTable, results?: ReadonlyMap<FormatRun, n
     }
 
     for (const part of parts) {
-      part.rows.sort(compare)
+      part.blocks.sort(compare)
     }
   }
 
-  return parts.flatMap(({ line, rows }) => rows.map((index, place) => ({ index, line: line && place === 0 })))
+  return parts.flatMap(({ line, blocks }) => blocks.flat().map((index, place) => ({ index, line: line && place === 0, joined: joined.has(index) })))
 }
 // #endregion
 
@@ -452,13 +601,15 @@ function foldName(name: string): string {
 
 /**
  * The results of the calculations in a table's cells, by their runs; undefined for one that fails.
- * - `[Price]` is the row's cell in the column with that header, and `[2]` the one in the second column. An empty cell is 0.
- * - `above` and `left` are the numbers above the cell, up to the next line across, or left of it. Text is left out; something that looks like a number but can't be read as one fails.
+ * - `[Price]` is the row's cell in the column with that header, and `[2]` the one in the second column. An empty cell is 0. A merged cell is the cell of all its places.
+ * - `above` and `left` are the numbers above the cell, up to the next line across, or left of it, without the headers. A merged cell counts once, in its first row and column. Text is left out;
+ *   something that looks like a number but can't be read as one fails.
  */
 export function calculateTable(table: FormatTable, variables: CalcVariables): Map<FormatRun, number | undefined> {
   const results = new Map<FormatRun, number | undefined>()
   const columns = table.rows.reduce((most, row) => Math.max(most, row.cells.length), 0)
   const firstRow = table.header ? 1 : 0
+  const mergeAt = mergeFinder(table.merges)
 
   // The first of two columns with the same name counts
   const names = new Map<string, number>()
@@ -518,7 +669,8 @@ export function calculateTable(table: FormatTable, variables: CalcVariables): Ma
       return undefined
     }
 
-    const value = valueOf(row, column)
+    const merge = mergeAt(row, column)
+    const value = valueOf(merge?.row ?? row, merge?.column ?? column)
     return value && !value.failed && value.text === "" ? 0 : value?.number
   }
 
@@ -550,7 +702,7 @@ export function calculateTable(table: FormatTable, variables: CalcVariables): Ma
 
   function numbersLeft(row: number, column: number): number[] | undefined {
     const numbers: number[] = []
-    for (let index = 0; index < column; index++) {
+    for (let index = table.headerColumn ? 1 : 0; index < column; index++) {
       if (!collect(numbers, row, index)) {
         return undefined
       }
