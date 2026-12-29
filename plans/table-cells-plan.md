@@ -16,7 +16,7 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 
 **Checked** on 2026-12-29 with Playwright (Chromium, 1280×860 and 375×812, on its own server and database): the cards in every look, sums, sorting, the grid's buttons and menus, keys, typing `<`, pasting, undo and redo, "Edit as text", the dialog of a checklist, the help in both languages, the dark theme on the phone, and two devices that changed one table offline. On the emulator (Debug build): the Note widget with both headers and merged cells. All tests pass. Not checked: Firefox and Safari, a phone's own keyboard, a Release build of the app.
 
-**Next:** the release, when the user asks for it (a new feature: 1.26.0 and app 1.12.0). Then move "Checked" to `docs/internal/release-checks.md`. Not released either: the Table button that switches all tables of a note (`aeb3dd4`).
+**Released** on 2026-12-29 as 1.25.1 and app 1.11.1 (patch versions, as the user wanted), together with the Table button that switches all tables of a note (`aeb3dd4`).
 
 ## Header column
 
