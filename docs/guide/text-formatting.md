@@ -73,7 +73,8 @@ ${/table}
 ```
 
 - `${table}` and `${/table}` are each alone on their lines. Every line between them is a row, with `|` between its cells, and `\|` for this character in a cell. The spaces around a cell don't count, so the columns can be lined up. A table has at most 50 columns.
-- **Header:** a line of hyphens (`---`) below the first row makes that row the header. As the first line of the table it says that there is none.
+- **Header row:** a line of hyphens (`---`) below the first row makes that row the header. As the first line of the table it says that there is none.
+- **Header column:** two pipes (`||`) after the first cell of the first row make the first column a header, with or without a header row ([below](#header-column-and-merged-cells)).
 - **Lines across:** a line of hyphens further down draws a line across the table, for example above the totals.
 - All formats, links, tick boxes and calculations work in the cells. Sliders and code blocks don't, because they need a line of their own; the calculations can use the note's sliders.
 
@@ -105,10 +106,28 @@ The line below the header can have a part for every column, with colons that ali
 ---:     right
 ```
 
+### Header column and merged cells
+
+```
+${table}
+Team || 2025 | 2026 | <
+---
+Anna | 5     | 6    | 7
+^    | 8     | <    | 9
+Eve  | 1     | 2    | 3
+${/table}
+```
+
+- **Header column:** only the first row turns it on (`a || b | c`). The other rows may have the two pipes there as well (`d || e | f`), which changes nothing. Everywhere else `||` is an empty cell, so an empty second cell in the first row needs a space: `a | | c`. An empty corner is a row that starts with them: `|| Q1 | Q2`.
+- **Merged cells:** a cell that is only `<` is merged with the one on its left, and one that is only `^` with the one above. Over several rows and columns the first row has `<`, and the rows below start with `^`. Each row keeps its number of cells. Here "2026" is above two columns, "Anna" beside two rows, and the 8 takes two columns.
+- `\<` and `\^` are the characters. Where a merged cell wouldn't be a rectangle, or would go over the end of the header row or a line across, the marks are shown as typed.
+- Rows that a merged cell joins stay together when the table is sorted, in the place of the first one.
+
 ### Calculating in tables
 
 - `[Price]` is the number under the header "Price" in the same row, and `[3]` the one in the third column (when no header is called "3"). An empty cell is 0.
-- `sum(above)` adds up the numbers above the cell, up to the next line across, and `sum(left)` those left of it. `avg`, `count`, `min` and `max` work the same way. They leave out empty cells, texts and dates.
+- `sum(above)` adds up the numbers above the cell, up to the next line across, and `sum(left)` those left of it. `avg`, `count`, `min` and `max` work the same way. They leave out the headers, empty cells, texts and dates.
+- A merged cell counts once, in its first row and column. Its name gives it in all its rows: in the row below "Anna", `[Team]` is that cell too.
 - The numbers may have a unit or a currency, spaces between thousands, and a decimal point or comma: `1 250,50 Ft`. So `1,234` is a bit more than one. A number that can't be read, such as `1,234.50`, gives "calculation error" instead of a wrong sum.
 - Everything else is the same as in the note's other [calculations](#sliders-and-calculations).
 
@@ -117,7 +136,8 @@ The line below the header can have a part for every column, with colons that ali
 - The **Table** button of the format bar makes a table of the selected lines, whose cells have tabs, semicolons or `|` between them, or an empty one. In a table it switches all tables of the note to text with their tags, or back to grids.
 - In a text note a table is a **grid** between the lines. A cell shows its result, and its text while you are in it. Tab, Shift+Tab, Enter and the arrow keys go from cell to cell and out into the text; past the last row they add one, and an empty last row goes away when you leave it with them. On phones the keyboard's Next key goes to the next cell.
 - Cells copied from a spreadsheet or a web page can be pasted: they fill the cells from the one you are in on.
-- **The bar above the grid** adds, moves and deletes rows and columns, aligns a column and draws a line across. Its menu "Table options" has the options above, the header, a row of totals, "Edit as text" and "Delete table".
+- **The bar above the grid** adds, moves and deletes rows and columns, aligns a column, draws a line across, merges and splits cells, turns the header row and the header column on and off, and adds a row of totals. Its menu "Table options" has the options above, "Edit as text" and "Delete table". Where the buttons don't fit, they are in menus.
+- **Merging cells:** "Merge with the cell to the right" and "Merge with the cell below" take one more cell each time, and keep the texts of all of them. "Split cell" takes them apart again, with the text in the first one. A row or column put into a merged cell makes it larger, and rows and columns move together with those that it joins to them. A `<` typed into a cell is only a character.
 - Calculations follow a header that is renamed, and a column that is moved.
 - **As text:** the Table button in a table, or "Edit as text" in the menu, shows all tables of the note with their tags. They stay text on this device, also when you open the note again, until you press the button in a table once more. It is also the way to select text across a table, which a grid doesn't allow. A new table is text there too.
 - A table that you type by hand between grids becomes one when you leave it.

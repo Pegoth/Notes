@@ -155,6 +155,13 @@
           <code class="format-help__code format-help__table d-block mb-2">{{ alignExample }}</code>
           <div class="format-help__lines"><FormattedText :text="alignExample" /></div>
 
+          <h3 class="text-title-medium mt-4" data-topic="tableMerge" tabindex="-1">{{ t("tableMerge") }}</h3>
+
+          <p class="mb-2">{{ t("tableMergeText", PIPES) }}</p>
+
+          <code class="format-help__code format-help__table d-block mb-2">{{ mergeExample }}</code>
+          <div class="format-help__lines"><FormattedText :text="mergeExample" /></div>
+
           <h3 class="text-title-medium mt-4" data-topic="tableCalc" tabindex="-1">{{ t("tableCalc") }}</h3>
 
           <p class="mb-2">{{ t("tableCalcText") }}</p>
@@ -290,6 +297,7 @@
     table: "${table}",
     tableOptions: "${table:rows}",
     tableAlign: ":---:",
+    tableMerge: "a || b | <",
     tableCalc: "sum(above)",
     slider: "${slider}",
     calc: "${calc}",
@@ -299,7 +307,7 @@
 
   // #region Tick boxes and tables
   // vue-i18n would read a pipe in a message as the start of its plural
-  const PIPES = { pipe: "|", escaped: String.raw`\|` }
+  const PIPES = { pipe: "|", double: "||", escaped: String.raw`\|` }
   const TABLE_OPTIONS = ["grid", "rows", "stripes", "full", "fit", "scroll", "wrap", "sortable"]
   const ALIGNS: Record<TableAlign, string> = { left: "---", center: ":---:", right: "---:" }
   const optionTags = "${table:rows/fit/sortable}"
@@ -316,6 +324,8 @@
   const lookTag = (look: TableLook) => `\${table:${look}}`
   const lookExample = (look: TableLook) => typedTable(lookTag(look), [header.value.slice(0, 2), ["---"], [t("milk"), "2"], [t("bread"), "1"], [t("butter"), "10"]])
   const alignExample = computed(() => typedTable("${table}", [header.value, Object.values(ALIGNS), [t("milk"), "2", "450"], [t("bread"), "10", "1620"]]))
+  // The first line between the cells is the header column's, in every row, so the columns stay below each other
+  const mergeExample = computed(() => typedTable("${table}", [[t("team"), "2025", "2026", "<"], ["---"], ["Anna", "5", "6", "7"], ["^", "8", "<", "9"], ["Eve", "1", "2", "3"]]).replaceAll(/^([^|\n]*) \| /gm, "$1 || "))
   const tableCalcExample = computed(() => {
     const product = `\${calc:[${t("quantity")}]*[${t("price")}]}`
     return typedTable("${table}", [
@@ -458,7 +468,7 @@
   "table": "Tables",
   "tableText": "A table is between two tags, each alone on its line. Every line between them is a row, with {pipe} between its cells; write {escaped} for this character in a cell. All formats, links, tick boxes and calculations work in the cells, but no sliders and code boxes.",
   "tableLines": "A line of hyphens below the first row makes that row the header. Further down it draws a line across the table, for example above the totals. A table without such a line below its first row has no header.",
-  "tableButton": "The Table button makes a table of the selected lines (with tabs, semicolons or {pipe} between the cells), or an empty one. In a text note it is then a grid between the lines: Tab, Enter and the arrow keys go from cell to cell, cells copied from a spreadsheet can be pasted, and the bar above it changes rows, columns and options. In a table the button switches all tables of the note to text with tags, and they stay so until you switch them back. In checklists the button opens the same grid in a dialog. The table editor in Settings → This device can be that dialog in text notes too, or be disabled: tables are then only edited as text, and the button puts in the tags.",
+  "tableButton": "The Table button makes a table of the selected lines (with tabs, semicolons or {pipe} between the cells), or an empty one. In a text note it is then a grid between the lines: Tab, Enter and the arrow keys go from cell to cell, cells copied from a spreadsheet can be pasted, and the bar above it changes rows, columns, cells and options. In a table the button switches all tables of the note to text with tags, and they stay so until you switch them back. In checklists the button opens the same grid in a dialog. The table editor in Settings → This device can be that dialog in text notes too, or be disabled: tables are then only edited as text, and the button puts in the tags.",
   "tableWidgets": "The Android widgets show a table as text with its columns lined up, and leave out what doesn't fit.",
   "tableOptions": "Table options",
   "tableOptionsText": "Options follow the tag's name, separated by slashes, in any order:",
@@ -479,6 +489,9 @@
     "center": "center",
     "right": "right"
   },
+  "tableMerge": "Header column and merged cells",
+  "tableMergeText": "{double} after the first cell of the first row makes the first column a header, with or without a header row. A cell that is only < is merged with the one on its left, and one that is only ^ with the one above; with a backslash before them they are characters. The bar above the grid has buttons for all this. Rows that a merged cell joins stay together when the table is sorted, and sums count the cell once.",
+  "team": "Team",
   "tableCalc": "Calculating in tables",
   "tableCalcText": "In a table, a calculation can use the other cells: [Price] is the number under that header in the same row, and [3] the one in the third column. sum, avg, count, min and max take all cells above, up to the next line across, or left: sum(above), avg(left).",
   "tableNumbers": "The numbers in the cells may have a unit or a currency, spaces between thousands, and a decimal point or comma; so 1,234 is a bit more than one. For sum, avg, count, min and max, cells with other texts don't count. A number that can't be read, such as 1,234.50, gives a calculation error.",
@@ -558,7 +571,7 @@
   "table": "Táblázatok",
   "tableText": "A táblázat két címke között áll, amelyek külön sorban vannak. Közöttük minden sor a táblázat egy sora, a cellái között {pipe} jellel; ha egy cellában erre a karakterre van szükség, írja így: {escaped}. A cellákban minden formátum, link, jelölőnégyzet és számítás működik, csúszka és keretes kód azonban nem lehet bennük.",
   "tableLines": "Az első sor alatti, kötőjelekből álló sor fejléccé teszi az első sort. Lejjebb vonalat húz a táblázatba, például az összesítés fölé. Ha az első sor alatt nincs ilyen sor, a táblázatnak nincs fejléce.",
-  "tableButton": "A Táblázat gomb a kijelölt sorokból készít táblázatot (a cellák között tabulátorral, pontosvesszővel vagy {pipe} jellel), vagy egy üreset szúr be. Szöveges jegyzetben ez egy rács a sorok között: a Tab, az Enter és a nyilak visznek celláról cellára, táblázatkezelőből másolt cellák is beilleszthetők, a felette lévő sáv pedig a sorokat, az oszlopokat és a beállításokat módosítja. Táblázatban a gomb a jegyzet összes táblázatát címkékkel írt szöveggé váltja, és azok így maradnak, amíg vissza nem váltja őket. Teendőlistában a gomb ugyanezt a rácsot párbeszédablakban nyitja meg. A Beállítások → Ez az eszköz oldalon a táblázatszerkesztő szöveges jegyzetben is lehet ez a párbeszédablak, vagy kikapcsolható: ekkor a táblázatok csak szövegként szerkeszthetők, és a gomb a címkéket szúrja be.",
+  "tableButton": "A Táblázat gomb a kijelölt sorokból készít táblázatot (a cellák között tabulátorral, pontosvesszővel vagy {pipe} jellel), vagy egy üreset szúr be. Szöveges jegyzetben ez egy rács a sorok között: a Tab, az Enter és a nyilak visznek celláról cellára, táblázatkezelőből másolt cellák is beilleszthetők, a felette lévő sáv pedig a sorokat, az oszlopokat, a cellákat és a beállításokat módosítja. Táblázatban a gomb a jegyzet összes táblázatát címkékkel írt szöveggé váltja, és azok így maradnak, amíg vissza nem váltja őket. Teendőlistában a gomb ugyanezt a rácsot párbeszédablakban nyitja meg. A Beállítások → Ez az eszköz oldalon a táblázatszerkesztő szöveges jegyzetben is lehet ez a párbeszédablak, vagy kikapcsolható: ekkor a táblázatok csak szövegként szerkeszthetők, és a gomb a címkéket szúrja be.",
   "tableWidgets": "Az Android-widgetek egymás alá igazított oszlopokkal, szövegként mutatják a táblázatot, és elhagyják, ami nem fér ki.",
   "tableOptions": "Táblázat beállításai",
   "tableOptionsText": "A beállítások a címke neve után állnak, perjelekkel elválasztva, bármilyen sorrendben:",
@@ -579,6 +592,9 @@
     "center": "középre",
     "right": "jobbra"
   },
+  "tableMerge": "Fejlécoszlop és egyesített cellák",
+  "tableMergeText": "Az első sor első cellája után álló {double} fejléccé teszi az első oszlopot, akár van fejlécsor, akár nincs. Az a cella, amelyben csak < áll, a balra lévővel egyesül, amelyben csak ^, az a felette lévővel; fordított perjellel előttük egyszerű karakterek. A rács feletti sávon mindezekhez van gomb. Rendezéskor együtt maradnak azok a sorok, amelyeket egyesített cella köt össze, az összegzés pedig egyszer számolja a cellát.",
+  "team": "Csapat",
   "tableCalc": "Számítás táblázatban",
   "tableCalcText": "Táblázatban a számítás a többi cellát is használhatja: az [Ár] az azonos sorban, az ilyen fejléc alatt lévő szám, a [3] pedig a harmadik oszlopé. A sum, avg, count, min és max az összes felette lévő cellát veszi a legközelebbi vonalig, vagy a balra lévőket: sum(above), avg(left).",
   "tableNumbers": "A cellákban lévő számokhoz tartozhat mértékegység vagy pénznem, szóköz az ezresek között, valamint tizedespont vagy tizedesvessző; az 1,234 tehát egy egész kétszázharmincnégy ezred. A sum, avg, count, min és max a más szöveget tartalmazó cellákat kihagyja. A nem olvasható szám, például az 1,234.50, számítási hibát ad.",

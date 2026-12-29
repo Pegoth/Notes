@@ -6,6 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Added** (web app, Android app): **a header column in tables.** Two pipes after the first cell of the first row (`a || b | c`) make the first column a header, with or without a header row. The bar above the table has a button for it, and `sum(left)` leaves the column out.
+- **Added** (web app, Android app): **merged cells in tables.** A cell that is only `<` is merged with the one on its left, and one that is only `^` with the one above. The bar has buttons to merge with the cell to the right or below, and to split a cell. A merged cell counts once in sums, and rows that it joins stay together when the table is sorted. Update the Android app too: widgets of an older one show an empty column for `||`, and the marks as typed.
+- **Changed:** `||` after the first cell of a table's first row was an empty cell until now. It needs a space for that: `a | | c`. A cell with only `<` or `^` needs a backslash (`\<`).
+- **Changed:** the instructions for AI apps include the header column and merged cells.
 - **Changed** (web app): the Table button and "Edit as text" switch all tables of the note to text, and they stay text until you switch them back, also when the note is opened again. Until now only the one table changed, and it became a grid again as soon as the caret left it.
 
 ## 1.25.0: server and web app (2026-12-29)

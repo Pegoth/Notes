@@ -11,7 +11,7 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 | 3 Merged cells: parsers, calculations, sorting, drawing | Done; not looked at in a browser yet (part 7) |
 | 4 Merged cells: editing in the grid | Done; not looked at in a browser yet (part 7) |
 | 5 Merged cells: merging of versions, widgets | Done; not looked at on the emulator yet (part 7) |
-| 6 Help, docs, AI instructions, images | In progress |
+| 6 Help, docs, AI instructions, images | Done |
 | 7 Checks in the browser and on the emulator | |
 
 **Open items:** none yet. Not released either: the Table button that switches all tables of a note (`aeb3dd4`).
