@@ -15,7 +15,7 @@
   >
     <!-- Left out when it would be empty; the content then starts lower -->
     <div v-if="header" class="d-flex align-start">
-      <v-card-title v-if="note.title.trim()" class="note-card__title text-wrap flex-grow-1"><HighlightedText :text="note.title" /></v-card-title>
+      <v-card-title v-if="note.title.trim()" class="note-card__title note-text text-wrap flex-grow-1"><HighlightedText :text="note.title" /></v-card-title>
       <v-spacer v-else />
 
       <!-- The user's own note that others have too -->
@@ -155,27 +155,32 @@
     height: auto;
   }
 
+  /* Vuetify's titles don't shrink: a long one would be cut, and push the pin out of the card */
   .note-card__title {
+    flex-shrink: 1;
     font-size: 1.05rem;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
+  /* The space below is a margin, because the first line that is cut off would show in a padding */
   .note-card:not(.note-card--full) .note-card__title {
     display: -webkit-box;
+    margin-bottom: 0.5rem;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     overflow: hidden;
+    padding-bottom: 0;
   }
 
   .note-card--compact .note-card__title {
     font-size: 0.95rem;
-    padding-bottom: 0;
     padding-top: 6px;
   }
 
   .note-card.note-card--compact .note-card__title {
     -webkit-line-clamp: 1;
+    margin-bottom: 0;
   }
 
   .note-card--compact .note-card__content {

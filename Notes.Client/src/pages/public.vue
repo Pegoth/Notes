@@ -30,7 +30,7 @@
           variant="tonal"
         />
 
-        <h1 v-if="note.title.trim()" class="public-note__title">{{ note.title }}</h1>
+        <h1 v-if="note.title.trim()" class="public-note__title note-text">{{ note.title }}</h1>
         <div v-if="note.type === 'Text'" class="public-note__text"><FormattedText :text="note.text ?? ''" /></div>
         <ChecklistPreview v-else v-model:items="items" readonly />
         <div v-if="isEmpty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>

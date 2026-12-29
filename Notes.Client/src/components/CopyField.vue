@@ -43,7 +43,7 @@
 
 <style scoped>
   .copy-field :deep(input) {
-    font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+    font-family: var(--mono-font);
     font-size: 0.875rem;
     text-overflow: ellipsis;
   }

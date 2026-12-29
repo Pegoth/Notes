@@ -6,6 +6,7 @@
       "name": "notes",
       "dependencies": {
         "@fontsource/roboto": "^5.3.1",
+        "@fontsource/roboto-mono": "^5.3.1",
         "@mdi/font": "7.4.47",
         "@vueuse/core": "^15.1.0",
         "axios": "^1.22.0",
@@ -326,6 +327,8 @@
     "@floating-ui/utils": ["@floating-ui/utils@0.2.13", "", {}, "sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg=="],
 
     "@fontsource/roboto": ["@fontsource/roboto@5.3.1", "", {}, "sha512-tkzW42hwQnrcWdr3yjZldgTslD3z9l8z93BE478r/hAWTDKoq4fZR6tgAaGVheYH8j+M/ffa8R8iaDPsau2fyw=="],
+
+    "@fontsource/roboto-mono": ["@fontsource/roboto-mono@5.3.1", "", {}, "sha512-yjxz2b7hK2UgC+cL2GTslEH5lQwSiG9kjryGvUek1lySCq/3Z04k4CqDeho0CAEo/v9zGDXK7HFZ/F3tt47HsA=="],
 
     "@humanfs/core": ["@humanfs/core@0.19.2", "", { "dependencies": { "@humanfs/types": "^0.15.0" } }, "sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA=="],
 

@@ -6,6 +6,15 @@ body,
     margin: 0;
 }
 
+:root {
+    --mono-font: "Roboto Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+/* The titles and texts of notes, wherever they show: every character is equally wide, so columns line up. The rest of the app is in Roboto. */
+.note-text {
+    font-family: var(--mono-font);
+}
+
 .app-shell {
     height: 100dvh;
     overflow: hidden;

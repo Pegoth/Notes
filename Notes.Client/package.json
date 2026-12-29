@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@fontsource/roboto": "^5.3.1",
+    "@fontsource/roboto-mono": "^5.3.1",
     "@mdi/font": "7.4.47",
     "@vueuse/core": "^15.1.0",
     "axios": "^1.22.0",

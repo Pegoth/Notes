@@ -22,7 +22,7 @@
         <v-text-field
           ref="titleField"
           :autofocus="isNew"
-          class="note-editor__title ms-4"
+          class="note-editor__title note-text ms-4"
           hide-details
           :maxlength="MAX_TITLE_LENGTH"
           :model-value="model.title"
@@ -166,6 +166,7 @@
           v-else-if="model.type === 'Text'"
           ref="bodyField"
           auto-grow
+          class="note-text"
           hide-details
           :maxlength="MAX_TEXT_LENGTH"
           :model-value="model.text ?? ''"
@@ -918,6 +919,13 @@
 
   .note-editor__title :deep(input) {
     font-size: 1.25rem;
+  }
+
+  /* On phones the buttons leave little room for the title, so it is as large as on the cards */
+  @media (max-width: 599.98px) {
+    .note-editor__title :deep(input) {
+      font-size: 1.05rem;
+    }
   }
 
   .note-editor__group {

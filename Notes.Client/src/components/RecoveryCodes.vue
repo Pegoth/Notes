@@ -33,7 +33,7 @@
 <style scoped>
   .recovery-codes {
     display: grid;
-    font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+    font-family: var(--mono-font);
     gap: 4px 24px;
     grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     list-style: none;

@@ -179,7 +179,7 @@
 
 <style scoped>
   .format-help__code {
-    font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+    font-family: var(--mono-font);
     font-size: 0.875em;
     white-space: nowrap;
   }

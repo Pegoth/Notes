@@ -54,8 +54,6 @@
   /* Wrapped like the note's text; the editor's preview scrolls it sideways instead */
   .code-block__lines {
     display: block;
-    font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
-    font-size: 0.875em;
     line-height: 1.5;
     overflow-wrap: anywhere;
     white-space: pre-wrap;

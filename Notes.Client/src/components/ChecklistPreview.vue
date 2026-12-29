@@ -1,6 +1,6 @@
 <template>
   <!-- The touch listener is bound only where entries can be moved: the browser waits for it before it scrolls -->
-  <div ref="root" class="checklist-preview" :class="{ 'checklist-preview--movable': movable }" v-on="movable ? moveListeners : {}">
+  <div ref="root" class="checklist-preview note-text" :class="{ 'checklist-preview--movable': movable }" v-on="movable ? moveListeners : {}">
     <div
       v-for="{ item, depth } in entries"
       :key="item.id"

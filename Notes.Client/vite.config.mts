@@ -35,6 +35,12 @@ export default defineConfig({
             name: "Roboto",
             weights: [400, 500, 700],
             styles: ["normal"]
+          },
+          // The notes' own texts (styles/site.css)
+          {
+            name: "Roboto Mono",
+            weights: [400, 500, 700],
+            styles: ["normal"]
           }
         ]
       }
@@ -101,7 +107,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,woff2}"],
         // Hungarian needs only the latin and latin-ext subsets
-        globIgnores: ["**/roboto-cyrillic*", "**/roboto-greek*", "**/roboto-vietnamese*"],
+        globIgnores: ["**/roboto*-cyrillic*", "**/roboto*-greek*", "**/roboto*-vietnamese*"],
         navigateFallback: "index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/mcp/, /^\/\.well-known\//, /^\/scalar/, /^\/openapi/],
         cleanupOutdatedCaches: true

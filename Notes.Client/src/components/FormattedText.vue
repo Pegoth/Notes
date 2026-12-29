@@ -1,6 +1,6 @@
 <template>
   <!-- One span per run, set with v-text so the template adds no whitespace: the parent keeps the text's own line breaks (pre-wrap) -->
-  <span class="formatted-text">
+  <span class="formatted-text note-text">
     <template v-for="{ run, index: i, link } in parts" :key="i">
       <!-- A link's runs are one link -->
       <NoteLink v-if="link" :address="run.link!" :mismatch="run.mismatch">
@@ -63,9 +63,6 @@
   // How far a superscript is raised and a subscript lowered, as a share of the text size around it
   const POWER_SHIFT = 0.4
   const SUBSCRIPT_SHIFT = 0.2
-
-  // Monospaced text looks larger than the note's font at the same size
-  const CODE_SIZE = 0.875
 
   const theme = useTheme()
   const runs = computed(() => parseFormatted(props.text))
@@ -138,7 +135,7 @@
   function styleOf(run: FormatRun): StyleValue | undefined {
     // A link is blue unless it has a colour of its own
     const color = run.color ?? (run.link === undefined ? undefined : "blue")
-    if (!color && run.size === undefined && !run.scripts && run.code !== "inline") {
+    if (!color && run.size === undefined && !run.scripts) {
       return undefined
     }
 
@@ -152,8 +149,6 @@
 
     if (run.code === "block") {
       shift = 0
-    } else if (run.code === "inline") {
-      size *= CODE_SIZE
     }
 
     return {
@@ -186,7 +181,6 @@
   .formatted-text__code {
     border-radius: 3px;
     box-decoration-break: clone;
-    font-family: ui-monospace, "Cascadia Mono", "Roboto Mono", Consolas, monospace;
     padding: 0.1em 0.3em;
   }
 
