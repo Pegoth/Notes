@@ -90,7 +90,7 @@ ${calc:1234.5:#,##0.00}    1,234.50   in Hungarian 1 234,50
 - A click on a header of a `sortable` table sorts up, then down, then back to as typed. This changes only what the device shows, never the note. Rows sort only between two lines across, so totals stay at the end.
 - There is no copy button. The filter finds and marks words in cells. History shows tables as typed.
 
-**Editing with the grid (sketch C)**, on by default: *Settings → This device → Edit tables as a grid*
+**Editing with the grid (sketch C)**, on by default: *Settings → This device → Table editor*, a dropdown since 2026-12-29, as the user asked: *Disable table editor* (tables only as text), *Inline table editor* (this grid, the default) or *Dedicated table editor* (the dialog below)
 - A cell shows its result, and its text while you are in it. Tab, Shift+Tab, Enter and the arrows move between cells and out into the text; going past the last row adds one. Pasting from Excel or Markdown fills several cells. The format bar works in cells.
 - The grid's bar adds, deletes and moves rows and columns, sets the alignment, the header, a line across and a totals row. Its menu has the table's options, *Edit as text* and *Delete table*.
 - The new Table button makes a table from the selected lines (tabs, `;` or pipes), or an empty one, and goes to its first cell.

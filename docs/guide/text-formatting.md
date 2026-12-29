@@ -120,7 +120,10 @@ The line below the header can have a part for every column, with colons that ali
 - **The bar above the grid** adds, moves and deletes rows and columns, aligns a column and draws a line across. Its menu "Table options" has the options above, the header, a row of totals, "Edit as text" and "Delete table".
 - Calculations follow a header that is renamed, and a column that is moved.
 - A table that you type by hand becomes a grid when you leave it. A selection of text can't go across a grid: "Edit as text", or the Table button, shows the tags again until you leave the table.
-- **In a dialog:** when "Edit tables as a grid" is off in Settings, This device, tables stay text in the editor, and the Table button opens the one at the caret in a dialog with the same grid and a preview. In checklist entries it always does.
+- **Table editor** in Settings, This device, sets how tables are edited on this device:
+  - **Inline table editor** (the default): the grid between the lines, as above. In checklist entries the Table button opens the same grid in a dialog, with a preview.
+  - **Dedicated table editor:** tables stay text in text notes too, and the button opens the one at the caret in the dialog.
+  - **Disable table editor:** tables are only edited as text, everywhere. The button puts in the tags, with the selected lines or an empty table.
 
 ## Sliders and calculations
 

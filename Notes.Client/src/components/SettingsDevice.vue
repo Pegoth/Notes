@@ -88,12 +88,14 @@
         persistent-hint
       />
 
-      <v-switch
-        v-model="appStore.tableGrids"
-        color="primary"
-        :hint="t('tableGridsHint')"
-        :label="t('tableGrids')"
+      <v-select
+        v-model="appStore.tableEditor"
+        :hint="t('tableEditorHint')"
+        :items="tableEditors"
+        :label="t('tableEditor')"
         persistent-hint
+        prepend-inner-icon="mdi-table-edit"
+        variant="outlined"
       />
 
       <v-select
@@ -127,7 +129,7 @@
 <script setup lang="ts">
   import { nativeInfo } from "@/services/native.ts"
   import { moveTickedDelay } from "@/services/tickMoves.ts"
-  import { type MoveTicked, type NotesViewMode, useAppStore } from "@/stores/app.ts"
+  import { type MoveTicked, type NotesViewMode, type TableEditor, useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { cardHeight, cardWidth } from "@/utils/cardSize.ts"
   import { DEFAULT_COLUMNS, DEFAULT_ROWS } from "@/utils/dashboardLayout.ts"
@@ -180,6 +182,7 @@
 
   const viewHint = computed(() => nativeInfo.value?.widgetsFollowView ? `${t("viewHint")}. ${t("viewHintWidgets")}` : t("viewHint"))
 
+  const tableEditors = computed(() => (["off", "inline", "dialog"] satisfies TableEditor[]).map(editor => ({ title: t(`tableEditors.${editor}`), value: editor })))
   const moveTickedModes = computed(() => (["off", "bottom", "separator"] satisfies MoveTicked[]).map(mode => ({ title: t(`moveTickedModes.${mode}`), value: mode })))
 </script>
 
@@ -206,8 +209,13 @@
   "cardHeightHint": "Longer notes scroll inside their card. Default: {n} px",
   "openWithEditOnly": "Open notes only with Editor button",
   "openWithEditOnlyHint": "When off, notes have no Edit button and a click on a note opens it, except on its checkboxes, the text of its checklist entries and its other buttons",
-  "tableGrids": "Edit tables as a grid",
-  "tableGridsHint": "Tables are grids between the lines while you edit a text note. When off, they stay text there, and the Table button opens the one at the caret in a dialog, as it does in checklists",
+  "tableEditor": "Table editor",
+  "tableEditorHint": "Inline shows tables as grids between the lines while you edit a text note; Dedicated keeps them as text, and the Table button opens the one at the caret in a dialog. Checklists use the dialog for both. When disabled, tables are only edited as text",
+  "tableEditors": {
+    "off": "Disable table editor",
+    "inline": "Inline table editor",
+    "dialog": "Dedicated table editor"
+  },
   "moveTicked": "Move ticked entries to the bottom",
   "moveTickedHint": "An entry ticked on this device moves below the others of its level, with its sub-entries; unticked, it goes back above the ticked ones. It really moves in the note, so your other devices show it there too",
   "moveTickedModes": {
@@ -244,8 +252,13 @@
   "cardHeightHint": "A hosszabb jegyzetek a kártyájukon belül görgethetők. Alapérték: {n} px",
   "openWithEditOnly": "Jegyzetek megnyitása csak Szerkesztés gombbal",
   "openWithEditOnlyHint": "Kikapcsolva a jegyzeteken nincs Szerkesztés gomb, és a jegyzetre kattintás megnyitja, kivéve a jelölőnégyzeteken, a teendőlista elemeinek szövegén és a többi gombon",
-  "tableGrids": "Táblázatok szerkesztése rácsban",
-  "tableGridsHint": "Szöveges jegyzet szerkesztésekor a táblázatok rácsként jelennek meg a sorok között. Kikapcsolva szövegként maradnak, és a Táblázat gomb párbeszédablakban nyitja meg a kurzornál lévőt, ahogy a teendőlistákban is",
+  "tableEditor": "Táblázatszerkesztő",
+  "tableEditorHint": "A beágyazott a szöveges jegyzet szerkesztésekor rácsként mutatja a táblázatokat a sorok között; a különálló szövegként hagyja őket, és a Táblázat gomb párbeszédablakban nyitja meg a kurzornál lévőt. Teendőlistában mindkettő a párbeszédablakot használja. Kikapcsolva a táblázatok csak szövegként szerkeszthetők",
+  "tableEditors": {
+    "off": "Táblázatszerkesztő kikapcsolása",
+    "inline": "Beágyazott táblázatszerkesztő",
+    "dialog": "Különálló táblázatszerkesztő"
+  },
   "moveTicked": "Kipipált elemek áthelyezése a lista aljára",
   "moveTickedHint": "Az ezen az eszközön kipipált elem az alelemeivel együtt a vele egy szinten lévők alá kerül; ha leveszi a pipát, visszakerül a kipipáltak fölé. Az elem a jegyzetben is átkerül, ezért a többi eszközén is ott látszik",
   "moveTickedModes": {

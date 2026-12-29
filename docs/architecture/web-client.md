@@ -4,7 +4,7 @@
 
 - `src/pages` (file-based routes with typed names, `typed-router.d.ts`), `src/components`, `src/composables`, `src/plugins` (Vuetify, i18n, Pinia), `src/router`.
 - `src/services`: `api.ts` (axios), `apiError.ts`, `alert.ts`, `reauth.ts`, `pwa.ts`, `storage.ts`, `native.ts`, `passkeys.ts`, `erase.ts`, `syncEvents.ts`, `tickMoves.ts`.
-- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode (card, continuous or dashboard), card size, `dashboardId` (the dashboard this device shows; a missing one falls back to the first), `openWithEditOnly`, `moveTicked` and `moveTickedDelay`; and `connectionsEnabled` and `passkeysEnabled`, the server's last answers), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
+- `src/stores`: `app` (persisted device preferences: theme, language, drawer, view mode (card, continuous or dashboard), card size, `dashboardId` (the dashboard this device shows; a missing one falls back to the first), `openWithEditOnly`, `tableEditor`, `moveTicked` and `moveTickedDelay`; and `connectionsEnabled` and `passkeysEnabled`, the server's last answers), `session` (the cached identity), `notes`, `sync`, `sliders` (this device's slider values).
 - `src/db` (the Dexie database and `useLiveQuery`), `src/sync` (engine, merge, keys), `src/utils` (checklist trees, text formats, calculations, search, conversions, history grouping, diffs and restores).
 - The app is always hosted at the root of its origin (`createWebHistory("/")`), for the service worker's scope and the cookie's path.
 

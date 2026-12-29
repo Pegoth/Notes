@@ -172,7 +172,7 @@ await (async () => {
 //   await s.addNote({ type: "Text", groupId, title: "Restaurants", text: "${table:rows/sortable}\nPlace | Stars | Price\n--- | :---: | ---:\nTasca do Rio | 4.6 | 18 €\nCasa Verde | 4.8 | 32 €\nO Forno | 4.1 | 12 €\nMar Azul | 4.4 | 27 €\n${/table}\n[x] Ask Anna\n[ ] Book a table for ${b}Saturday${/b}" })
 //   await s.addNote({ type: "Text", groupId, title: "Trip costs", text: "Two people, three nights\n${table}\nItem | Qty | Price | Total\n--- | ---: | ---: | ---:\nHotel | 3 | 95 | ${calc:[Qty]*[Price]}\nTrain | 2 | 23.5 | ${calc:[Qty]*[Price]}\nMuseum | 2 | 12 | ${calc:[Qty]*[Price]}\n---\nSum | | | ${calc:sum(above):0.00}\n${/table}" })
 //   tables.png is the page of Travel, with "Restaurants" sorted by its stars, the best first. In tables-editor.png the hotel's total is being edited, and on the phone the
-//   train's price. tables-dialog.png is "Restaurants" with "Edit tables as a grid" off.
+//   train's price. tables-dialog.png is "Restaurants" with the "Dedicated table editor".
 // For checklist-ticked.png, the card of one more note, which the images of the cards don't have either:
 //   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Checklist", title: "Weekend shopping", items: ["Bread", "Coffee beans", "Greek yogurt", "xApples", "xMilk", "---", "Toothpaste", "Light bulbs", "xDish soap"].map(text => ({ id: crypto.randomUUID(), text: text.replace(/^x/, ""), checked: text.startsWith("x"), collapsed: false, children: [] })) })
 //   settings-device.png has "Move ticked entries to the bottom" on, to the next separator; settings-hungarian.png has it off, and a server with connected apps.

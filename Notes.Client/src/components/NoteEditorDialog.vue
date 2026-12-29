@@ -167,7 +167,7 @@
           v-else-if="model.type === 'Text'"
           :key="opened"
           ref="bodyField"
-          :grids="appStore.tableGrids"
+          :grids="appStore.tableEditor === 'inline'"
           :max-length="MAX_TEXT_LENGTH"
           :placeholder="t('text')"
           :text="model.text ?? ''"
@@ -233,7 +233,7 @@
   import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLines, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
   import { findTableTarget } from "@/utils/tableEdit.ts"
-  import { findSliders, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
+  import { findSliders, findTables, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseEdit } from "@/utils/textRebase.ts"
 
   // The fields the editor changes
@@ -886,19 +886,29 @@
   }
 
   // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once, and the button switches the one at the caret
-  // between a grid and text.
+  // between a grid and text. Without a table editor it only puts the text of a new one in, with the caret in its first cell.
   function openTable() {
     const textarea = formatTextarea()
     if (!textarea) {
       return
     }
 
-    if (model.value?.type === "Text" && appStore.tableGrids) {
+    if (model.value?.type === "Text" && appStore.tableEditor === "inline") {
       void bodyField.value?.toggleTable(textarea)
       return
     }
 
     const target = findTableTarget(textarea.value, textarea.selectionStart, textarea.selectionEnd)
+    if (appStore.tableEditor === "off") {
+      const edit = target && !target.existing && insertLine(textarea.value, target.start, target.end, target.text)
+      if (edit) {
+        const caret = edit.from + (findTables(edit.insert)[0]?.source.rows[0]?.cells[0]?.start ?? edit.insert.length)
+        applyFormatEdit(textarea, { ...edit, selectionStart: caret, selectionEnd: caret })
+      }
+
+      return
+    }
+
     if (target) {
       const { text, ...range } = target
       tableTarget = { textarea, ...range }
