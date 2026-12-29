@@ -80,6 +80,11 @@ describe("searchableText and noteMatches", () => {
     expect(searchableText(note)).toBe("\n servings\n g flour")
   })
 
+  it("reads a table's cells with spaces between them, a line per row", () => {
+    const note = textNote("", "a\n${table}\nItem|Q${b}ty${/b}\n---\nTea \\| mint|2\n${/table}\nb")
+    expect(searchableText(note)).toBe("\na\nitem qty\ntea | mint 2\nb")
+  })
+
   it("reads every checklist entry, the children of collapsed ones too", () => {
     const note = checklist("Trip", [entry("Pack", [entry("${i}Passport${/i}")], true), entry("---"), entry("Tickets")])
     expect(searchableText(note)).toBe("trip\npack\npassport\n\ntickets")

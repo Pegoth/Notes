@@ -50,14 +50,37 @@ public class TextFormatTests
     private static string Describe(JsonElement run)
         => JsonSerializer.Serialize(new SortedDictionary<string, object?>(run.EnumerateObject()
                                                                              .ToDictionary(p => p.Name,
-                                                                                           object? (p) => p.Value.ValueKind switch
-                                                                                           {
-                                                                                               JsonValueKind.Array => JsonSerializer.Serialize(p.Value.EnumerateArray().Select(e => e.GetString())),
-                                                                                               JsonValueKind.Object => JsonSerializer.Serialize(new SortedDictionary<string, string>(p.Value
-                                                                                                                                                   .EnumerateObject()
-                                                                                                                                                   .ToDictionary(q => q.Name, q => q.Value.ToString()))),
-                                                                                               _ => p.Value.ToString()
-                                                                                           })));
+                                                                                           object? (p) => p.Name == "table"
+                                                                                                              ? DescribeTable(p.Value)
+                                                                                                              : p.Value.ValueKind switch
+                                                                                                              {
+                                                                                                                  JsonValueKind.Array => JsonSerializer.Serialize(p.Value.EnumerateArray().Select(e => e.GetString())),
+                                                                                                                  JsonValueKind.Object => JsonSerializer.Serialize(new SortedDictionary<string, string>(p.Value
+                                                                                                                                                                      .EnumerateObject()
+                                                                                                                                                                      .ToDictionary(q => q.Name, q => q.Value.ToString()))),
+                                                                                                                  _ => p.Value.ToString()
+                                                                                                              })));
+
+    private static string DescribeTable(JsonElement table)
+        => string.Join(' ',
+                       table.GetProperty("look").GetString(),
+                       table.GetProperty("wrap").GetBoolean(),
+                       table.GetProperty("sortable").GetBoolean(),
+                       table.GetProperty("header").GetBoolean(),
+                       string.Join(',', table.GetProperty("aligns").EnumerateArray().Select(align => align.GetString())),
+                       string.Join('\n',
+                                   table.GetProperty("rows")
+                                        .EnumerateArray()
+                                        .Select(row => $"{row.TryGetProperty("line", out _)}: {string.Join(" | ", row.GetProperty("cells").EnumerateArray().Select(cell => string.Join("", cell.EnumerateArray().Select(Describe))))}")));
+
+    private static string DescribeTable(FormatTable table)
+        => string.Join(' ',
+                       table.Options.Look.ToString().ToLowerInvariant(),
+                       table.Options.Wrap,
+                       table.Options.Sortable,
+                       table.Header,
+                       string.Join(',', table.Aligns.Select(align => align.ToString().ToLowerInvariant())),
+                       string.Join('\n', table.Rows.Select(row => $"{row.Line}: {string.Join(" | ", row.Cells.Select(cell => string.Join("", cell.Select(Describe))))}")));
 
     private static string Describe(FormatRun run)
     {
@@ -111,6 +134,12 @@ public class TextFormatTests
 
         if (run.Mismatch)
             properties["mismatch"] = "True";
+
+        if (run.Tick is {} tick)
+            properties["tick"] = tick.ToString(CultureInfo.InvariantCulture);
+
+        if (run.Table is {} table)
+            properties["table"] = DescribeTable(table);
 
         return JsonSerializer.Serialize(properties);
     }

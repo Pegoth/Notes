@@ -1,0 +1,385 @@
+/**
+ * The lines between `${table}` and `${/table}`: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
+ * A line of hyphens below the first row makes that row the header, and as the first line it says that there is none. Its colons align the columns (:---: center, ---: right).
+ * Every other line of hyphens is a line across the table, above the row after it. Blank lines don't count.
+ * Notes.Droid/Formatting/TableFormat.cs is a port of this file: both are checked against textFormat.cases.json. White space is spelled out, because \s differs between the two.
+ */
+
+import type { FormatRun } from "@/utils/textFormat.ts"
+import { type CalcRange, calculate, type CalcVariables, formatNumber, trimSpaces } from "@/utils/calc.ts"
+
+export type TableLook = "grid" | "rows" | "stripes"
+export type TableAlign = "left" | "center" | "right"
+
+export interface TableOptions {
+  look: TableLook
+  // Long texts wrap; otherwise a table that is too wide scrolls
+  wrap: boolean
+  // A click on a header sorts the rows
+  sortable: boolean
+}
+
+export interface TableRow {
+  // A line across the table above the row
+  line?: true
+  cells: FormatRun[][]
+}
+
+/**
+ * A table to draw. Rows may have fewer cells than the table has columns.
+ */
+export interface FormatTable extends TableOptions {
+  // The first row is the header
+  header: boolean
+  // Columns after the last one are on the left
+  aligns: TableAlign[]
+  rows: TableRow[]
+}
+
+interface Range {
+  start: number
+  end: number
+}
+
+export interface TableRowSource extends Range {
+  line: boolean
+  // Without the spaces around them
+  cells: Range[]
+}
+
+/**
+ * Where the rows and the cells of a table are in its text.
+ */
+export interface TableSource {
+  header: boolean
+  aligns: TableAlign[]
+  // The line that says whether there is a header, and how the columns are aligned
+  ruler?: Range
+  rows: TableRowSource[]
+}
+
+export const TABLE_LOOKS: readonly TableLook[] = ["grid", "rows", "stripes"]
+export const DEFAULT_TABLE_OPTIONS: Readonly<TableOptions> = { look: "grid", wrap: false, sortable: false }
+
+/**
+ * The most columns a table can have. The text may be another user's: 100 000 pipes would be as many cells in one row.
+ */
+export const MAX_TABLE_COLUMNS = 50
+
+// #region Reading
+/**
+ * The options of a table's opening tag, in any order; undefined when one is unknown, or says the opposite of another.
+ * @param value What follows the tag's name; undefined when nothing does.
+ */
+export function readTableOptions(value: string | undefined): TableOptions | undefined {
+  const options: Partial<TableOptions> = {}
+  for (const part of value === undefined ? [] : value.split("/")) {
+    const name = trimSpaces(part).toLowerCase()
+    const look = TABLE_LOOKS.find(item => item === name)
+    if (look && options.look === undefined) {
+      options.look = look
+    } else if ((name === "scroll" || name === "wrap") && options.wrap === undefined) {
+      options.wrap = name === "wrap"
+    } else if (name === "sortable" && !options.sortable) {
+      options.sortable = true
+    } else {
+      return undefined
+    }
+  }
+
+  return { ...DEFAULT_TABLE_OPTIONS, ...options }
+}
+
+/**
+ * The opening tag for the options, without those that are the default.
+ */
+export function tableTag({ look, wrap, sortable }: TableOptions): string {
+  const names = [look === DEFAULT_TABLE_OPTIONS.look ? "" : look, wrap ? "wrap" : "", sortable ? "sortable" : ""].filter(name => name !== "")
+  return `\${table${names.length > 0 ? `:${names.join("/")}` : ""}}`
+}
+
+const isSpace = (char: string | undefined) => char !== undefined && " \t\u00A0".includes(char)
+
+/**
+ * The line around a tag that has it for itself, apart from spaces; undefined when there is something else on it.
+ */
+export function lineAround(text: string, tag: Range): Range | undefined {
+  let { start, end } = tag
+  while (start > 0 && isSpace(text[start - 1])) {
+    start--
+  }
+
+  while (end < text.length && isSpace(text[end])) {
+    end++
+  }
+
+  return (start === 0 || text[start - 1] === "\n") && (end === text.length || text[end] === "\n") ? { start, end } : undefined
+}
+
+/**
+ * The cells of a line, without the spaces around them; undefined when there are too many.
+ * @param raw Where a pipe is text, in order: code and tags. Those before the line are passed over from `next` on.
+ */
+function readCells(text: string, line: Range, raw: readonly Range[], next = 0): Range[] | undefined {
+  const cuts: number[] = []
+  for (let position = line.start, skipped = next; position < line.end; position++) {
+    while (skipped < raw.length && raw[skipped]!.end <= position) {
+      skipped++
+    }
+
+    if (skipped < raw.length && raw[skipped]!.start <= position) {
+      position = raw[skipped]!.end - 1
+    } else if (text[position] === "\\" && text[position + 1] === "|") {
+      position++
+    } else if (text[position] === "|" && cuts.push(position) > MAX_TABLE_COLUMNS + 1) {
+      return undefined
+    }
+  }
+
+  const cells = [...cuts, line.end].map((end, index) => {
+    let start = index === 0 ? line.start : cuts[index - 1]! + 1
+    while (start < end && isSpace(text[start])) {
+      start++
+    }
+
+    while (end > start && isSpace(text[end - 1])) {
+      end--
+    }
+
+    return { start, end }
+  })
+
+  // The pipes at both ends are a frame only together, so "| 5" starts with an empty cell
+  const isEmpty = (cell: Range) => cell.start === cell.end
+  const framed = cells.length > 2 && isEmpty(cells[0]!) && isEmpty(cells.at(-1)!) ? cells.slice(1, -1) : cells
+  return framed.length > MAX_TABLE_COLUMNS ? undefined : framed
+}
+
+// The sides that a line of hyphens gives the columns; undefined when the line is something else
+function readRuler(text: string, line: Range): TableAlign[] | undefined {
+  if (!/^[-:| \t\u00A0]+$/.test(text.slice(line.start, line.end))) {
+    return undefined
+  }
+
+  const parts = readCells(text, line, [])?.map(cell => text.slice(cell.start, cell.end))
+  if (!parts?.every(part => /^:?-{3,}:?$/.test(part))) {
+    return undefined
+  }
+
+  const aligns = parts.map((part): TableAlign => part.endsWith(":") ? (part.startsWith(":") ? "center" : "right") : "left")
+  while (aligns.at(-1) === "left") {
+    aligns.pop()
+  }
+
+  return aligns
+}
+
+/**
+ * Reads the lines from `start` up to `end`, the start of the closing tag's line; undefined when they are no table: no row, or too many columns.
+ * @param raw Where a pipe is text: the code and the tags in these lines, in order. None of them goes over a line break.
+ */
+export function readTable(text: string, start: number, end: number, raw: readonly Range[]): TableSource | undefined {
+  const source: TableSource = { header: false, aligns: [], rows: [] }
+  let isAcross = false
+  for (let lineStart = start, next = 0; lineStart < end;) {
+    const lineEnd = text.indexOf("\n", lineStart)
+    const line = { start: lineStart, end: lineEnd }
+    lineStart = lineEnd + 1
+    while (next < raw.length && raw[next]!.end <= line.start) {
+      next++
+    }
+
+    const cells = readCells(text, line, raw, next)
+    if (!cells) {
+      return undefined
+    }
+
+    if (cells.length === 1 && cells[0]!.start === cells[0]!.end && !text.slice(line.start, line.end).includes("|")) {
+      continue
+    }
+
+    const aligns = readRuler(text, line)
+    if (!aligns) {
+      source.rows.push({ ...line, line: isAcross && source.rows.length > (source.header ? 1 : 0), cells })
+      isAcross = false
+    } else if (!source.ruler && source.rows.length <= 1) {
+      source.header = source.rows.length === 1
+      source.aligns = aligns
+      source.ruler = line
+    } else {
+      isAcross = true
+    }
+  }
+
+  return source.rows.length === 0 ? undefined : source
+}
+// #endregion
+
+// #region Calculating
+// The sign of a currency: spelled out, because the Unicode classes differ between JavaScript and .NET
+const CURRENCY = String.raw`[$\u00A2-\u00A5\u0E3F\u20A0-\u20CF\uFF04\uFFE0\uFFE1\uFFE5\uFFE6]`
+const SIGN = String.raw`[-+\u2212]?`
+const SPACE = String.raw`[ \t\u00A0\u2009\u202F]`
+// What a unit doesn't start with: a digit, a space or a punctuation mark. So "12.29." and "5-6" aren't numbers with a unit.
+const UNIT_START = String.raw`[^\d \t\u00A0\u2009\u202F.,:;!?+*/=<>()[\]|\\_~^#&\u2010-\u2015\u2212-]`
+const UNIT_PART = String.raw`[^\d \t\u00A0\u2009\u202F]`
+// One word, with digits only in square and cubic measures: "2x5" isn't 2
+const UNIT = `(?:${UNIT_START}${UNIT_PART}{0,9}|(?:${UNIT_START}${UNIT_PART}{0,6})?[kcdm]?m[23])`
+
+// A number as people write it: a point or a comma before the decimals, spaces between thousands, a currency or a unit, and a sign on either side of the currency
+const NUMBER = new RegExp(String.raw`^(?:(${SIGN})${CURRENCY}${SPACE}?)?(${SIGN})((?:\d{1,3}(?:${SPACE}\d{3})+|\d+)(?:[.,]\d+)?|[.,]\d+)${SPACE}*${UNIT}?$`)
+const STARTS_AS_NUMBER = new RegExp(String.raw`^(?:${SIGN}${CURRENCY}${SPACE}?)?${SIGN}[.,]?\d`)
+// Dates, times and ordinals ("29. december", "1.") are text
+const DATE_OR_TIME = /^(?:\d{1,4}([-./]) ?\d{1,2}\1 ?\d{1,4}(?!\d)|\d{1,2}\. ?\d{1,2}\.(?!\d)|\d{1,2}:\d{2}(?!\d)|\d+\.(?: ?[^\d ]|$))/
+
+/**
+ * The number that a cell's text stands for; undefined when it isn't one.
+ */
+export function readNumber(text: string): number | undefined {
+  const match = NUMBER.exec(text)
+  if (!match || (match[1] && match[2])) {
+    return undefined
+  }
+
+  const sign = match[1] || match[2]
+  const value = Number(match[3]!.replaceAll(/[^\d.,]/g, "").replace(",", "."))
+  // Adding zero turns -0 into 0
+  return (sign === "" || sign === "+" ? value : -value) + 0
+}
+
+interface CellValue {
+  text: string
+  // A calculation in it failed
+  failed: boolean
+  number?: number
+}
+
+// Lower case one character at a time, as the C# port does it
+function foldName(name: string): string {
+  return name.replaceAll(/[A-Z\u0080-\uFFFF]/g, char => {
+    const lower = char.toLowerCase()
+    return lower.length === 1 ? lower : char
+  })
+}
+
+/**
+ * The results of the calculations in a table's cells, by their runs; undefined for one that fails.
+ * - `[Price]` is the row's cell in the column with that header, and `[2]` the one in the second column. An empty cell is 0.
+ * - `above` and `left` are the numbers above the cell, up to the next line across, or left of it. Text is left out; something that looks like a number but can't be read as one fails.
+ */
+export function calculateTable(table: FormatTable, variables: CalcVariables): Map<FormatRun, number | undefined> {
+  const results = new Map<FormatRun, number | undefined>()
+  const columns = table.rows.reduce((most, row) => Math.max(most, row.cells.length), 0)
+  const firstRow = table.header ? 1 : 0
+
+  // The first of two columns with the same name counts
+  const names = new Map<string, number>()
+  for (const [column, cell] of (table.header ? table.rows[0]!.cells : []).entries()) {
+    const name = foldName(trimSpaces(cell.map(run => run.tick === undefined ? run.text : "").join("")))
+    if (name !== "" && !names.has(name)) {
+      names.set(name, column)
+    }
+  }
+
+  // The numbers of each column from the last line across up to the row `next`, and whether one of the cells can't be read
+  const columnsAbove: { next: number, numbers: number[], failed: boolean }[] = []
+
+  // Null while a cell is being calculated: one that needs its own result fails
+  const values = table.rows.map((): (CellValue | null | undefined)[] => [])
+
+  function valueOf(row: number, column: number): CellValue | null {
+    const known = values[row]![column]
+    if (known !== undefined) {
+      return known
+    }
+
+    values[row]![column] = null
+    const ranges = new Map<CalcRange, readonly number[] | undefined>()
+    const cells = {
+      cell: (name: string) => numberOf(row, name),
+      range: (range: CalcRange) => {
+        if (!ranges.has(range)) {
+          ranges.set(range, range === "above" ? numbersAbove(row, column) : numbersLeft(row, column))
+        }
+
+        return ranges.get(range)
+      }
+    }
+
+    let text = ""
+    let failed = false
+    for (const run of table.rows[row]!.cells[column] ?? []) {
+      if (run.calc === undefined) {
+        text += run.tick === undefined ? run.text : ""
+        continue
+      }
+
+      const result = calculate(run.calc, variables, cells)
+      results.set(run, result)
+      failed ||= result === undefined && run.fallback === undefined
+      text += result === undefined ? run.fallback ?? "" : formatNumber(result, ".", 10)
+    }
+
+    text = trimSpaces(text)
+    return values[row]![column] = { text, failed, number: failed ? undefined : readNumber(text) }
+  }
+
+  function numberOf(row: number, name: string): number | undefined {
+    const column = names.get(foldName(name)) ?? (/^\d{1,2}$/.test(name) ? Number(name) - 1 : -1)
+    if (column < 0 || column >= columns) {
+      return undefined
+    }
+
+    const value = valueOf(row, column)
+    return value && !value.failed && value.text === "" ? 0 : value?.number
+  }
+
+  // Adds the cell's number, if it has one; false when it should have one but can't be read
+  function collect(numbers: number[], row: number, column: number): boolean {
+    const value = valueOf(row, column)
+    if (value?.number === undefined) {
+      return value !== null && !value.failed && (!STARTS_AS_NUMBER.test(value.text) || DATE_OR_TIME.test(value.text))
+    }
+
+    numbers.push(value.number)
+    return true
+  }
+
+  // The rows above are done, so each column is read once from the top: thousands of totals below each other would take seconds otherwise
+  function numbersAbove(row: number, column: number): readonly number[] | undefined {
+    const above = columnsAbove[column] ??= { next: firstRow, numbers: [], failed: false }
+    for (; above.next < row; above.next++) {
+      if (table.rows[above.next]!.line) {
+        above.numbers = []
+        above.failed = false
+      }
+
+      above.failed = !collect(above.numbers, above.next, column) || above.failed
+    }
+
+    return above.failed ? undefined : above.numbers
+  }
+
+  function numbersLeft(row: number, column: number): number[] | undefined {
+    const numbers: number[] = []
+    for (let index = 0; index < column; index++) {
+      if (!collect(numbers, row, index)) {
+        return undefined
+      }
+    }
+
+    return numbers
+  }
+
+  // From the top, so the cells above are done and nothing nests deeper than a row
+  for (const [row, { cells }] of table.rows.entries()) {
+    for (const [column, cell] of cells.entries()) {
+      if (cell.some(run => run.calc !== undefined)) {
+        valueOf(row, column)
+      }
+    }
+  }
+
+  return results
+}
+// #endregion

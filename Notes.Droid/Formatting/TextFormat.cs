@@ -35,6 +35,7 @@ public sealed record SliderDefinition(string Name, double Min, double Value, dou
 ///     A separator line is a run of its own, with its hyphens as the text and no look.
 ///     A code block's text is its lines, without the line breaks after its opening tag and before its closing one.
 ///     A slider is a run of its own, with its label as the text and no look. A calculation is a run of its own with empty text, in the look around it.
+///     A tick box is a run of its own with the text "[ ]" or "[x]", in the look around it. A table is a run of its own with empty text and no look.
 /// </summary>
 public sealed record FormatRun
 {
@@ -67,6 +68,11 @@ public sealed record FormatRun
     // The text a calculation shows when it fails, when its tag was closed
     public string? Fallback { get; init; }
 
+    // A tick box: where its "[" is in the text
+    public int? Tick { get; init; }
+
+    public FormatTable? Table { get; init; }
+
     // The address the text opens
     public string? Link { get; init; }
 
@@ -76,7 +82,7 @@ public sealed record FormatRun
     // The site a link opens, which AddHosts puts after its text
     public bool Host { get; init; }
 
-    // Separators, code blocks, sliders, calculations and mismatched links never join their neighbours
+    // Separators, code blocks, sliders, calculations, tick boxes, tables and mismatched links never join their neighbours
     public bool HasSameStyle(FormatRun other)
         => !Separator
         && !other.Separator
@@ -88,6 +94,10 @@ public sealed record FormatRun
         && other.Slider is null
         && Calc is null
         && other.Calc is null
+        && Tick is null
+        && other.Tick is null
+        && Table is null
+        && other.Table is null
         && Code != FormatCode.Block
         && Code == other.Code
         && Bold == other.Bold
@@ -107,6 +117,9 @@ public sealed record FormatRun
 ///     the command before it, ends the slider's label or the text shown when the calculation fails; the tags between are text, as in code.
 ///     A link (<c>${link:address}</c>) shows its text and opens its address. Its text may be formatted, but holds no slider, calculation, code block or other link. A plain
 ///     address is a link too, except in code and in a link's text. A link whose text names another site than its address (<see cref="LinkHost" />) loses its text.
+///     <c>[ ]</c> and <c>[x]</c> are tick boxes, except in code, in an address and in a link's text. A backslash before one of the brackets shows them as text.
+///     A table is the lines between <c>${table}</c> and <c>${/table}</c>, each alone on its line (<see cref="TableFormat" />). Its cells hold formats, which may run over several of
+///     them, but no slider or code block, and a link stays within its cell. It may have options, <c>${table:rows/wrap/sortable}</c>.
 ///     A port of the SPA's <c>Notes.Client/src/utils/textFormat.ts</c>: both are checked against <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
 public static partial class TextFormat
@@ -137,7 +150,8 @@ public static partial class TextFormat
         ["link"]      = Command.Link,
         ["slider"]    = Command.Slider,
         ["calc"]      = Command.Calc,
-        ["calculate"] = Command.Calc
+        ["calculate"] = Command.Calc,
+        ["table"]     = Command.Table
     };
 
     // A slider's numbers stay below this, so their decimals are exact
@@ -172,86 +186,91 @@ public static partial class TextFormat
         => line.Length >= 3 && !line.AsSpan().ContainsAnyExcept('-');
 
     /// <summary>
-    ///     The text as runs of one look each, without the tags that pair up, and with each separator line, slider and calculation as a run of its own.
-    ///     Text without tags and separators is one run; empty text has none.
+    ///     The text as runs of one look each, without the tags that pair up, and with each separator line, slider, calculation, tick box and table as a run of its own.
+    ///     Text without any of them is one run; empty text has none.
     /// </summary>
     public static List<FormatRun> Parse(string text)
     {
-        var pairs = FindPairs(text);
-        var codes = pairs.Where(pair => pair.Command == Command.Code).ToList();
+        var (pairs, tables) = FindPairs(text);
+        var codes = pairs.Where(pair => pair.Command == Command.Code).Select(pair => (pair.OpenEnd, pair.CloseStart)).ToList();
 
-        // Hyphens inside code are text
-        var separators = FindSeparators(text).Where(line => !codes.Any(code => code.OpenEnd <= line.Start && line.End <= code.CloseStart)).ToList();
-        if (pairs.Count == 0 && separators.Count == 0 && !LinkHost.MayHaveAddress(text))
+        // Hyphens inside code are text, and those inside a table belong to it
+        var separators = LinesOutside(LinesOutside(FindSeparators(text), codes), tables.ConvertAll(table => (table.Start, table.End)));
+        if (pairs.Count == 0 && tables.Count == 0 && separators.Count == 0 && !LinkHost.MayHaveAddress(text) && !TickPattern().IsMatch(text))
             return text.Length == 0
                        ? []
                        : [new() { Text = text }];
 
-        // A code block's tags take the line breaks inside the block with them; a slider or a calculation is one stretch
-        var tags = pairs.SelectMany(pair =>
-                         {
-                             if (pair.IsValue)
-                                 return new[] { (Start: pair.OpenStart, End: pair.CloseEnd, Pair: pair, Kind: SweepKind.Value) };
-
-                             var lineBreak = pair.Block
-                                                 ? 1
-                                                 : 0;
-
-                             return new[] { (Start: pair.OpenStart, End: pair.OpenEnd + lineBreak, Pair: pair, Kind: SweepKind.Opening), (Start: pair.CloseStart - lineBreak, End: pair.CloseEnd, Pair: pair, Kind: SweepKind.Closing) };
-                         })
-                        .OrderBy(tag => tag.Start)
-                        .ToList();
-
-        var runs   = new List<FormatRun>();
+        var runs   = new RunList();
         var active = new List<Pair>();
 
-        // The link pair of each run, or an object of its own for a plain address: runs of two links never join
-        var links = new List<object?>();
+        // Where the next runs go: the text's own, or those of the table's cell the sweep is in
+        var target = runs;
 
-        void AddRun(FormatRun run, object? link)
+        // The look and the link of the active pairs, until one of them changes
+        (FormatRun Style, Pair? Link)? current = null;
+
+        // Text outside code and addresses: its tick boxes, which a link's text shows as typed, and what backslashes stand before
+        void AddTicks(int start, int end, FormatRun style, Pair? link)
         {
-            if (run.Text.Length == 0 && run.Calc is null && run.Slider is null)
-                return;
-
-            if (runs.Count > 0 && links[^1] == link && runs[^1].HasSameStyle(run))
+            var part     = text[start..end];
+            var position = 0;
+            foreach (Match match in (target == runs
+                                         ? TickPattern()
+                                         : TickOrPipePattern()).Matches(part))
             {
-                runs[^1] = runs[^1] with { Text = runs[^1].Text + run.Text };
-                return;
+                target.Add(style with { Text = part[position..match.Index] }, link);
+                var mark = match.Groups[2].Value;
+                if (mark.Length == 0)
+                    target.Add(style with { Text = "|" }, link);
+                else if (link is not null || match.Groups[1].Length > 0 || match.Groups[3].Length > 0)
+                    target.Add(style with { Text = $"[{mark}]" }, link);
+                else
+                    target.Add(style with
+                               {
+                                   Text = mark == " "
+                                              ? "[ ]"
+                                              : "[x]",
+                                   Tick = start + match.Index
+                               },
+                               null);
+
+                position = match.Index + match.Length;
             }
 
-            runs.Add(run);
-            links.Add(link);
+            target.Add(style with { Text = part[position..] }, link);
         }
 
         // Plain addresses are links of their own, except in code and in a link's text
         void AddText(int start, int end)
         {
-            if (start == end)
+            if (start >= end)
                 return;
 
-            var part = StyleOf(active, text[start..end]);
-            var link = active.FindLast(pair => pair.Command == Command.Link);
-            if (link is null && part.Code == FormatCode.None)
+            var (style, link) = current ??= (StyleOf(active, ""), active.FindLast(pair => pair.Command == Command.Link));
+            if (style.Code != FormatCode.None)
             {
-                var position = 0;
-                foreach (var (addressStart, addressEnd) in LinkHost.FindAddresses(part.Text))
-                {
-                    var address = part.Text[addressStart..addressEnd];
-                    AddRun(part with { Text = part.Text[position..addressStart] }, null);
-                    AddRun(part with
-                           {
-                               Text = address,
-                               Link = address
-                           },
-                           new());
-
-                    position = addressEnd;
-                }
-
-                part = part with { Text = part.Text[position..] };
+                target.Add(style with { Text = text[start..end] }, link);
+                return;
             }
 
-            AddRun(part, link);
+            var position = start;
+            if (link is null)
+                foreach (var (addressStart, addressEnd) in LinkHost.FindAddresses(text[start..end]))
+                {
+                    var address = text[(start + addressStart)..(start + addressEnd)];
+                    AddTicks(position, start + addressStart, style, null);
+                    target.Add(style with
+                               {
+                                   Text = address,
+                                   Link = address
+                               },
+                               new());
+
+                    position = start + addressEnd;
+                }
+
+            AddTicks(position, end, style, link);
         }
 
         // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
@@ -263,12 +282,12 @@ public static partial class TextFormat
             {
                 var (separatorStart, separatorEnd) = separators[nextSeparator];
                 AddText(start, separatorStart);
-                AddRun(new()
-                       {
-                           Text      = text[separatorStart..separatorEnd],
-                           Separator = true
-                       },
-                       null);
+                target.Add(new()
+                           {
+                               Text      = text[separatorStart..separatorEnd],
+                               Separator = true
+                           },
+                           null);
 
                 start = separatorEnd;
             }
@@ -280,53 +299,128 @@ public static partial class TextFormat
         void AddValue(Pair pair)
         {
             var inner = text[pair.OpenEnd..pair.CloseStart];
-            AddRun(pair.Slider is {} slider
-                       ? new()
-                       {
-                           Text   = inner,
-                           Slider = slider
-                       }
-                       : StyleOf(active, "") with
-                       {
-                           Calc = pair.Calc,
-                           Fallback = pair.CloseEnd > pair.OpenEnd
-                                          ? inner
-                                          : null
-                       },
-                   null);
+            target.Add(pair.Slider is {} slider
+                           ? new()
+                           {
+                               Text   = inner,
+                               Slider = slider
+                           }
+                           : StyleOf(active, "") with
+                           {
+                               Calc = pair.Calc,
+                               Fallback = pair.CloseEnd > pair.OpenEnd
+                                              ? inner
+                                              : null
+                           },
+                       null);
+        }
+
+        // What the sweep passes: a tag, a slider or a calculation, or what is between two cells of a table
+        var steps = new List<(int Start, int End, Action Pass)>();
+        foreach (var pair in pairs)
+        {
+            if (pair.IsValue)
+            {
+                steps.Add((pair.OpenStart, pair.CloseEnd, () => AddValue(pair)));
+                continue;
+            }
+
+            // A code block's tags take the line breaks inside the block with them
+            var lineBreak = pair.Block
+                                ? 1
+                                : 0;
+
+            steps.Add((pair.OpenStart, pair.OpenEnd + lineBreak, () =>
+                                                                 {
+                                                                     active.Add(pair);
+                                                                     current = null;
+                                                                 }));
+
+            steps.Add((pair.CloseStart - lineBreak, pair.CloseEnd, () =>
+                                                                   {
+                                                                       active.RemoveAt(active.LastIndexOf(pair));
+                                                                       current = null;
+                                                                   }));
+        }
+
+        // Everything in a table that isn't in a cell is passed over: its tags, the pipes with the spaces around them, and the lines of hyphens
+        var cellRuns = new List<RunList>();
+        foreach (var place in tables)
+        {
+            var table = new FormatTable(place.Options, place.Source.Header, place.Source.Aligns, []);
+            var from  = place.Start;
+            var first = true;
+            foreach (var row in place.Source.Rows)
+            {
+                var cells = new List<List<FormatRun>>();
+                table.Rows.Add(new(row.Line, cells));
+                foreach (var (start, end) in row.Cells)
+                {
+                    var cell   = new RunList();
+                    var enters = first;
+                    steps.Add((from, start, () =>
+                                            {
+                                                if (enters)
+                                                    runs.Add(new()
+                                                             {
+                                                                 Text  = "",
+                                                                 Table = table
+                                                             },
+                                                             null);
+
+                                                target = cell;
+                                            }));
+
+                    cells.Add(cell.Runs);
+                    cellRuns.Add(cell);
+                    from  = end;
+                    first = false;
+                }
+            }
+
+            steps.Add((from, place.End, () => target = runs));
         }
 
         var position = 0;
-        foreach (var (start, end, pair, kind) in tags)
+        foreach (var (start, end, pass) in steps.OrderBy(step => step.Start))
         {
             Add(position, start);
-            switch (kind)
-            {
-                case SweepKind.Opening:
-                    active.Add(pair);
-                    break;
-                case SweepKind.Closing:
-                    active.RemoveAt(active.LastIndexOf(pair));
-                    break;
-                case SweepKind.Value:
-                    AddValue(pair);
-                    break;
-            }
-
+            pass();
             position = end;
         }
 
         Add(position, text.Length);
-        return pairs.Exists(pair => pair.Command == Command.Link)
-                   ? HideMismatches(runs, links)
-                   : runs;
+        if (!pairs.Exists(pair => pair.Command == Command.Link))
+            return runs.Runs;
+
+        foreach (var cell in cellRuns.Where(cell => cell.Links.Exists(link => link is not null)))
+        {
+            var shown = HideMismatches(cell.Runs, cell.Links);
+            cell.Runs.Clear();
+            cell.Runs.AddRange(shown);
+        }
+
+        return HideMismatches(runs.Runs, runs.Links);
+    }
+
+    // The lines that aren't in one of the ranges; both are in order
+    private static List<(int Start, int End)> LinesOutside(List<(int Start, int End)> lines, List<(int Start, int End)> ranges)
+    {
+        var next = 0;
+        return lines.FindAll(line =>
+        {
+            while (next < ranges.Count && ranges[next].End < line.End)
+                next++;
+
+            return next == ranges.Count || line.Start < ranges[next].Start;
+        });
     }
 
     // The runs, with one empty run in place of a link whose text names another site than its address. A plain address always names its own.
     private static List<FormatRun> HideMismatches(List<FormatRun> runs, List<object?> links)
     {
         // What the runs show together: a link's text may be only a part of an address. A calculation counts as a digit, whatever it shows.
-        var texts = runs.Select(run => run.Separator || run.Slider is not null
+        var texts = runs.Select(run => run.Separator || run.Slider is not null || run.Table is not null
                                            ? "\n"
                                            : run.Calc is not null
                                                ? "0"
@@ -531,7 +625,7 @@ public static partial class TextFormat
             if (!text.Contains("${slider", StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            foreach (var pair in FindPairs(text))
+            foreach (var pair in FindPairs(text).Pairs)
                 if (pair.Slider is {} slider)
                     sliders.TryAdd(slider.Name, slider);
         }
@@ -669,12 +763,16 @@ public static partial class TextFormat
         return next;
     }
 
-    // The tags that pair up, ordered by their opening tags. A code pair's text is raw, so the tags inside it pair with nothing.
-    private static List<Pair> FindPairs(string text)
+    // The tags that pair up, ordered by their opening tags, and the tables, whose tags aren't among them. A code pair's text is raw, so the tags inside it pair with nothing.
+    private static (List<Pair> Pairs, List<TablePlace> Tables) FindPairs(string text)
     {
         var pairs = new List<Pair>();
         if (!text.Contains("${", StringComparison.Ordinal))
-            return pairs;
+            return (pairs, []);
+
+        // The lines of the tables' tags. A closing one ends the latest open table, so tables don't nest.
+        var tableTags = new List<TableTags>();
+        (TableOptions Options, int Start, int End)? openTable = null;
 
         var open     = new Dictionary<Command, Stack<Tag>>();
         var tags     = ReadTags(text).ToList();
@@ -735,6 +833,22 @@ public static partial class TextFormat
                 continue;
             }
 
+            if (tag.Command == Command.Table)
+            {
+                if (TableFormat.LineAround(text, tag.Start, tag.End) is not var (lineStart, lineEnd))
+                    continue;
+
+                if (tag.Table is {} options)
+                    openTable = (options, lineStart, lineEnd);
+                else if (openTable is {} opened)
+                {
+                    tableTags.Add(new(opened.Options, opened.Start, opened.End, lineStart, lineEnd));
+                    openTable = null;
+                }
+
+                continue;
+            }
+
             if (!open.TryGetValue(tag.Command, out var stack))
                 open[tag.Command] = stack = new();
 
@@ -750,13 +864,76 @@ public static partial class TextFormat
                               false));
         }
 
-        return DropInvalidLinks(text, pairs.OrderBy(pair => pair.OpenStart).ToList());
+        var sorted = pairs.OrderBy(pair => pair.OpenStart).ToList();
+        var (tables, sliders) = ReadTables(text, sorted, tableTags);
+        if (sliders.Count > 0)
+            sorted.RemoveAll(sliders.Contains);
+
+        return (DropInvalidLinks(text, sorted, tables), tables);
     }
 
-    // Without the link pairs that show nothing, or that hold a slider, a calculation, a code block or another link: their tags stay as text
-    private static List<Pair> DropInvalidLinks(string text, List<Pair> pairs)
+    // The tables between the tags, and the sliders inside them, which stay as text. Lines with code that runs over a line break are no table.
+    private static (List<TablePlace> Tables, HashSet<Pair> Sliders) ReadTables(string text, List<Pair> pairs, List<TableTags> tags)
+    {
+        var tables  = new List<TablePlace>();
+        var sliders = new HashSet<Pair>();
+        var next    = 0;
+        foreach (var (options, openStart, openEnd, closeStart, closeEnd) in tags)
+        {
+            while (next < pairs.Count && pairs[next].OpenStart < openEnd)
+                next++;
+
+            // Pipes in code, in calculations and in the tags themselves are text
+            var raw     = new List<(int Start, int End)>();
+            var inside  = new List<Pair>();
+            var isValid = true;
+            for (; next < pairs.Count && pairs[next].OpenStart < closeStart; next++)
+            {
+                var pair = pairs[next];
+                if (pair.Slider is not null)
+                    inside.Add(pair);
+                else if (pair.Command is Command.Code or Command.Calc)
+                {
+                    raw.Add((pair.OpenStart, pair.CloseEnd));
+                    isValid = isValid && !text.AsSpan(pair.OpenStart, pair.CloseEnd - pair.OpenStart).Contains('\n');
+                }
+                else
+                    raw.Add((pair.OpenStart, pair.OpenEnd));
+            }
+
+            if (!isValid || TableFormat.Read(text, openEnd + 1, closeStart, raw) is not {} source)
+                continue;
+
+            tables.Add(new(openStart, closeEnd, options, source));
+            sliders.UnionWith(inside);
+        }
+
+        return (tables, sliders);
+    }
+
+    // How many of the sorted places are at or before the position
+    private static int CountUpTo(List<int> places, int position)
+    {
+        var (low, high) = (0, places.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            if (places[middle] <= position)
+                low = middle + 1;
+            else
+                high = middle;
+        }
+
+        return low;
+    }
+
+    // Without the link pairs that show nothing, that hold a slider, a calculation, a code block or another link, or that leave their cell of a table: their tags stay as text
+    private static List<Pair> DropInvalidLinks(string text, List<Pair> pairs, List<TablePlace> tables)
     {
         var dropped = new HashSet<Pair>();
+
+        // Where the cells of the tables start, and the tables themselves start and end: a link never goes over one of these places
+        var borders = tables.SelectMany(table => table.Source.Rows.SelectMany(row => row.Cells.Select(cell => cell.Start)).Prepend(table.Start).Append(table.End)).ToList();
         var tags = pairs.SelectMany(pair => new[] { (Pair: pair, Opens: true, Start: pair.OpenStart, End: pair.OpenEnd), (Pair: pair, Opens: false, Start: pair.CloseStart, End: pair.CloseEnd) })
                         .OrderBy(tag => tag.Start)
                         .ToList();
@@ -767,6 +944,12 @@ public static partial class TextFormat
             var (pair, opens, _, _) = tags[index];
             if (pair.Command != Command.Link || !opens)
                 continue;
+
+            if (CountUpTo(borders, pair.OpenStart) != CountUpTo(borders, pair.CloseStart))
+            {
+                dropped.Add(pair);
+                continue;
+            }
 
             // The tags inside don't show. Formats closed inside the link may have been opened before it.
             var position = pair.OpenEnd;
@@ -808,7 +991,17 @@ public static partial class TextFormat
             string?           value    = null;
             SliderDefinition? slider   = null;
             string?           calc     = null;
-            if (closing || command is not (Command.Color or Command.Size or Command.Link or Command.Slider or Command.Calc))
+            TableOptions?     table    = null;
+            if (command == Command.Table && !closing)
+            {
+                table = TableFormat.ReadOptions(hasValue
+                                                    ? match.Groups[3].Value
+                                                    : null);
+
+                if (table is null)
+                    continue;
+            }
+            else if (closing || command is not (Command.Color or Command.Size or Command.Link or Command.Slider or Command.Calc))
             {
                 // Closing tags and the other commands take no value
                 if (hasValue)
@@ -827,7 +1020,7 @@ public static partial class TextFormat
             {
                 // Whether the expression can be calculated shows only when it is
                 calc = hasValue
-                           ? TrimSpaces(match.Groups[3].Value)
+                           ? Calc.TrimSpaces(match.Groups[3].Value)
                            : null;
 
                 if (string.IsNullOrEmpty(calc))
@@ -849,18 +1042,15 @@ public static partial class TextFormat
                              closing,
                              value,
                              slider,
-                             calc);
+                             calc,
+                             table);
         }
     }
-
-    // Spaces, tabs and no-break spaces around a value; spelled out, because trimming differs between JavaScript and .NET
-    private static string TrimSpaces(string value)
-        => value.Trim(' ', '\t', '\u00A0');
 
     // A slider's definition, "name/min/default/max[/step]"; null when it isn't valid
     private static SliderDefinition? ReadSlider(string value)
     {
-        var parts = value.Split('/').Select(TrimSpaces).ToList();
+        var parts = value.Split('/').Select(Calc.TrimSpaces).ToList();
         if (parts.Count is < 4 or > 5 || !SliderNamePattern().IsMatch(parts[0]) || !parts.Skip(1).All(part => SliderNumberPattern().IsMatch(part)))
             return null;
 
@@ -881,7 +1071,7 @@ public static partial class TextFormat
     {
         if (command == Command.Link)
         {
-            var address = TrimSpaces(value);
+            var address = Calc.TrimSpaces(value);
             return LinkHost.ReadHost(address) is null
                        ? null
                        : address;
@@ -905,6 +1095,13 @@ public static partial class TextFormat
     [GeneratedRegex(@"\$\{(/?)([A-Za-z]+)(?:[:=]([^{}\n]*))?\}")]
     private static partial Regex TagPattern();
 
+    // A tick box, or the text of one after a backslash; in a table's cell also a pipe after one
+    [GeneratedRegex(@"(\\?)\[([ xX])(\\?)\]")]
+    private static partial Regex TickPattern();
+
+    [GeneratedRegex(@"(\\?)\[([ xX])(\\?)\]|\\\|")]
+    private static partial Regex TickOrPipePattern();
+
     [GeneratedRegex("^[0-4]$")]
     private static partial Regex SizeValuePattern();
 
@@ -927,16 +1124,38 @@ public static partial class TextFormat
         Code,
         Link,
         Slider,
-        Calc
+        Calc,
+        Table
     }
 
-    // What Parse's sweep does at a place: opens or closes a pair, or puts a slider or a calculation
-    private enum SweepKind
+    // The runs of the text or of a table's cell, and each one's link pair, or an object of its own for a plain address: runs of two links never join
+    private sealed class RunList
     {
-        Opening,
-        Closing,
-        Value
+        public List<FormatRun> Runs { get; } = [];
+
+        public List<object?> Links { get; } = [];
+
+        public void Add(FormatRun run, object? link)
+        {
+            if (run.Text.Length == 0 && run.Calc is null && run.Slider is null && run.Table is null)
+                return;
+
+            if (Runs.Count > 0 && Links[^1] == link && Runs[^1].HasSameStyle(run))
+            {
+                Runs[^1] = Runs[^1] with { Text = Runs[^1].Text + run.Text };
+                return;
+            }
+
+            Runs.Add(run);
+            Links.Add(link);
+        }
     }
+
+    // The lines of a table's tags
+    private readonly record struct TableTags(TableOptions Options, int OpenStart, int OpenEnd, int CloseStart, int CloseEnd);
+
+    // A table in the text: from the start of its opening tag's line to the end of its closing tag's line
+    private sealed record TablePlace(int Start, int End, TableOptions Options, TableFormat.Source Source);
 
     private readonly record struct Tag
     (
@@ -946,7 +1165,8 @@ public static partial class TextFormat
         bool              Closing,
         string?           Value,
         SliderDefinition? Slider = null,
-        string?           Calc   = null
+        string?           Calc   = null,
+        TableOptions?     Table  = null
     );
 
     // A class, not a record: Parse finds the pair it closes by reference. A slider or a calculation without a closing tag has an empty close right after its opening tag.

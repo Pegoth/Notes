@@ -23,7 +23,7 @@ public class CalcTests
 
         var expected = testCase.GetProperty("result").GetString();
         var actual = Calc.Calculate(testCase.GetProperty("expression").GetString()!, variables) is {} value
-                         ? Calc.FormatNumber(value, ".")
+                         ? Calc.FormatResult(value, testCase.GetProperty("expression").GetString()!, ".", ",")
                          : null;
 
         Assert.Equal(expected, actual);
@@ -38,6 +38,12 @@ public class CalcTests
     [InlineData(2.5, ".", 0, "3")]
     public void FormatNumber_UsesTheSeparatorAndDigits(double value, string separator, int digits, string expected)
         => Assert.Equal(expected, Calc.FormatNumber(value, separator, digits));
+
+    [Theory]
+    [InlineData("x:#,##0.0", "1_234_567,9")]
+    [InlineData("x", "1234567,89")]
+    public void FormatResult_UsesTheSeparators(string calc, string expected)
+        => Assert.Equal(expected, Calc.FormatResult(1234567.891, calc, ",", "_"));
 
     private static JsonElement LoadCalculations()
     {

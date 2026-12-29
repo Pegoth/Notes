@@ -374,7 +374,282 @@
     { "name": "a calculation can't complete another site's name", "input": "bank${calc:1}${l:https://evil.com}.com${/l}", "runs": [{ "text": "bank" }, { "text": "", "calc": "1" }, { "text": "", "link": "https://evil.com", "mismatch": true }] },
     { "name": "an address before a link's text doesn't count when it doesn't touch it", "input": "bank.com: ${l:https://a.hu}here${/l}, (gethacked.com)", "runs": [{ "text": "bank.com: " }, { "text": "here", "link": "https://a.hu" }, { "text": ", (gethacked.com)" }] },
     { "name": "an address across two links is checked for each of them", "input": "x\u200B${l:https://a.hu}a.${/l}${l:https://b.hu}hu${/l} ${l:https://b.hu}b\u200B.hu${/l}", "runs": [{ "text": "x\u200B" }, { "text": "", "link": "https://a.hu", "mismatch": true }, { "text": "", "link": "https://b.hu", "mismatch": true }, { "text": " " }, { "text": "b\u200B.hu", "link": "https://b.hu" }] },
-    { "name": "an address across two links to its site fits both", "input": "${l:https://a.hu/1}a.${/l}${l:https://a.hu/2}hu${/l}", "runs": [{ "text": "a.", "link": "https://a.hu/1" }, { "text": "hu", "link": "https://a.hu/2" }] }
+    { "name": "an address across two links to its site fits both", "input": "${l:https://a.hu/1}a.${/l}${l:https://a.hu/2}hu${/l}", "runs": [{ "text": "a.", "link": "https://a.hu/1" }, { "text": "hu", "link": "https://a.hu/2" }] },
+    {
+      "name": "tick boxes",
+      "input": "[ ] Call\n[x] Buy [X] milk",
+      "runs": [
+        { "text": "[ ]", "tick": 0 },
+        { "text": " Call\n" },
+        { "text": "[x]", "tick": 9 },
+        { "text": " Buy " },
+        { "text": "[x]", "tick": 17 },
+        { "text": " milk" }
+      ]
+    },
+    { "name": "a tick box takes the look around it", "input": "${b}a[ ]b${/b}", "runs": [{ "text": "a", "bold": true }, { "text": "[ ]", "bold": true, "tick": 5 }, { "text": "b", "bold": true }] },
+    { "name": "a backslash before either bracket makes a tick box text", "input": "\\[ \\] \\[x] [X\\] \\[ ]", "runs": [{ "text": "[ ] [x] [X] [ ]" }] },
+    { "name": "other brackets and backslashes stay as typed", "input": "[] [  ] [y] \\[y\\] C:\\[old] \\\\ [ x]", "runs": [{ "text": "[] [  ] [y] \\[y\\] C:\\[old] \\\\ [ x]" }] },
+    { "name": "a second backslash stays", "input": "\\\\[ ]", "runs": [{ "text": "\\[ ]" }] },
+    { "name": "code shows brackets as typed", "input": "${code}[ ] \\[x\\]${/code} [x]", "runs": [{ "text": "[ ] \\[x\\]", "code": "inline" }, { "text": " " }, { "text": "[x]", "tick": 25 }] },
+    { "name": "a link's text has no tick boxes, but backslashes work", "input": "${l:https://a.hu}[ ] \\[x\\]${/l}", "runs": [{ "text": "[ ] [x]", "link": "https://a.hu" }] },
+    {
+      "name": "a plain address has no tick boxes",
+      "input": "https://a.hu/?a[x]=1 [x]",
+      "runs": [
+        { "text": "https://a.hu/?a[x]=1", "link": "https://a.hu/?a[x]=1" },
+        { "text": " " },
+        { "text": "[x]", "tick": 21 }
+      ]
+    },
+    {
+      "name": "a tick box after a slider and in a fallback",
+      "input": "${slider:x/1/2/3}[ ] a${/slider}[ ] ${calc:1/0}[x]${/calc}",
+      "runs": [
+        { "text": "[ ] a", "slider": { "name": "x", "min": 1, "value": 2, "max": 3, "step": 1 } },
+        { "text": "[ ]", "tick": 32 },
+        { "text": " " },
+        { "text": "", "calc": "1/0", "fallback": "[x]" }
+      ]
+    },
+    {
+      "name": "a table",
+      "input": "${table}\na|b\nc|d\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "a table with a header",
+      "input": "${table}\nItem | Qty\n--- | ---\nMilk | 2\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "Item" }], [{ "text": "Qty" }]] }, { "cells": [[{ "text": "Milk" }], [{ "text": "2" }]] }] } }
+      ]
+    },
+    {
+      "name": "the colons of the line below the header align the columns",
+      "input": "${table}\na|b|c|d\n:---|:---:|---:|---\n1|2|3|4\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": ["left", "center", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }], [{ "text": "c" }], [{ "text": "d" }]] }, { "cells": [[{ "text": "1" }], [{ "text": "2" }], [{ "text": "3" }], [{ "text": "4" }]] }] } }
+      ]
+    },
+    {
+      "name": "a line of hyphens first means no header",
+      "input": "${table}\n---|---:\na|b\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": ["left", "right"], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } }
+      ]
+    },
+    {
+      "name": "a later line of hyphens is a line across",
+      "input": "${table}\na|b\n---\nc|d\n---\n---\ne|f\n---\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }, { "line": true, "cells": [[{ "text": "e" }], [{ "text": "f" }]] }] } }
+      ]
+    },
+    {
+      "name": "a line of hyphens after the first one never aligns",
+      "input": "${table}\n---\na|b\n---|---:\nc|d\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "line": true, "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "shorter lines of hyphens and other characters are cells",
+      "input": "${table}\n--|--\n---|x\n- - -\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "--" }], [{ "text": "--" }]] }, { "cells": [[{ "text": "---" }], [{ "text": "x" }]] }, { "cells": [[{ "text": "- - -" }]] }] } }
+      ]
+    },
+    {
+      "name": "the options in any order and case",
+      "input": "${table:Stripes / WRAP/sortable}\na\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "stripes", "wrap": true, "sortable": true, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+      ]
+    },
+    {
+      "name": "the default options",
+      "input": "${table:scroll/grid}\na\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+      ]
+    },
+    {
+      "name": "options after an equals sign",
+      "input": "${table=rows}\na\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "rows", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } }
+      ]
+    },
+    { "name": "an unknown option leaves the tag as typed", "input": "${table:big}\na|b\n${/table}", "runs": [{ "text": "${table:big}\na|b\n${/table}" }] },
+    {
+      "name": "two options of one kind leave the tag as typed",
+      "input": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}",
+      "runs": [
+        { "text": "${table:wrap/scroll}\na\n${/table}\n${table:rows/rows}\na\n${/table}\n${table:sortable/sortable}\na\n${/table}" }
+      ]
+    },
+    {
+      "name": "an empty option leaves the tag as typed",
+      "input": "${table:}\na\n${/table}\n${table:rows/}\na\n${/table}",
+      "runs": [
+        { "text": "${table:}\na\n${/table}\n${table:rows/}\na\n${/table}" }
+      ]
+    },
+    {
+      "name": "the tags' lines may have spaces",
+      "input": "x\n  ${TABLE} \n a | b \n\t${/table}\u00A0\ny",
+      "runs": [
+        { "text": "x\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }] } },
+        { "text": "\ny" }
+      ]
+    },
+    { "name": "the tags need lines of their own", "input": "a ${table}\nb|c\n${/table}\n${table}\nd|e\n${/table} f", "runs": [{ "text": "a ${table}\nb|c\n${/table}\n${table}\nd|e\n${/table} f" }] },
+    {
+      "name": "pipes at both ends are a frame",
+      "input": "${table}\n| a | b |\n| | \n||\n|\n| c\nd |\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[]] }, { "cells": [[]] }, { "cells": [[], []] }, { "cells": [[], [{ "text": "c" }]] }, { "cells": [[{ "text": "d" }], []] }] } }
+      ]
+    },
+    {
+      "name": "a pipe after a backslash is text",
+      "input": "${table}\na\\|b | \\|\\\\| c\\d\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b" }], [{ "text": "|\\| c\\d" }]] }] } }
+      ]
+    },
+    { "name": "a pipe after a backslash outside a table stays as typed", "input": "a\\|b", "runs": [{ "text": "a\\|b" }] },
+    {
+      "name": "blank lines don't count",
+      "input": "${table}\n\na|b\n \t\nc|d\n\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }], [{ "text": "b" }]] }, { "cells": [[{ "text": "c" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "a table without rows stays as typed",
+      "input": "${table}\n\n${/table}\n${table}\n---\n${/table}",
+      "runs": [
+        { "text": "${table}\n\n${/table}\n${table}\n" },
+        { "text": "---", "separator": true },
+        { "text": "\n${/table}" }
+      ]
+    },
+    {
+      "name": "an unclosed table stays as typed, and the closing tag ends the latest one",
+      "input": "${table}\na\n${table}\nb\n${/table}\nc\n${/table}",
+      "runs": [
+        { "text": "${table}\na\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
+        { "text": "\nc\n${/table}" }
+      ]
+    },
+    {
+      "name": "two tables with text around them",
+      "input": "x\n${table}\na\n${/table}\n${table}\nb\n${/table}\ny",
+      "runs": [
+        { "text": "x\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "b" }]] }] } },
+        { "text": "\ny" }
+      ]
+    },
+    {
+      "name": "formats in cells",
+      "input": "${table}\n${b}a${/b} b|${c:red}c|d\ne${/c}|f\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "bold": true }, { "text": " b" }], [{ "text": "c", "color": "red" }], [{ "text": "d", "color": "red" }]] }, { "cells": [[{ "text": "e", "color": "red" }], [{ "text": "f" }]] }] } }
+      ]
+    },
+    {
+      "name": "a format from outside runs through a table",
+      "input": "${i}x\n${table}\na|b\n${/table}\ny${/i}",
+      "runs": [
+        { "text": "x\n", "italic": true },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a", "italic": true }], [{ "text": "b", "italic": true }]] }] } },
+        { "text": "\ny", "italic": true }
+      ]
+    },
+    {
+      "name": "pipes in code and calculations are text",
+      "input": "${table}\n${code}a|b${/code}|${calc:1/0}x|y${/calc}|${calc:1+1}\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a|b", "code": "inline" }], [{ "text": "", "calc": "1/0", "fallback": "x|y" }], [{ "text": "", "calc": "1+1" }]] }] } }
+      ]
+    },
+    {
+      "name": "pipes in a link's address are text",
+      "input": "${table}\n${l:https://a.hu/a|b}c${/l}|d\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "c", "link": "https://a.hu/a|b" }], [{ "text": "d" }]] }] } }
+      ]
+    },
+    {
+      "name": "code over several lines leaves the tags as typed",
+      "input": "${table}\na ${code}b\nc${/code}|d\n${/table}",
+      "runs": [
+        { "text": "${table}\na " },
+        { "text": "b\nc", "code": "inline" },
+        { "text": "|d\n${/table}" }
+      ]
+    },
+    { "name": "a table in code is text", "input": "${code}\n${table}\na|b\n${/table}\n${/code}", "runs": [{ "text": "${table}\na|b\n${/table}", "code": "block" }] },
+    {
+      "name": "a slider in a table stays as typed",
+      "input": "${table}\n${slider:x/1/2/3}a${/slider}|b\n${/table}\n${slider:y/1/2/3}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${slider:x/1/2/3}a${/slider}" }], [{ "text": "b" }]] }] } },
+        { "text": "\n" },
+        { "text": "", "slider": { "name": "y", "min": 1, "value": 2, "max": 3, "step": 1 } }
+      ]
+    },
+    {
+      "name": "a link stays within its cell",
+      "input": "${table}\n${l:https://a.hu}a|b${/l}|${l:https://a.hu}c${/l}\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "${l:" }, { "text": "https://a.hu", "link": "https://a.hu" }, { "text": "}a" }], [{ "text": "b${/l}" }], [{ "text": "c", "link": "https://a.hu" }]] }] } }
+      ]
+    },
+    {
+      "name": "a link that starts before a table stays as typed",
+      "input": "${l:https://a.hu}x\n${table}\na\n${/table}\n${/l}",
+      "runs": [
+        { "text": "${l:" },
+        { "text": "https://a.hu", "link": "https://a.hu" },
+        { "text": "}x\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "\n${/l}" }
+      ]
+    },
+    {
+      "name": "a link in a cell is checked for its site",
+      "input": "${table}\n${l:https://a.hu}b.hu${/l}|https://c.hu\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "", "link": "https://a.hu", "mismatch": true }], [{ "text": "https://c.hu", "link": "https://c.hu" }]] }] } }
+      ]
+    },
+    {
+      "name": "tick boxes in cells",
+      "input": "${table}\n[ ]|\\[x\\]\n[x] a [ ]|\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "[ ]", "tick": 9 }], [{ "text": "[x]" }]] }, { "cells": [[{ "text": "[x]", "tick": 19 }, { "text": " a " }, { "text": "[ ]", "tick": 25 }], []] }] } }
+      ]
+    },
+    {
+      "name": "separators around a table, and hyphens in it",
+      "input": "---\n${table}\na\n---\n${/table}\n---",
+      "runs": [
+        { "text": "---", "separator": true },
+        { "text": "\n" },
+        { "text": "", "table": { "look": "grid", "wrap": false, "sortable": false, "header": true, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }] } },
+        { "text": "\n" },
+        { "text": "---", "separator": true }
+      ]
+    }
   ],
   "linkTexts": [
     { "link": "https://longassshit.example.com/somelongassurliwanttohide", "text": "Click here", "fits": true },
@@ -498,6 +773,95 @@
     { "expression": "(-8) ^ (1/3)", "result": null },
     { "expression": "10 ^ 400", "result": null },
     { "expression": "10 ^ 15", "result": null },
-    { "expression": "1 ÷ 2", "result": null }
+    { "expression": "1 ÷ 2", "result": null },
+    { "expression": "1234.5:0.00", "result": "1234.50" },
+    { "expression": "1234.5 : 0.## ", "result": "1234.5" },
+    { "expression": "1234.5:#,##0.00", "result": "1,234.50" },
+    { "expression": "1234567.891:#,##0", "result": "1,234,568" },
+    { "expression": "-1234.5:#,##0.0", "result": "-1,234.5" },
+    { "expression": "999.5:#,##0", "result": "1,000" },
+    { "expression": "7:000", "result": "007" },
+    { "expression": "7:0,000", "result": "0,007" },
+    { "expression": "1/3:0.0###", "result": "0.3333" },
+    { "expression": "2:0.0###", "result": "2.0" },
+    { "expression": "0:#.##", "result": "" },
+    { "expression": "0.5:#.00", "result": ".50" },
+    { "expression": "1.005:0.00", "result": "1.01" },
+    { "expression": "-0.001:0.00", "result": "0.00" },
+    { "expression": "x*2:0.0", "variables": { "x": 1.25 }, "result": "2.5" },
+    { "expression": "999999999999:#,##0", "result": "999,999,999,999" },
+    { "expression": "1/3:0.0000000000", "result": "0.3333333333" },
+    { "expression": "1:", "result": null },
+    { "expression": "1:x", "result": null },
+    { "expression": "1:0.", "result": null },
+    { "expression": "1:0:0", "result": null },
+    { "expression": "1:0#", "result": null },
+    { "expression": "1:0.#0", "result": null },
+    { "expression": "1:,0", "result": null },
+    { "expression": "1:0,", "result": null },
+    { "expression": "1:0.00000000000", "result": null },
+    { "expression": "1:0000000000000000", "result": null },
+    { "expression": ":0", "result": null },
+    { "expression": "sum(1, 2, 3.5)", "result": "6.5" },
+    { "expression": "AVG(1, 2)", "result": "1.5" },
+    { "expression": "count(5, 6, 7)", "result": "3" },
+    { "expression": "sum()", "result": null },
+    { "expression": "sum", "result": null },
+    { "expression": "[1]", "result": null },
+    { "expression": "[1", "result": null },
+    { "expression": "sum(above)", "result": null },
+    { "expression": "sum(above)", "variables": { "above": 4 }, "result": "4" }
+  ],
+  "tables": [
+    {
+      "name": "cells by the header",
+      "input": "${table}\nQty | Price | Total\n---\n2 | 450 | ${calc:[Qty]*[Price]}\n1.5 | 1000 | ${calc:[ qty ] * [PRICE]:0.00}\n${/table}",
+      "results": ["900", "1500.00"]
+    },
+    { "name": "cells by the number of the column", "input": "${table}\n2 | 3 | ${calc:[1]*[2]} | ${calc:[3]+1} | ${calc:[5]} | ${calc:[0]}\n${/table}", "results": ["6", "7", null, null] },
+    { "name": "a header that is a number comes first", "input": "${table}\n2|1\n---\n10|20\n${calc:[1]}|5\n7|${calc:[2]}\n${/table}", "results": ["5", "7"] },
+    {
+      "name": "the first of two headers counts, and a header is found without its formats",
+      "input": "${table}\n${b}Á${/b}r|ár|[ ] x\n---\n1|2|3\n1|2|${calc:[ÁR]}\n${calc:[X]}|2|4\n${/table}",
+      "results": ["1", "4"]
+    },
+    {
+      "name": "numbers with units, currencies and separators",
+      "input": "${table}\n1 250,50 Ft|€ 3.5|-$2|$ -2|+4%|\u22125 °C|.5|3 m2|1\u00A0000 000|2x\n${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}\n${/table}",
+      "results": ["1250.5", "3.5", "-2", "-2", "4", "-5", "0.5", "3", "1000000", "2"]
+    },
+    {
+      "name": "text, dates and times aren't summed",
+      "input": "${table}\na\n\n2026-12-29\n29.12.2026\n2026. 12. 29.\n10:30\n1.\n29. december\n12.29.\n5\n${calc:sum(above)} \n${calc:count(above)}\n${/table}",
+      "results": ["5", "2"]
+    },
+    {
+      "name": "a number that can't be read fails",
+      "input": "${table}\n1,234.50|2x5|5-6|1 2|-$-2|1e3|5!\n${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}\n${/table}",
+      "results": [null, null, null, null, null, null, null]
+    },
+    { "name": "above ends at the line across", "input": "${table}\nQty\n---\n1\n2\n---\n${calc:sum(above)}\n4\n${calc:sum(above)}\n${/table}", "results": ["3", "7"] },
+    { "name": "left", "input": "${table}\na|1|2|${calc:sum(left)}|${calc:avg(left)}|${calc:max(left)}|${calc:min(left)}|${calc:count(left)}\n${/table}", "results": ["3", "2", "3", "1", "6"] },
+    {
+      "name": "nothing above",
+      "input": "${table}\n${calc:sum(above)}|${calc:count(above)}|${calc:avg(above)}|${calc:min(above)}|${calc:max(above)}\n${/table}",
+      "results": ["0", "0", null, null, null]
+    },
+    { "name": "an empty cell is 0 for a name, and none for a range", "input": "${table}\nA|B\n---\n|${calc:[A]+1}\n4|5\n${calc:avg(above)}|\n${/table}", "results": ["1", "4"] },
+    { "name": "a cell with text fails for a name", "input": "${table}\nA|B\n---\nx|${calc:[A]}\n5|${calc:[C]}\n${/table}", "results": [null, null] },
+    { "name": "cells that need each other fail", "input": "${table}\n${calc:[2]}|${calc:[1]}|${calc:[3]}|${calc:sum(left)}\n${/table}", "results": [null, null, null, null] },
+    { "name": "a result is used with its decimals, not as shown", "input": "${table}\n${calc:1/3:0}|${calc:[1]*3}|${calc:2/3:0.0} kg|${calc:[3]*3}\n${/table}", "results": ["0", "1", "0.7", "2"] },
+    {
+      "name": "a failed calculation fails those that use it, a fallback is used",
+      "input": "${table}\n${calc:1/0}|${calc:1/0}7${/calc}|${calc:1/0}x${/calc}\n${calc:sum(above)}|${calc:sum(above)}|${calc:sum(above)}\n${/table}",
+      "results": [null, null, null, null, "7", "0"]
+    },
+    { "name": "sliders, formats and tick boxes", "input": "${table}\n[x] ${b}4${/b} kg|${calc:[1]*x}|${calc:sum(left):0.0}\n${/table}", "variables": { "x": 2.5 }, "results": ["10", "14.0"] },
+    {
+      "name": "above and left are variables elsewhere",
+      "input": "${table}\n1\n${calc:above+1}|${calc:sum(above, 1)}|${calc:abs(left)}\n${/table}",
+      "variables": { "above": 5, "left": -2 },
+      "results": ["6", "6", "2"]
+    }
   ]
 }
