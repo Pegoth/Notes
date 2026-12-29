@@ -10,7 +10,7 @@
 | 3 Merging | Done |
 | 4 Table button and dialog | Done, in one commit with part 5: checked at desktop and phone width, in texts and in entries |
 | 5 Grid in the editor | Done: checked with keys, pasting, formats, undo, changes from elsewhere, and the setting off; the emulator's keyboard is still to check |
-| 6 Help | Next |
+| 6 Help | Done: every link of the list checked, also at phone width and in Hungarian |
 | 7 Widgets | Next |
 | 8 AI apps, docs and images | Next |
 
