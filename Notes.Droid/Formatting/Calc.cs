@@ -1,12 +1,38 @@
 using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Notes.Droid.Formatting;
 
+public enum CalcRange
+{
+    Above,
+    Left
+}
+
+/// <summary>
+///     What a calculation in a cell of a table can use of the other cells.
+/// </summary>
+public interface ICalcCells
+{
+    /// <summary>
+    ///     The number in the row's cell of a column, named by its header or its number; null when there is none.
+    /// </summary>
+    double? Cell(string name);
+
+    /// <summary>
+    ///     The numbers above or left of the cell; null when one can't be read.
+    /// </summary>
+    List<double>? Range(CalcRange range);
+}
+
 /// <summary>
 ///     The math of <c>${calc:…}</c> tags: numbers with a decimal point, the variables of the note's sliders, + - * / ^, parentheses and a few functions.
+///     In a table, <c>[Name]</c> is a cell of the row and <c>sum(above)</c> or <c>sum(left)</c> takes the cells above or left of it. A number format may follow after a colon:
+///     <c>${calc:x/3:0.00}</c>.
 ///     A port of the SPA's <c>Notes.Client/src/utils/calc.ts</c>: both are checked against the calculations in <c>textFormat.cases.json</c> (<c>Notes.API.Tests</c> links this file).
 /// </summary>
-public static class Calc
+public static partial class Calc
 {
     /// <summary>
     ///     The digits a result shows at most after the decimal separator.
@@ -22,18 +48,32 @@ public static class Calc
     // round() takes at most this many digits either way
     private const int MaxRoundDigits = 10;
 
-    private static readonly Dictionary<string, (int Min, int Max, Func<List<double>, double> Apply)> Functions = new(StringComparer.Ordinal)
+    // The most digits a format can have before and after the point
+    private const int MaxWholeDigits = 15;
+    private const int MaxDecimals    = 10;
+
+    // LeastCells: the function takes a table's cells too, and these many at least
+    private static readonly Dictionary<string, (int Min, int Max, Func<List<double>, double> Apply, int? LeastCells)> Functions = new(StringComparer.Ordinal)
     {
-        ["abs"]   = (1, 1, args => Math.Abs(args[0])),
-        ["ceil"]  = (1, 1, args => Math.Ceiling(CleanNumber(args[0]))),
-        ["floor"] = (1, 1, args => Math.Floor(CleanNumber(args[0]))),
-        ["max"]   = (1, int.MaxValue, args => args.Max()),
-        ["min"]   = (1, int.MaxValue, args => args.Min()),
+        ["abs"]   = (1, 1, args => Math.Abs(args[0]), null),
+        ["avg"]   = (1, int.MaxValue, args => args.Sum() / args.Count, 1),
+        ["ceil"]  = (1, 1, args => Math.Ceiling(CleanNumber(args[0])), null),
+        ["count"] = (1, int.MaxValue, args => args.Count, 0),
+        ["floor"] = (1, 1, args => Math.Floor(CleanNumber(args[0])), null),
+        ["max"]   = (1, int.MaxValue, args => args.Max(), 1),
+        ["min"]   = (1, int.MaxValue, args => args.Min(), 1),
         ["round"] = (1, 2, args => RoundTo(args[0],
                                            args.Count > 1
                                                ? RoundDigits(args[1])
-                                               : 0))
+                                               : 0), null),
+        ["sum"] = (1, int.MaxValue, args => args.Sum(), 0)
     };
+
+    /// <summary>
+    ///     The text without the spaces, tabs and no-break spaces around it; spelled out, because trimming differs between JavaScript and .NET.
+    /// </summary>
+    public static string TrimSpaces(string text)
+        => text.Trim(' ', '\t', '\u00A0');
 
     /// <summary>
     ///     The value at twelve significant digits, without the floating-point noise of the steps that made it (0.1 + 0.2), so 1.175 rounds to 1.18 like the decimal it stands for.
@@ -73,14 +113,62 @@ public static class Calc
     }
 
     /// <summary>
-    ///     The expression's value, or null when it can't be calculated: a syntax error, an unknown variable or function, a division by zero, or a result that isn't finite or is too large.
+    ///     A calculation's result as shown: in the calculation's own format, or with at most two decimals and no trailing zeros.
+    /// </summary>
+    /// <param name="value">What <see cref="Calculate" /> gave for it.</param>
+    /// <param name="groupSeparator">Between thousands, where the format asks for it.</param>
+    public static string FormatResult(double value, string calc, string decimalSeparator, string groupSeparator)
+    {
+        if (SplitFormat(calc).Format is not {} format || ReadFormat(format) is not var (leastWhole, grouped, least, most))
+            return FormatNumber(value, decimalSeparator);
+
+        var rounded = RoundTo(value, most);
+        var parts   = Math.Abs(rounded).ToString("F" + most, CultureInfo.InvariantCulture).Split('.');
+        var decimals = parts.Length > 1
+                           ? parts[1]
+                           : "";
+
+        var whole = (parts[0] == "0"
+                         ? ""
+                         : parts[0]).PadLeft(leastWhole, '0');
+
+        var result = new StringBuilder(rounded < 0
+                                           ? "-"
+                                           : "");
+
+        for (var index = 0; index < whole.Length; index++)
+        {
+            if (grouped && index > 0 && (whole.Length - index) % 3 == 0)
+                result.Append(groupSeparator);
+
+            result.Append(whole[index]);
+        }
+
+        var end = decimals.Length;
+        while (end > least && decimals[end - 1] == '0')
+            end--;
+
+        if (end > 0)
+            result.Append(decimalSeparator).Append(decimals, 0, end);
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    ///     The value of a <c>${calc:…}</c> tag's expression, which may end with a number format, or null when it can't be calculated: a syntax error, an unknown variable or function,
+    ///     a division by zero, a result that isn't finite or is too large, or a format that isn't one.
     /// </summary>
     /// <param name="variables">The values of the note's variables by name, in lower case.</param>
-    public static double? Calculate(string expression, IReadOnlyDictionary<string, double> variables)
+    /// <param name="cells">The table around the calculation.</param>
+    public static double? Calculate(string expression, IReadOnlyDictionary<string, double> variables, ICalcCells? cells = null)
     {
+        var (formula, format) = SplitFormat(expression);
+        if (format is not null && ReadFormat(format) is null)
+            return null;
+
         try
         {
-            var value = new Parser(Tokenize(expression), variables).Parse();
+            var value = new Parser(Tokenize(formula), variables, cells).Parse();
             return Math.Abs(value) < MaxResult
                        ? value + 0.0
                        : null;
@@ -104,6 +192,45 @@ public static class Calc
                    : throw new CalcException("Invalid digits.");
     }
 
+    // The digits before the point that are always shown, whether there are separators between thousands, and the least and the most digits after the point
+    private static (int Whole, bool Grouped, int Least, int Most)? ReadFormat(string format)
+    {
+        var match = FormatPattern().Match(format);
+        if (format.Length == 0 || !match.Success)
+            return null;
+
+        var digits = match.Groups[1].Value.Replace(",", "", StringComparison.Ordinal);
+        var least  = match.Groups[2].Length;
+        var most   = least + match.Groups[3].Length;
+        return digits.Length > MaxWholeDigits || most > MaxDecimals
+                   ? null
+                   : (digits.Count(c => c == '0'), match.Groups[1].Value.Contains(','), least, most);
+    }
+
+    // The formula and, after the first colon outside brackets, the format
+    private static (string Formula, string? Format) SplitFormat(string calc)
+    {
+        var inBrackets = false;
+        for (var position = 0; position < calc.Length; position++)
+            switch (calc[position])
+            {
+                case '[':
+                    inBrackets = true;
+                    break;
+                case ']':
+                    inBrackets = false;
+                    break;
+                case ':' when !inBrackets:
+                    return (calc[..position], TrimSpaces(calc[(position + 1)..]));
+            }
+
+        return (calc, null);
+    }
+
+    // The digits before the point, "#" before "0", with commas between them, and those after it, "0" before "#"
+    [GeneratedRegex(@"^(#(?:,?#)*(?:,?0)*|0(?:,?0)*)?(?:\.(?=[0#])(0*)(#*))?\z")]
+    private static partial Regex FormatPattern();
+
     private sealed class CalcException(string message) : Exception(message);
 
     #region Parsing
@@ -113,6 +240,7 @@ public static class Calc
     {
         Number,
         Name,
+        Cell,
         Symbol
     }
 
@@ -166,6 +294,17 @@ public static class Calc
                 continue;
             }
 
+            if (c == '[')
+            {
+                var end = expression.IndexOf(']', position);
+                if (end == -1)
+                    throw new CalcException("Expected ']'.");
+
+                tokens.Add(new(TokenKind.Cell, Text: TrimSpaces(expression[(position + 1)..end])));
+                position = end + 1;
+                continue;
+            }
+
             if (!"+-*/^(),".Contains(c))
                 throw new CalcException($"Unexpected '{c}'.");
 
@@ -179,8 +318,9 @@ public static class Calc
     /// <summary>
     ///     A recursive descent over: sum = product (("+" | "-") product)*, product = unary (("*" | "/") unary)*, unary = ("+" | "-") unary | power,
     ///     power = atom ("^" unary)?, atom = number | name | name "(" sum ("," sum)* ")" | "(" sum ")". So -2^2 is -4, and 2^3^2 is 2^9.
+    ///     In a table an atom can also be [Name], or name "(" ("above" | "left") ")".
     /// </summary>
-    private sealed class Parser(List<Token> tokens, IReadOnlyDictionary<string, double> variables)
+    private sealed class Parser(List<Token> tokens, IReadOnlyDictionary<string, double> variables, ICalcCells? cells)
     {
         private int depth;
         private int position;
@@ -272,6 +412,8 @@ public static class Calc
                     Expect(")");
                     return value;
                 }
+                case TokenKind.Cell:
+                    return cells?.Cell(token.Text) ?? throw new CalcException($"No number in '{token.Text}'.");
                 case TokenKind.Name:
                     break;
                 default:
@@ -285,6 +427,11 @@ public static class Calc
 
             if (!Functions.TryGetValue(token.Text, out var function))
                 throw new CalcException($"Unknown function '{token.Text}'.");
+
+            if (function.LeastCells is {} leastCells && TakeRange() is {} numbers)
+                return numbers.Count < leastCells
+                           ? throw new CalcException("No cells to calculate with.")
+                           : Checked(function.Apply(numbers));
 
             var args = Nested(() =>
             {
@@ -300,6 +447,21 @@ public static class Calc
                 throw new CalcException($"Wrong number of arguments for '{token.Text}'.");
 
             return Checked(function.Apply(args));
+        }
+
+        // The cells that "above)" or "left)" stand for: always a call's only argument, so a call takes each cell once
+        private List<double>? TakeRange()
+        {
+            if (cells is null || position + 1 >= tokens.Count || tokens[position] is not { Kind: TokenKind.Name, Text: "above" or "left" } token || tokens[position + 1] is not { Kind: TokenKind.Symbol, Text: ")" })
+                return null;
+
+            var numbers = cells.Range(token.Text == "above"
+                                          ? CalcRange.Above
+                                          : CalcRange.Left)
+                       ?? throw new CalcException("A cell isn't a number.");
+
+            position += 2;
+            return numbers;
         }
 
         private T Nested<T>(Func<T> parse)

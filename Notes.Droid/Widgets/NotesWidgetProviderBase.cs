@@ -43,6 +43,13 @@ public abstract class NotesWidgetProviderBase : AppWidgetProvider
                  });
     }
 
+    // Tables are lined up for the widget's width
+    public override void OnAppWidgetOptionsChanged(Context? context, AppWidgetManager? appWidgetManager, int appWidgetId, Bundle? newOptions)
+    {
+        if (context is not null)
+            RunAsync(context, () => WidgetRenderer.UpdateAllAsync(context));
+    }
+
     public override void OnDeleted(Context? context, int[]? appWidgetIds)
     {
         if (context is null || appWidgetIds is null)

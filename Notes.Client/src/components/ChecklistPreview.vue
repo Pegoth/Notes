@@ -23,7 +23,7 @@
       <div v-if="isSeparatorLine(item.text)" class="checklist-preview__separator format-separator" role="separator" />
 
       <!-- So is a slider entry: there is nothing to tick -->
-      <div v-else-if="isSliderOnly(item.text)" class="checklist-preview__slider"><FormattedText :text="item.text" /></div>
+      <div v-else-if="isSliderOnly(item.text)" class="checklist-preview__slider"><FormattedText :text="item.text" :tickable="!readonly" @tick="tickText(item, $event)" /></div>
 
       <template v-else>
         <div v-if="nested && item.children.length === 0" class="checklist-preview__chevron" />
@@ -46,7 +46,7 @@
             'checklist-preview__text--wide': isWide(item.text)
           }"
           @click="onTextClick($event, item.id)"
-        ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
+        ><FormattedText v-if="hasFormatting(item.text)" :text="item.text" :tickable="!readonly" @tick="tickText(item, $event)" /><HighlightedText v-else-if="highlight.length > 0" :text="item.text" /><template v-else>{{ item.text }}</template></span>
       </template>
     </div>
 
@@ -68,8 +68,9 @@
   import { useTicking } from "@/composables/useTicking.ts"
   import { useTreeDrag } from "@/composables/useTreeDrag.ts"
   import { useNotesStore } from "@/stores/notes.ts"
-  import { countVisible, findItem, flattenVisible, itemsEqual, moveItem, toggleItemCollapsed, treeDepth } from "@/utils/checklistTree.ts"
-  import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly } from "@/utils/textFormat.ts"
+  import { countVisible, findItem, flattenVisible, itemsEqual, moveItem, setItemText, toggleItemCollapsed, treeDepth } from "@/utils/checklistTree.ts"
+  import { hasCodeBlock, hasFormatting, hasSlider, isSeparatorLine, isSliderOnly, toggleTick } from "@/utils/textFormat.ts"
+  import { rebaseEdit } from "@/utils/textRebase.ts"
 
   const props = defineProps<{
     // The note the entries belong to; ticking, moving and collapsing write to it. Without one (a public note) the parent gets the changed entries.
@@ -170,6 +171,15 @@
     if (!(event.target as Element).closest("a") && !globalThis.getSelection()?.toString()) {
       toggleChecked(id)
     }
+  }
+
+  // A tick box in an entry's text, which isn't the entry's own checkbox
+  function tickText({ id, text }: ChecklistItemData, place: number) {
+    const after = toggleTick(text, place)
+    change(items => {
+      const current = findItem(items, id)
+      return current ? setItemText(items, id, rebaseEdit(text, after, current.text)) : items
+    })
   }
 
   // A multi-line entry with a separator line among its lines, or one with a code block or a slider

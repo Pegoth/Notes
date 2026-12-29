@@ -1,8 +1,9 @@
 import { diff3Merge } from "node-diff3"
+import { mergeTicksAndTables } from "@/sync/tableMerge.ts"
 
 /**
- * Merges plain text line by line (diff3, like `git merge`).
- * @returns The merged text, or undefined when both sides changed the same or adjacent lines differently.
+ * Merges plain text line by line (diff3, like `git merge`), and where that finds a conflict, tick boxes and tables in smaller pieces.
+ * @returns The merged text, or undefined when both sides changed the same or adjacent lines, or the same cell of a table, differently.
  */
 export function mergeText(base: string, local: string, server: string): string | undefined {
   if (local === server || server === base) {
@@ -16,7 +17,7 @@ export function mergeText(base: string, local: string, server: string): string |
   const lines: string[] = []
   for (const region of regions) {
     if (region.conflict) {
-      return undefined
+      return mergeTicksAndTables(base, local, server)
     }
 
     lines.push(...region.ok)

@@ -10,7 +10,8 @@ namespace Notes.API.Tests.Droid;
 /// </summary>
 public class TextFormatTests
 {
-    private static readonly JsonElement Cases = LoadCases();
+    private static readonly JsonElement  Cases = LoadCases();
+    private static readonly ResolveTexts Texts = new(".", " ", "ERR", "LINK");
 
     public static TheoryData<string> CaseNames => new(Cases.GetProperty("cases").EnumerateArray().Select(c => c.GetProperty("name").GetString()!));
 
@@ -50,14 +51,39 @@ public class TextFormatTests
     private static string Describe(JsonElement run)
         => JsonSerializer.Serialize(new SortedDictionary<string, object?>(run.EnumerateObject()
                                                                              .ToDictionary(p => p.Name,
-                                                                                           object? (p) => p.Value.ValueKind switch
-                                                                                           {
-                                                                                               JsonValueKind.Array => JsonSerializer.Serialize(p.Value.EnumerateArray().Select(e => e.GetString())),
-                                                                                               JsonValueKind.Object => JsonSerializer.Serialize(new SortedDictionary<string, string>(p.Value
-                                                                                                                                                   .EnumerateObject()
-                                                                                                                                                   .ToDictionary(q => q.Name, q => q.Value.ToString()))),
-                                                                                               _ => p.Value.ToString()
-                                                                                           })));
+                                                                                           object? (p) => p.Name == "table"
+                                                                                                              ? DescribeTable(p.Value)
+                                                                                                              : p.Value.ValueKind switch
+                                                                                                              {
+                                                                                                                  JsonValueKind.Array => JsonSerializer.Serialize(p.Value.EnumerateArray().Select(e => e.GetString())),
+                                                                                                                  JsonValueKind.Object => JsonSerializer.Serialize(new SortedDictionary<string, string>(p.Value
+                                                                                                                     .EnumerateObject()
+                                                                                                                     .ToDictionary(q => q.Name, q => q.Value.ToString()))),
+                                                                                                                  _ => p.Value.ToString()
+                                                                                                              })));
+
+    private static string DescribeTable(JsonElement table)
+        => string.Join(' ',
+                       table.GetProperty("look").GetString(),
+                       table.GetProperty("fit").GetBoolean(),
+                       table.GetProperty("wrap").GetBoolean(),
+                       table.GetProperty("sortable").GetBoolean(),
+                       table.GetProperty("header").GetBoolean(),
+                       string.Join(',', table.GetProperty("aligns").EnumerateArray().Select(align => align.GetString())),
+                       string.Join('\n',
+                                   table.GetProperty("rows")
+                                        .EnumerateArray()
+                                        .Select(row => $"{row.TryGetProperty("line", out _)}: {string.Join(" | ", row.GetProperty("cells").EnumerateArray().Select(cell => string.Join("", cell.EnumerateArray().Select(Describe))))}")));
+
+    private static string DescribeTable(FormatTable table)
+        => string.Join(' ',
+                       table.Options.Look.ToString().ToLowerInvariant(),
+                       table.Options.Fit,
+                       table.Options.Wrap,
+                       table.Options.Sortable,
+                       table.Header,
+                       string.Join(',', table.Aligns.Select(align => align.ToString().ToLowerInvariant())),
+                       string.Join('\n', table.Rows.Select(row => $"{row.Line}: {string.Join(" | ", row.Cells.Select(cell => string.Join("", cell.Select(Describe))))}")));
 
     private static string Describe(FormatRun run)
     {
@@ -112,6 +138,12 @@ public class TextFormatTests
         if (run.Mismatch)
             properties["mismatch"] = "True";
 
+        if (run.Tick is {} tick)
+            properties["tick"] = tick.ToString(CultureInfo.InvariantCulture);
+
+        if (run.Table is {} table)
+            properties["table"] = DescribeTable(table);
+
         return JsonSerializer.Serialize(properties);
     }
 
@@ -137,9 +169,11 @@ public class TextFormatTests
     [InlineData("${calc:x/2}", "2,5")]
     [InlineData("${calc:1/0}fb${/calc} ${calc:1/0} ${calc:y}", "fb ERR ERR")]
     [InlineData("${calc:1/0}${/calc}!", "!")]
+    [InlineData("${calc:1234.5:#,##0.00} ${calc:1/0:0.0}", "1 234,50 ERR")]
+    [InlineData("[ ] a\n[X] b \\[ \\]", "☐ a\n☑ b [ ]")]
     public void Resolve_HidesSlidersAndCalculates(string text, string expected)
     {
-        var runs = TextFormat.Resolve(TextFormat.Parse(text), new Dictionary<string, double> { ["x"] = 5 }, ",", "ERR", "LINK");
+        var runs = TextFormat.Resolve(TextFormat.Parse(text), new Dictionary<string, double> { ["x"] = 5 }, Texts with { DecimalSeparator = "," });
 
         Assert.Equal(expected, string.Concat(runs.Select(run => run.Text)));
         Assert.All(runs, run => Assert.True(run is { Slider: null, Calc: null, Fallback: null }));
@@ -223,9 +257,7 @@ public class TextFormatTests
     {
         var lines = TextFormat.SplitLines(TextFormat.Resolve(TextFormat.Parse("${slider:x/1/5/10}\n${code}\n${calc:x}\n${/code}"),
                                                              new Dictionary<string, double> { ["x"] = 5 },
-                                                             ".",
-                                                             "ERR",
-                                                             "LINK"));
+                                                             Texts));
 
         Assert.Equal(["${calc:x}"], lines.Select(line => string.Join("|", line.Select(run => run.Text))));
         Assert.Equal(FormatCode.Block, Assert.Single(lines[0]).Code);
@@ -234,7 +266,7 @@ public class TextFormatTests
     [Fact]
     public void Resolve_KeepsTheStyleOfACalculation()
     {
-        var run = Assert.Single(TextFormat.Resolve(TextFormat.Parse("${b}${calc:2*3}${/b}"), new Dictionary<string, double>(), ".", "ERR", "LINK"));
+        var run = Assert.Single(TextFormat.Resolve(TextFormat.Parse("${b}${calc:2*3}${/b}"), new Dictionary<string, double>(), Texts));
 
         Assert.Equal("6", run.Text);
         Assert.True(run.Bold);
@@ -243,7 +275,7 @@ public class TextFormatTests
     [Fact]
     public void Resolve_ShowsAnErrorForALinkThatNamesAnotherSite()
     {
-        var runs = TextFormat.Resolve(TextFormat.Parse("a ${l:https://a.hu}b.hu${/l} ${l:https://a.hu}c${/l}"), new Dictionary<string, double>(), ".", "ERR", "LINK");
+        var runs = TextFormat.Resolve(TextFormat.Parse("a ${l:https://a.hu}b.hu${/l} ${l:https://a.hu}c${/l}"), new Dictionary<string, double>(), Texts);
 
         Assert.Equal(["a ", "LINK", " ", "c"], runs.Select(run => run.Text));
         Assert.Equal([null, null, null, "https://a.hu"], runs.Select(run => run.Link));

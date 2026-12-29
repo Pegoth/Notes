@@ -2,7 +2,7 @@
   "name": "notes",
   "private": true,
   "type": "module",
-  "version": "1.24.0",
+  "version": "1.25.0",
   "scripts": {
     "dev": "vite",
     "build": "run-p type-check \"build-only {@}\" --",

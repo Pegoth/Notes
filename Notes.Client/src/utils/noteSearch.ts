@@ -1,7 +1,7 @@
 import type { ChecklistItemData } from "@/models/api.ts"
 import type { NoteFields } from "@/sync/merge.ts"
 import { toRaw } from "vue"
-import { hasFormatting, parseFormatted } from "./textFormat.ts"
+import { type FormatRun, hasFormatting, parseFormatted } from "./textFormat.ts"
 
 type SearchableNote = Pick<NoteFields, "title" | "type" | "text" | "items">
 
@@ -248,9 +248,17 @@ export function rangesWithin(ranges: readonly TextRange[], start: number, end: n
 
 // The text a note shows, without format tags and separator lines; a slider shows its label, which may be formatted too
 function shownText(text: string): string {
-  return hasFormatting(text)
-    ? parseFormatted(text).filter(run => !run.separator).map(run => run.slider ? shownText(run.text) : run.text).join("")
-    : text
+  return hasFormatting(text) ? shownRuns(parseFormatted(text)) : text
+}
+
+// A table's rows are lines, with a space between the cells
+function shownRuns(runs: readonly FormatRun[]): string {
+  return runs
+    .filter(run => !run.separator)
+    .map(run => run.table
+      ? run.table.rows.map(row => row.cells.map(cell => shownRuns(cell)).join(" ")).join("\n")
+      : (run.slider ? shownText(run.text) : run.text))
+    .join("")
 }
 
 // Every entry, the children of collapsed ones too

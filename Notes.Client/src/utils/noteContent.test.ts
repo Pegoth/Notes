@@ -2,6 +2,7 @@ import type { ChecklistItemData } from "@/models/api.ts"
 import { describe, expect, it } from "vitest"
 import { checklistToText, countVisible, flattenVisible, MAX_CHECKLIST_ITEMS, MAX_ITEM_TEXT_LENGTH, textToChecklist } from "./checklistTree.ts"
 import { convertContent, isNoteEmpty, MAX_TEXT_LENGTH } from "./noteContent.ts"
+import { findTables } from "./textFormat.ts"
 
 function entry(text: string, children: ChecklistItemData[] = [], flags: { checked?: boolean, collapsed?: boolean } = {}): ChecklistItemData {
   return { id: text, text, checked: flags.checked ?? false, collapsed: flags.collapsed ?? false, children }
@@ -156,6 +157,27 @@ describe("textToChecklist with text formats", () => {
     const text = checklistToText(items)
     expect(text).toBe("[ ] a\n  [ ] ${code}\n  x\n${/code}\n  [ ] b\n      c ${code}y\nz${/code}")
     expect(shape(textToChecklist(text, idMaker())!)).toEqual(shape(items))
+  })
+
+  it("keeps a table in one entry, whether its lines are indented or not", () => {
+    expect(texts(textToChecklist("a\n${table}\nx | y\n  1 | 2\n\n${/table}\nb", idMaker())!))
+      .toEqual(["a", "${table}\nx | y\n1 | 2\n\n${/table}", "b"])
+    expect(texts(textToChecklist("a\n    ${table}\nx | y\n      1 | 2\n${/table}\nb", idMaker())!))
+      .toEqual(["a\n${table}\nx | y\n  1 | 2\n${/table}", "b"])
+  })
+
+  it("writes a table under its entry's marker, so its tags stay alone on their lines", () => {
+    const items = [entry("a", [entry("${table}\nx|[ ] y\n---\n1|2\n${/table}", [], { checked: true }), entry("b\n${table:rows}\nc\n${/table}\nd")])]
+    const text = checklistToText(items)
+    expect(text).toBe("[ ] a\n  [x] \n      ${table}\n      x|[ ] y\n      ---\n      1|2\n      ${/table}\n  [ ] b\n      ${table:rows}\n      c\n      ${/table}\n      d")
+    expect(findTables(text)).toHaveLength(2)
+    expect(shape(textToChecklist(text, idMaker())!)).toEqual(shape(items))
+  })
+
+  it("puts a format that runs through a table into its cells", () => {
+    const result = texts(textToChecklist("${b}a\n${table}\nx | y\n---\n1 | 2\n${/table}\nc${/b}", idMaker())!)
+    expect(result).toEqual(["${b}a${/b}", "${table}\n${b}x | y\n---\n1 | 2${/b}\n${/table}", "${b}c${/b}"])
+    expect(findTables(result[1]!)).toHaveLength(1)
   })
 
   it("refuses an entry that the added tags make too long", () => {

@@ -141,6 +141,7 @@
         @indent="applyIndent"
         @link="openLinkDialog"
         @slider="openSliderDialog"
+        @table="openTable"
       />
 
       <v-divider />
@@ -148,7 +149,7 @@
       <!-- The format bar acts on the text field that had the focus last -->
       <v-card-text class="note-editor__body" @focusin="onBodyFocus">
         <div v-if="formatted" class="note-editor__formatted">
-          <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" /></div>
+          <div v-if="model.type === 'Text'" class="note-editor__preview"><FormattedText :text="model.text ?? ''" :tickable="!readOnly" @tick="tick" /></div>
 
           <ChecklistPreview
             v-else
@@ -162,19 +163,16 @@
           <div v-if="isNoteEmpty({ ...model, title: '' })" class="text-medium-emphasis font-italic">{{ t("previewEmpty") }}</div>
         </div>
 
-        <v-textarea
+        <NoteTextEditor
           v-else-if="model.type === 'Text'"
+          :key="opened"
           ref="bodyField"
-          auto-grow
-          class="note-text"
-          hide-details
-          :maxlength="MAX_TEXT_LENGTH"
-          :model-value="model.text ?? ''"
+          :grids="appStore.tableEditor === 'inline'"
+          :max-length="MAX_TEXT_LENGTH"
           :placeholder="t('text')"
-          rows="8"
-          variant="plain"
-          @keydown="onBodyKeydown"
-          @update:model-value="setText"
+          :text="model.text ?? ''"
+          @leave="leaveBody"
+          @update:text="setText"
         />
 
         <ChecklistEditor
@@ -201,6 +199,15 @@
     />
 
     <SliderDialog v-model="sliderDialog" :initial-label="sliderLabel" :used-names="sliderNames" @insert="insertSlider" />
+
+    <TableDialog
+      v-model="tableDialog"
+      :existing="tableInitial.existing"
+      :initial="tableInitial.text"
+      :max-length="tableInitial.maxLength"
+      @remove="removeTable"
+      @save="saveTable"
+    />
   </v-dialog>
 </template>
 
@@ -216,15 +223,17 @@
   import { useTicking } from "@/composables/useTicking.ts"
   import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { addAlert } from "@/services/alert.ts"
+  import { useAppStore } from "@/stores/app.ts"
   import { useNotesStore } from "@/stores/notes.ts"
   import { useSyncStore } from "@/stores/sync.ts"
   import { mergeChecklist } from "@/sync/checklistMerge.ts"
   import { MAX_TITLE_LENGTH } from "@/sync/merge.ts"
   import { holdCaret } from "@/utils/caret.ts"
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH, reuseItems } from "@/utils/checklistTree.ts"
-  import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
+  import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLines, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
-  import { findSliders, type FormatCommand } from "@/utils/textFormat.ts"
+  import { findTableTarget } from "@/utils/tableEdit.ts"
+  import { findSliders, findTables, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseEdit } from "@/utils/textRebase.ts"
 
   // The fields the editor changes
@@ -271,11 +280,14 @@
 
   const { t } = useI18n()
   const { xs } = useDisplay()
+  const appStore = useAppStore()
   const notesStore = useNotesStore()
   const syncStore = useSyncStore()
   const { noteQuery, newType, close: closeDialog, replace, addBackEntry } = useNoteDialog()
   const { moveLater } = useTicking()
 
+  // Counts the notes, so each gets a text editor of its own, with its own Undo
+  const opened = ref(0)
   // What the editor shows; undefined while closed
   const model = ref<EditorModel>()
   // The open note's id; undefined for a new note that isn't saved yet
@@ -305,6 +317,11 @@
   const sliderLabel = ref("")
   const sliderNames = ref<ReadonlySet<string>>(new Set())
   let sliderTarget: { textarea: HTMLTextAreaElement, start: number, end: number } | undefined
+
+  // The table dialog, with what it starts from and the lines it is for
+  const tableDialog = ref(false)
+  const tableInitial = ref({ existing: false, text: "", maxLength: 0 })
+  let tableTarget: { textarea: HTMLTextAreaElement, start: number, end: number } | undefined
   let session: Session | undefined
   let closeRequestedAt = 0
   // What puts off showing the changes from elsewhere: something was done here just now, a word is being composed, or a checklist entry is being dragged
@@ -413,6 +430,7 @@
 
   function begin(next: Session, fields: EditorModel) {
     session = next
+    opened.value++
     noteId.value = next.id
     isNew.value = next.isNew
     model.value = fieldsOf(fields)
@@ -467,7 +485,7 @@
   // shown as it is; only the moment is chosen, so nothing moves under someone who types.
   watch(record, show)
   // These work on places in the shown text, or on the shown entries. Afterwards the text gets its focus back first.
-  watch([dragging, linkDialog, sliderDialog], () => {
+  watch([dragging, linkDialog, sliderDialog, tableDialog], () => {
     activeAt = Date.now()
     clearTimeout(showTimer)
     showTimer = setTimeout(show, DROPPED_AFTER)
@@ -506,7 +524,7 @@
     }
 
     const changes = changesOf(note, fields)
-    if (!changes || dragging.value || linkDialog.value || sliderDialog.value) {
+    if (!changes || dragging.value || linkDialog.value || sliderDialog.value || tableDialog.value) {
       return
     }
 
@@ -633,6 +651,11 @@
     })
   }
 
+  // A tick box in the preview
+  function tick(place: number) {
+    setText(toggleTick(model.value?.text ?? "", place))
+  }
+
   // ChecklistEditor hands over a new tree for every change. It is merged with the stored one like the versions of two devices.
   function setItems(items: ChecklistItemData[]) {
     const before = toRaw(model.value?.items) ?? []
@@ -695,11 +718,9 @@
   }
 
   // Shift+Tab goes from the text back to the title
-  function onBodyKeydown(event: KeyboardEvent) {
-    if (tabDirection(event) === "back") {
-      claimTab(event)
-      focusTitle()
-    }
+  function leaveBody(event: KeyboardEvent) {
+    claimTab(event)
+    focusTitle()
   }
 
   function focusTitle() {
@@ -719,14 +740,25 @@
       return undefined
     }
 
-    return formatTarget?.isConnected
-      ? formatTarget
-      : (model.value.type === "Text" ? unrefElement(bodyField)?.querySelector("textarea") ?? undefined : undefined)
+    if (formatTarget?.isConnected) {
+      return formatTarget
+    }
+
+    // Beside a table it isn't clear which text is meant once a cell was left
+    return model.value.type === "Text" && !(formatTarget && bodyField.value?.hasTables()) ? bodyField.value?.firstField() : undefined
   }
+
+  // Whether the field is a cell of a table, which is one line: sliders and indents need lines of their own
+  const isCell = (textarea: HTMLTextAreaElement) => textarea.closest(".table-grid") !== null
+
+  // How long the text the format bar works on can get
+  const maxLength = computed(() => model.value?.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)
 
   // Makes a format bar's edit, unless the text would get too long
   function applyFormatEdit(textarea: HTMLTextAreaElement, edit: FormatEdit) {
-    if (editedLength(textarea.value, edit) > (model.value?.type === "Text" ? MAX_TEXT_LENGTH : MAX_ITEM_TEXT_LENGTH)) {
+    // With tables the text is in several fields
+    const rest = model.value?.type === "Text" ? (model.value.text ?? "").length - textarea.value.length : 0
+    if (rest + editedLength(textarea.value, edit) > maxLength.value) {
       addAlert({ type: "warning", message: t("formatTooLong") })
       return
     }
@@ -738,7 +770,7 @@
   function applyFormat(command: FormatCommand, value?: string) {
     const textarea = formatTextarea()
     // Nothing to do, for example a format inside code, whose tags would be text
-    const edit = textarea && toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value)
+    const edit = textarea && toggleFormat(textarea.value, textarea.selectionStart, textarea.selectionEnd, command, value, isCell(textarea))
     if (textarea && edit) {
       applyFormatEdit(textarea, edit)
     }
@@ -747,7 +779,7 @@
   // An indent button: moves the lines of the selection, or the checklist entry that had the focus last with everything below it
   function applyIndent(direction: "in" | "out") {
     const textarea = formatTextarea()
-    if (!textarea) {
+    if (!textarea || isCell(textarea)) {
       return
     }
 
@@ -824,7 +856,7 @@
   // The slider button: opens the slider creator where a slider can go, with the selection as its label when it is on one line
   function openSliderDialog() {
     const textarea = formatTextarea()
-    if (!model.value || !textarea || !insertLine(textarea.value, textarea.selectionStart, textarea.selectionEnd, "")) {
+    if (!model.value || !textarea || isCell(textarea) || !insertLine(textarea.value, textarea.selectionStart, textarea.selectionEnd, "")) {
       return
     }
 
@@ -850,6 +882,60 @@
     const edit = insertLine(textarea.value, start, end, tag)
     if (edit) {
       applyFormatEdit(textarea, edit)
+    }
+  }
+
+  // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once, and the button switches the one at the caret
+  // between a grid and text. Without a table editor it only puts the text of a new one in, with the caret in its first cell.
+  function openTable() {
+    const textarea = formatTextarea()
+    if (!textarea) {
+      return
+    }
+
+    if (model.value?.type === "Text" && appStore.tableEditor === "inline") {
+      void bodyField.value?.toggleTable(textarea)
+      return
+    }
+
+    const target = findTableTarget(textarea.value, textarea.selectionStart, textarea.selectionEnd)
+    if (appStore.tableEditor === "off") {
+      const edit = target && !target.existing && insertLine(textarea.value, target.start, target.end, target.text)
+      if (edit) {
+        const caret = edit.from + (findTables(edit.insert)[0]?.source.rows[0]?.cells[0]?.start ?? edit.insert.length)
+        applyFormatEdit(textarea, { ...edit, selectionStart: caret, selectionEnd: caret })
+      }
+
+      return
+    }
+
+    if (target) {
+      const { text, ...range } = target
+      tableTarget = { textarea, ...range }
+      tableInitial.value = { existing: target.existing, text, maxLength: maxLength.value - textarea.value.length + range.end - range.start }
+      tableDialog.value = true
+    }
+  }
+
+  function takeTableTarget() {
+    const target = tableTarget
+    tableTarget = undefined
+    return target?.textarea.isConnected && !formatted.value ? target : undefined
+  }
+
+  function saveTable(text: string) {
+    const target = takeTableTarget()
+    const edit = target && target.textarea.value.slice(target.start, target.end) !== text && insertLine(target.textarea.value, target.start, target.end, text)
+    if (edit) {
+      applyFormatEdit(target.textarea, edit)
+    }
+  }
+
+  // With one of the line breaks around it
+  function removeTable() {
+    const target = takeTableTarget()
+    if (target) {
+      applyFormatEdit(target.textarea, removeLines(target.textarea.value, target.start, target.end))
     }
   }
 

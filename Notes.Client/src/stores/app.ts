@@ -8,6 +8,9 @@ import { getVisitorSettings } from "@/utils/visitor.ts"
 // Where ticked checklist entries go: they stay, or move to the end of their level, or only to the next separator there
 export type MoveTicked = "off" | "bottom" | "separator"
 
+// How tables are edited: only as text, as grids in the text of a note, or in a dialog, which checklists use for both
+export type TableEditor = "off" | "inline" | "dialog"
+
 // How the notes list shows its notes: a grid of cards that are all the same size, one full-width column of whole notes, or the layout of a dashboard
 export type NotesViewMode = "card" | "continuous" | "dashboard"
 
@@ -28,6 +31,7 @@ export const useAppStore = defineStore("app", {
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
+    tableEditor: "inline" as TableEditor,
     // Whether an entry ticked on this device moves, and after how many seconds (0: at once), so that one ticked by accident can be unticked before
     moveTicked: "off" as MoveTicked,
     moveTickedDelay: moveTickedDelay.default,

@@ -144,6 +144,8 @@
     link: []
     // The slider button, which opens the slider creator
     slider: []
+    // The table button, which makes a table, or opens or switches the one at the caret
+    table: []
   }>()
 
   // The editor shows the formatted note instead of the text fields; the format buttons are off meanwhile
@@ -175,7 +177,8 @@
       items: [
         { text: "code", icon: "mdi-code-braces", run: () => emit("format", "code") },
         { text: "link", icon: "mdi-link-variant", run: () => emit("link") },
-        { text: "slider", icon: "mdi-tune-variant", run: () => emit("slider") }
+        { text: "slider", icon: "mdi-tune-variant", run: () => emit("slider") },
+        { text: "table", icon: "mdi-table", run: () => emit("table") }
       ]
     }
   ]
@@ -221,6 +224,7 @@
   "code": "Code",
   "link": "Link",
   "slider": "Slider",
+  "table": "Table",
   "preview": "Preview",
   "previewMove": "Move entries and preview",
   "edit": "Edit",
@@ -244,6 +248,7 @@
   "code": "Kód",
   "link": "Link",
   "slider": "Csúszka",
+  "table": "Táblázat",
   "preview": "Előnézet",
   "previewMove": "Elemek áthelyezése és előnézet",
   "edit": "Szerkesztés",

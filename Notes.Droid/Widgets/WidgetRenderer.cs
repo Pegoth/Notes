@@ -39,6 +39,9 @@ public static class WidgetRenderer
     // What a separator's paragraphs hold (a zero-width space)
     private const char SeparatorMark = '​';
 
+    // A widget's width until the launcher reports it, in dp: the smallest one it can be placed with
+    private const int DefaultWidth = 180;
+
     // The font of the widgets' layouts, whose characters are all equally wide. The launcher draws only the system's fonts, so it can't be the SPA's.
     private const string Font = "monospace";
 
@@ -255,15 +258,15 @@ public static class WidgetRenderer
     {
         private readonly int indent = Dip(context, 16);
 
-        // Measures the checklist boxes, at the size of the text they are in
-        private readonly TextPaint boxPaint = CreateBoxPaint(context);
+        // Measures the checklist boxes and how many characters fit on a line, at the size of the text they are in
+        private readonly TextPaint textPaint = CreateTextPaint(context);
 
         // A separator line in a card's text, and the space above and below it
         private readonly int separatorLine  = Dip(context, 1);
         private readonly int separatorSpace = Dip(context, 8);
 
         // How calculations and wrong links are shown
-        private readonly CalcText calcText = CalcText.Of(localized);
+        private readonly ResolveTexts texts = GetTexts(localized);
 
         private readonly CardLimits limits = settings.IsContinuousView
                                                  ? CardLimits.Continuous
@@ -276,7 +279,10 @@ public static class WidgetRenderer
         private int linkViews;
         private int room;
 
-        private static TextPaint CreateBoxPaint(Context context)
+        // How wide the texts of the widget being built are, in pixels
+        private int textWidth;
+
+        private static TextPaint CreateTextPaint(Context context)
         {
             var paint = new TextPaint(PaintFlags.AntiAlias) { TextSize = context.Resources!.GetDimension(ResourceConstant.Dimension.widget_text_size) };
             paint.SetTypeface(Typeface.Create(Font, TypefaceStyle.Normal));
@@ -289,6 +295,7 @@ public static class WidgetRenderer
         {
             linkViews = 0;
             room      = maxWeight;
+            textWidth = GetTextWidth(kind, widgetId);
             var views = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget);
             colors.Set(views, Android.Resource.Id.Background, "setBackgroundColor", p => p.Background);
             colors.Set(views, ResourceConstant.Id.widget_header, "setBackgroundColor", p => p.Header);
@@ -365,6 +372,26 @@ public static class WidgetRenderer
             return (views, maxWeight - room);
         }
 
+        // As the launcher reports it for the upright phone, without the spaces of the layouts: widget_line has 16 dp on both sides, widget_card 8 around the border and 12 in it
+        private int GetTextWidth(WidgetKind kind, int widgetId)
+        {
+            var width = AppWidgetManager.GetInstance(context)!.GetAppWidgetOptions(widgetId)?.GetInt(AppWidgetManager.OptionAppwidgetMinWidth) ?? 0;
+            return Dip(context,
+                       (width > 0
+                            ? width
+                            : DefaultWidth)
+                     - (kind == WidgetKind.Note
+                            ? 32
+                            : 42));
+        }
+
+        // The text's runs as the widgets show them, in lines that start at the margin
+        private List<FormatRun> Resolve(string text, IReadOnlyDictionary<string, double> values, int margin = 0)
+        {
+            var charWidth = textPaint.MeasureText("0");
+            return TextFormat.Resolve(TextFormat.Parse(text), values, texts, new((int) ((textWidth - margin) / charWidth), textPaint.MeasureText("☐") / charWidth));
+        }
+
         private void ShowMessage(RemoteViews views, int message, PendingIntent click)
         {
             views.SetTextViewText(ResourceConstant.Id.widget_message, localized.GetString(message));
@@ -372,7 +399,7 @@ public static class WidgetRenderer
         }
 
         private string GetNoteTitle(WidgetNoteData note)
-            => GetHeadline(note, calcText) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
+            => GetHeadline(note, texts) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
 
         /// <summary>
         ///     Adds a row if the widget has room for it. One that is too large is made again with fewer characters, and is then the last one.
@@ -511,7 +538,7 @@ public static class WidgetRenderer
                 }
             }
             else if (AppendRuns(body,
-                                TextFormat.AddHosts(TrimEnd(calcText.Resolve(note.Text ?? "", values))),
+                                TextFormat.AddHosts(TrimEnd(Resolve(note.Text ?? "", values))),
                                 maxChars,
                                 limits.Lines,
                                 false,
@@ -546,7 +573,7 @@ public static class WidgetRenderer
             {
                 // A format may run across lines, so the whole text is parsed before it is cut into rows
                 var id = 0;
-                foreach (var line in TextFormat.SplitLines(TextFormat.AddHosts(TrimEnd(calcText.Resolve(note.Text, values)))))
+                foreach (var line in TextFormat.SplitLines(TextFormat.AddHosts(TrimEnd(Resolve(note.Text, values)))))
                     if (!TryAddRow(items, id++, int.MaxValue, maxChars => CreateLineRow(line, note.Id, maxChars)))
                     {
                         AddMoreRow();
@@ -748,9 +775,9 @@ public static class WidgetRenderer
                 Mute(builder, start, textStart);
 
             var margin     = entry.Depth * indent;
-            var textMargin = margin + (int) Math.Ceiling(boxPaint.MeasureText(box));
+            var textMargin = margin + (int) Math.Ceiling(textPaint.MeasureText(box));
             var cut = AppendRuns(builder,
-                                 TextFormat.AddHosts(calcText.Resolve(entry.Item.Text, values)),
+                                 TextFormat.AddHosts(Resolve(entry.Item.Text, values, textMargin)),
                                  Math.Max(maxChars, 0),
                                  int.MaxValue,
                                  isChecked,
@@ -914,6 +941,9 @@ public static class WidgetRenderer
             else if (run.Mismatch)
                 Set(new ForegroundColorSpan(colors.Current.Error));
 
+            if (run.Stretch is {} stretch)
+                Set(new ScaleXSpan((float) stretch));
+
             if (run.Size is {} size && size != 1)
                 Set(new RelativeSizeSpan(TextFormat.Sizes[size]));
 
@@ -995,27 +1025,18 @@ public static class WidgetRenderer
     }
 
     /// <summary>
-    ///     How the widgets show a calculation, in the language's number format or as a text that says it failed, and a link whose text names another site.
+    ///     The separators and texts for <see cref="TextFormat.Resolve" />, in the context's language.
     /// </summary>
-    public sealed record CalcText(string DecimalSeparator, string Error, string LinkError)
-    {
-        public static CalcText Of(Context localized)
-            => new(localized.GetString(ResourceConstant.String.widget_decimal_separator)!,
-                   localized.GetString(ResourceConstant.String.widget_calc_error)!,
-                   localized.GetString(ResourceConstant.String.widget_link_error)!);
-
-        /// <summary>
-        ///     The text's runs as the widgets show them: without its sliders, and with each calculation's result.
-        /// </summary>
-        /// <param name="values">The note's slider defaults.</param>
-        public List<FormatRun> Resolve(string text, IReadOnlyDictionary<string, double> values)
-            => TextFormat.Resolve(TextFormat.Parse(text), values, DecimalSeparator, Error, LinkError);
-    }
+    public static ResolveTexts GetTexts(Context localized)
+        => new(localized.GetString(ResourceConstant.String.widget_decimal_separator)!,
+               localized.GetString(ResourceConstant.String.widget_group_separator)!,
+               localized.GetString(ResourceConstant.String.widget_calc_error)!,
+               localized.GetString(ResourceConstant.String.widget_link_error)!);
 
     /// <summary>
     ///     What names a note: its title, else its first line or entry as shown, without format tags, separators and sliders; null for an empty note.
     /// </summary>
-    public static string? GetHeadline(WidgetNoteData note, CalcText calcText)
+    public static string? GetHeadline(WidgetNoteData note, ResolveTexts texts)
     {
         if (!string.IsNullOrWhiteSpace(note.Title))
             return note.Title.Trim();
@@ -1026,7 +1047,7 @@ public static class WidgetRenderer
 
         return first is null
                    ? null
-                   : string.Concat(calcText.Resolve(first, GetSliderDefaults(note)).Select(run => run.Text))
+                   : string.Concat(TextFormat.Resolve(TextFormat.Parse(first), GetSliderDefaults(note), texts).Select(run => run.Text))
                            .Split('\n')
                            .FirstOrDefault(line => !string.IsNullOrWhiteSpace(line) && !TextFormat.IsSeparator(line))
                           ?.Trim();

@@ -65,7 +65,7 @@
 
     <!-- Scrolls in the card view; the continuous view shows it whole -->
     <div class="note-card__content px-4" :class="{ 'pt-3': !header && !note.sharedBy }" @touchstart="onContentTouch">
-      <div v-if="note.type === 'Text'" class="note-card__text"><FormattedText :text="note.text ?? ''" /></div>
+      <div v-if="note.type === 'Text'" class="note-card__text"><FormattedText :text="note.text ?? ''" :tickable="!isReadOnly(note)" @tick="tick" /></div>
       <ChecklistPreview v-else :items="note.items ?? []" :note-id="note.id" :readonly="isReadOnly(note)" />
 
       <div v-if="empty" class="text-medium-emphasis font-italic">{{ t("empty") }}</div>
@@ -99,7 +99,10 @@
   import { provideSliders } from "@/composables/useSliders.ts"
   import { isReadOnly, type NoteRecord } from "@/db/database.ts"
   import { useAppStore } from "@/stores/app.ts"
+  import { useNotesStore } from "@/stores/notes.ts"
   import { contentTexts, isNoteEmpty } from "@/utils/noteContent.ts"
+  import { toggleTick } from "@/utils/textFormat.ts"
+  import { rebaseEdit } from "@/utils/textRebase.ts"
 
   const props = defineProps<{
     note: NoteRecord
@@ -113,6 +116,7 @@
 
   const { t } = useI18n()
   const appStore = useAppStore()
+  const notesStore = useNotesStore()
   const { open } = useNoteDialog()
   const card = useTemplateRef("card")
 
@@ -132,6 +136,13 @@
       open(props.note.id)
     }
   })
+
+  // A tick box in the text, made in the stored note, which can be newer than what the card shows
+  function tick(place: number) {
+    const before = props.note.text ?? ""
+    const after = toggleTick(before, place)
+    void notesStore.updateNote(props.note.id, note => note.text === null ? undefined : { text: rebaseEdit(before, after, note.text) })
+  }
 
   // A touch in content that is scrolled down scrolls it back up: the page's pull to sync mustn't see it
   function onContentTouch(event: TouchEvent) {

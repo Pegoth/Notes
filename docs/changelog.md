@@ -6,6 +6,22 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+## 1.25.0: server and web app (2026-12-29)
+
+- **Added: tables.** Lines between `${table}` and `${/table}`, with `|` between the cells, are a table. Options in the tag set its look (`grid`, `rows`, `stripes`), whether it takes up the `full` width (the default) or only what its cells need (`fit`), whether long texts `scroll` or `wrap`, and whether a click on a header sorts it (`sortable`); colons in the line below the header align the columns. In the editor a table is a grid between the lines, and the format bar's new Table button makes one of the selected lines or an empty one, and in a table switches between the grid and its text. "Table editor" in Settings, This device, sets how a device edits them: inline, in a dialog, or only as text; checklists use the dialog instead of the inline one.
+- **Added: tick boxes in texts.** `[ ]` and `[x]` anywhere in a text, a checklist entry or a table are tick boxes that can be clicked on the card. Those in your existing notes become tick boxes too; `\[ \]` shows the characters themselves.
+- **Added: calculations in tables**, with the other cells: `${calc:[Qty]*[Price]}`, `${calc:sum(above)}`. New functions are `sum`, `avg` and `count`. A decimal comma in a cell is read as one, so `1,234` is a bit more than one.
+- **Added: a number format for calculations**, after a second colon: `${calc:x/3:0.00}`, `${calc:x*1000:#,##0}`.
+- **Added:** the formatting help starts with a list of all commands, which go to their explanation.
+- **Changed:** changes made on two devices at the same time merge in smaller pieces: tables by cell, and tick boxes on their own. Until now ticking two neighbouring lines made a conflict copy.
+- **Changed:** Undo goes back through the text and the tables of a note alike, once the note has a table.
+- **Changed:** the instructions for AI apps include tables, tick boxes and number formats.
+
+## Android app 1.11.0 (2026-12-29)
+
+- **Added:** the widgets show tables, with their columns lined up, tick boxes in texts, and calculations in their number format. Long texts in a table are cut, and the last columns are left out where the widget is too narrow.
+- **Changed:** a widget is drawn again when it is resized.
+
 ## 1.24.0: server and web app (2026-12-29)
 
 - **Changed** (web app): the titles and texts of notes are in a monospace font, Roboto Mono, on the cards, in the editor, on the History page and in shared links, so columns line up. Code has the size of the text around it now. Menus, buttons and settings keep their font.

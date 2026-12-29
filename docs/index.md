@@ -35,8 +35,8 @@ features:
   - title: History
     details: Every change is kept in versions. Undo a single one, or bring back an earlier state or a deleted note.
     link: /guide/web-app#history
-  - title: Formats, sliders and calculations
-    details: Colours, sizes, code and links, and sliders whose calculations scale a recipe.
+  - title: Formats, tables and calculations
+    details: Colours, sizes, code and links, tables that are edited as a grid and calculate, and sliders that scale a recipe.
     link: /guide/text-formatting
   - title: Accounts for everyone
     details: Several users, each with their own notes, two-factor authentication and passkeys. A lost device can be told to delete its notes.

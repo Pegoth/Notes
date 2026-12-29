@@ -7,10 +7,15 @@
  * the command before it, ends the slider's label or the text shown when the calculation fails; the tags between are text, as in code.
  * A link (`${link:address}`) shows its text and opens its address. Its text may be formatted, but holds no slider, calculation, code block or other link. A plain address is a
  * link too, except in code and in a link's text. A link whose text names another site than its address (see linkHost.ts) loses its text.
+ * `[ ]` and `[x]` are tick boxes, except in code, in an address and in a link's text. A backslash before one of the brackets shows them as text.
+ * A table is the lines between `${table}` and `${/table}`, each alone on its line (see tableFormat.ts). Its cells hold formats, which may run over several of them, but no slider or
+ * code block, and a link stays within its cell. It may have options, `${table:rows/fit/wrap/sortable}`.
  * Notes.Droid/Formatting/TextFormat.cs is a port of this file: both are checked against textFormat.cases.json.
  */
 
+import { trimSpaces } from "@/utils/calc.ts"
 import { findAddresses, findNamedSites, fitsHost, isBlank, mayHaveAddress, readAddressHost } from "@/utils/linkHost.ts"
+import { type FormatTable, lineAround, readTable, readTableOptions, type TableOptions, type TableSource } from "@/utils/tableFormat.ts"
 
 export type FormatCommand = "color" | "bold" | "italic" | "underline" | "size" | "power" | "subscript" | "code" | "link"
 // The tags that stand for something rather than give text a look: a slider of a note's variable and a calculation with them
@@ -75,6 +80,7 @@ export interface SliderDefinition {
  * A separator line is a run of its own, with its hyphens as the text and no look.
  * A code block's text is its lines, without the line breaks after its opening tag and before its closing one.
  * A slider is a run of its own, with its label as the text and no look. A calculation is a run of its own with empty text, in the look around it.
+ * A tick box is a run of its own with the text "[ ]" or "[x]", in the look around it. A table is a run of its own with empty text and no look.
  */
 export interface FormatRun {
   text: string
@@ -93,6 +99,9 @@ export interface FormatRun {
   calc?: string
   // The text a calculation shows when it fails, when its tag was closed
   fallback?: string
+  // A tick box: where its "[" is in the text
+  tick?: number
+  table?: FormatTable
   // The address the text opens
   link?: string
   // The link's text named another site than its address: a run of its own with empty text and no look, for a message
@@ -120,22 +129,35 @@ export interface FormatPair {
   calc?: string
 }
 
+/**
+ * A table in a text: from the start of its opening tag's line to the end of its closing tag's line.
+ */
+export interface TablePlace extends Range {
+  options: TableOptions
+  source: TableSource
+}
+
 interface Tag extends Range {
-  command: FormatCommand | ValueCommand
+  command: FormatCommand | ValueCommand | "table"
   closing: boolean
   value?: string
   slider?: SliderDefinition
   calc?: string
+  table?: TableOptions
 }
 
 // The commands whose opening tags need a value
-const WITH_VALUE: ReadonlySet<FormatCommand | ValueCommand> = new Set<FormatCommand | ValueCommand>(["color", "size", "link", "slider", "calc"])
+const WITH_VALUE: ReadonlySet<Tag["command"]> = new Set<Tag["command"]>(["color", "size", "link", "slider", "calc"])
 
 // Anything shaped like a tag on one line; readTags drops the ones that aren't valid. Names are ASCII letters only, so the C# port matches the same tags.
 const TAG = /\$\{(\/?)([A-Z]+)(?:[:=]([^{}\n]*))?\}/gi
 
-const COMMANDS = new Map<string, FormatCommand | ValueCommand>(Object.entries({ ...FORMAT_NAMES, ...VALUE_NAMES })
-  .flatMap(([command, names]) => names.map(name => [name, command as FormatCommand | ValueCommand])))
+const COMMANDS = new Map<string, Tag["command"]>(Object.entries({ ...FORMAT_NAMES, ...VALUE_NAMES, table: ["table"] })
+  .flatMap(([command, names]) => names.map(name => [name, command as Tag["command"]])))
+
+// A tick box, or the text of one after a backslash; in a table's cell also a pipe after one
+const TICK = /(\\?)\[([ x])(\\?)\]/gi
+const TICK_OR_PIPE = /(\\?)\[([ x])(\\?)\]|\\\|/gi
 
 // A slider's name, and its numbers: a decimal point, no exponent
 const SLIDER_NAME = /^[A-Z]\w*$/i
@@ -143,11 +165,6 @@ const SLIDER_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)$/
 
 // A slider's numbers stay below this, so their decimals are exact
 export const MAX_SLIDER_NUMBER = 1e15
-
-// Spaces, tabs and no-break spaces around a value; spelled out, because trimming differs between JavaScript and .NET
-function trimSpaces(value: string): string {
-  return value.replaceAll(/^[ \t\u00A0]+|[ \t\u00A0]+$/g, "")
-}
 
 // A slider's definition, `name/min/default/max[/step]`; undefined when it isn't valid
 function readSlider(value: string): SliderDefinition | undefined {
@@ -192,7 +209,12 @@ function readTags(text: string): Tag[] {
     }
 
     const tag: Tag = { start: match.index, end: match.index + whole.length, command, closing: slash === "/" }
-    if (tag.closing || !WITH_VALUE.has(command)) {
+    if (command === "table" && !tag.closing) {
+      tag.table = readTableOptions(value)
+      if (!tag.table) {
+        continue
+      }
+    } else if (tag.closing || !WITH_VALUE.has(command)) {
       // Closing tags and the other commands take no value
       if (value !== undefined) {
         continue
@@ -209,7 +231,7 @@ function readTags(text: string): Tag[] {
         continue
       }
     } else {
-      tag.value = value === undefined ? undefined : readValue(command, value)
+      tag.value = value === undefined ? undefined : readValue(command as FormatCommand, value)
       if (tag.value === undefined) {
         continue
       }
@@ -229,10 +251,17 @@ export function hasFormatTags(text: string): boolean {
 }
 
 /**
- * Whether the text may hold format tags, a separator line or an address: false means parseFormatted would give it back as one plain run.
+ * Whether the text holds something shaped like a tick box, with or without backslashes.
+ */
+export function mayHaveTick(text: string): boolean {
+  return /\[[ x]\\?\]/i.test(text)
+}
+
+/**
+ * Whether the text may hold format tags, a separator line, an address or a tick box: false means parseFormatted would give it back as one plain run.
  */
 export function hasFormatting(text: string): boolean {
-  return hasFormatTags(text) || text.includes("---") || mayHaveAddress(text)
+  return hasFormatTags(text) || text.includes("---") || mayHaveAddress(text) || mayHaveTick(text)
 }
 
 /**
@@ -297,14 +326,60 @@ function findNextTags(tags: readonly Tag[]): number[] {
 
 /**
  * The tags of the text that pair up, ordered by their opening tags. A code pair's text is raw, so the tags inside it pair with nothing.
+ * The tags of tables aren't among them (see findTables).
  */
 export function findFormatPairs(text: string): FormatPair[] {
-  if (!hasFormatTags(text)) {
-    return []
+  return findPairs(text).pairs
+}
+
+/**
+ * The tables of the text.
+ */
+export function findTables(text: string): TablePlace[] {
+  return mayHaveTable(text) ? findPairs(text).tables : []
+}
+
+/**
+ * Where a pipe in the text of a table's cell is only a character, without a backslash: in code, in calculations and in tags.
+ */
+export function findPipeText(cell: string): Range[] {
+  return hasFormatTags(cell) ? pairTags(cell).pairs.flatMap(pair => pipeTextOf(pair) ?? []) : []
+}
+
+// Sliders stay as text in a table, and so do the pipes in them
+function pipeTextOf(pair: FormatPair): Range | undefined {
+  if (pair.slider) {
+    return undefined
   }
 
+  return pair.command === "code" || pair.command === "calc" ? { start: pair.open.start, end: pair.close.end } : pair.open
+}
+
+function findPairs(text: string): { pairs: FormatPair[], tables: TablePlace[] } {
+  if (!hasFormatTags(text)) {
+    return { pairs: [], tables: [] }
+  }
+
+  const { pairs, tableTags } = pairTags(text)
+  const { tables, sliders } = readTables(text, pairs, tableTags)
+  const kept = sliders.size === 0 ? pairs : pairs.filter(pair => !sliders.has(pair))
+  return { pairs: dropInvalidLinks(text, kept, tables), tables }
+}
+
+// The lines of a table's tags
+interface TableTags {
+  options: TableOptions
+  open: Range
+  close: Range
+}
+
+// The tags that belong together, in the order of the opening ones
+function pairTags(text: string): { pairs: FormatPair[], tableTags: TableTags[] } {
   const open = new Map<FormatCommand, Tag[]>()
   const pairs: FormatPair[] = []
+  // A closing tag ends the latest open table, so tables don't nest
+  const tableTags: TableTags[] = []
+  let openTable: { options: TableOptions, open: Range } | undefined
   const tags = readTags(text)
   const nextTags = findNextTags(tags)
   for (let index = 0; index < tags.length; index++) {
@@ -346,6 +421,18 @@ export function findFormatPairs(text: string): FormatPair[] {
       continue
     }
 
+    if (tag.command === "table") {
+      const line = lineAround(text, tag)
+      if (line && tag.table) {
+        openTable = { options: tag.table, open: line }
+      } else if (line && openTable) {
+        tableTags.push({ ...openTable, close: line })
+        openTable = undefined
+      }
+
+      continue
+    }
+
     let stack = open.get(tag.command)
     if (!tag.closing) {
       if (!stack) {
@@ -362,12 +449,71 @@ export function findFormatPairs(text: string): FormatPair[] {
     }
   }
 
-  return dropInvalidLinks(text, pairs.toSorted((a, b) => a.open.start - b.open.start))
+  return { pairs: pairs.toSorted((a, b) => a.open.start - b.open.start), tableTags }
 }
 
-// Without the link pairs that show nothing, or that hold a slider, a calculation, a code block or another link: their tags stay as text
-function dropInvalidLinks(text: string, pairs: FormatPair[]): FormatPair[] {
+// The tables between the tags, and the sliders inside them, which stay as text. Lines with code that runs over a line break are no table.
+function readTables(text: string, pairs: readonly FormatPair[], tags: readonly TableTags[]) {
+  const tables: TablePlace[] = []
+  const sliders = new Set<FormatPair>()
+  let next = 0
+  for (const { options, open, close } of tags) {
+    while (next < pairs.length && pairs[next]!.open.start < open.end) {
+      next++
+    }
+
+    // Pipes in code, in calculations and in the tags themselves are text
+    const raw: Range[] = []
+    const inside: FormatPair[] = []
+    let isValid = true
+    for (; next < pairs.length && pairs[next]!.open.start < close.start; next++) {
+      const pair = pairs[next]!
+      const range = pipeTextOf(pair)
+      if (range) {
+        raw.push(range)
+        isValid &&= !text.slice(range.start, range.end).includes("\n")
+      } else {
+        inside.push(pair)
+      }
+    }
+
+    const source = isValid ? readTable(text, open.end + 1, close.start, raw) : undefined
+    if (source) {
+      tables.push({ start: open.start, end: close.end, options, source })
+      for (const pair of inside) {
+        sliders.add(pair)
+      }
+    }
+  }
+
+  return { tables, sliders }
+}
+
+// Where the cells of the tables start, and the tables themselves start and end: a link never goes over one of these places
+function findBorders(tables: readonly TablePlace[]): number[] {
+  return tables.flatMap(({ start, end, source }) => [start, ...source.rows.flatMap(row => row.cells.map(cell => cell.start)), end])
+}
+
+// How many of the sorted places are at or before the position
+function countUpTo(places: readonly number[], position: number): number {
+  let low = 0
+  let high = places.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (places[middle]! <= position) {
+      low = middle + 1
+    } else {
+      high = middle
+    }
+  }
+
+  return low
+}
+
+// Without the link pairs that show nothing, that hold a slider, a calculation, a code block or another link, or that leave their cell of a table: their tags stay as text
+function dropInvalidLinks(text: string, pairs: FormatPair[], tables: readonly TablePlace[]): FormatPair[] {
   const dropped = new Set<FormatPair>()
+  const borders = findBorders(tables)
   const tags = pairs
     .flatMap(pair => [{ pair, opens: true, start: pair.open.start, end: pair.open.end }, { pair, opens: false, start: pair.close.start, end: pair.close.end }])
     .toSorted((a, b) => a.start - b.start)
@@ -376,6 +522,11 @@ function dropInvalidLinks(text: string, pairs: FormatPair[]): FormatPair[] {
   for (let index = tags.length - 1; index >= 0; index--) {
     const { pair, opens } = tags[index]!
     if (pair.command !== "link" || !opens) {
+      continue
+    }
+
+    if (countUpTo(borders, pair.open.start) !== countUpTo(borders, pair.close.start)) {
+      dropped.add(pair)
       continue
     }
 
@@ -466,13 +617,12 @@ function sameStyle(a: Omit<FormatRun, "text">, b: Omit<FormatRun, "text">) {
 
 // Whether text can join the run
 function isJoinable(run: FormatRun) {
-  return !run.separator && !run.slider && run.calc === undefined
+  return !run.separator && !run.slider && run.calc === undefined && run.tick === undefined && !run.table
 }
 
-// Where parseFormatted's sweep opens or closes a pair, or puts a slider or a calculation
-interface SweepTag extends Range {
-  pair: FormatPair
-  kind: "opening" | "closing" | "value"
+// A place that parseFormatted's sweep passes: a tag, a slider or a calculation, or what is between two cells of a table
+interface SweepStep extends Range {
+  pass: () => void
 }
 
 /**
@@ -482,31 +632,37 @@ export function isValuePair(pair: FormatPair): boolean {
   return pair.command === "slider" || pair.command === "calc"
 }
 
+// The lines that aren't in one of the ranges; both are in order
+function linesOutside(lines: readonly Range[], ranges: readonly Range[]): Range[] {
+  let next = 0
+  return lines.filter(line => {
+    while (next < ranges.length && ranges[next]!.end < line.end) {
+      next++
+    }
+
+    return next === ranges.length || line.start < ranges[next]!.start
+  })
+}
+
 /**
- * The text as runs of one look each, without the tags that pair up, and with each separator line, slider and calculation as a run of its own.
- * Text without tags and separators is one run; empty text has none.
+ * The text as runs of one look each, without the tags that pair up, and with each separator line, slider, calculation, tick box and table as a run of its own.
+ * Text without any of them is one run; empty text has none.
  */
 export function parseFormatted(text: string): FormatRun[] {
-  const pairs = findFormatPairs(text)
-  const codes = pairs.filter(pair => pair.command === "code")
-  // Hyphens inside code are text
-  const separators = findSeparators(text).filter(line => !codes.some(code => code.open.end <= line.start && line.end <= code.close.start))
-  if (pairs.length === 0 && separators.length === 0 && !mayHaveAddress(text)) {
+  const { pairs, tables } = findPairs(text)
+  const codes = pairs.filter(pair => pair.command === "code").map(pair => ({ start: pair.open.end, end: pair.close.start }))
+  // Hyphens inside code are text, and those inside a table belong to it
+  const separators = linesOutside(linesOutside(findSeparators(text), codes), tables)
+  if (pairs.length === 0 && tables.length === 0 && separators.length === 0 && !mayHaveAddress(text) && !mayHaveTick(text)) {
     return text === "" ? [] : [{ text }]
   }
 
-  // A code block's tags take the line breaks inside the block with them; a slider or a calculation is one stretch
-  const tags = pairs
-    .flatMap((pair): SweepTag[] => isValuePair(pair)
-      ? [{ start: pair.open.start, end: pair.close.end, pair, kind: "value" }]
-      : [
-          { start: pair.open.start, end: pair.open.end + (pair.block ? 1 : 0), pair, kind: "opening" },
-          { start: pair.close.start - (pair.block ? 1 : 0), end: pair.close.end, pair, kind: "closing" }
-        ])
-    .toSorted((a, b) => a.start - b.start)
-
   const runs: FormatRun[] = []
+  // Where the next runs go: the text's own, or those of the table's cell the sweep is in
+  let target = runs
   const active: FormatPair[] = []
+  // The look and the link of the active pairs, until one of them changes
+  let current: { style: Omit<FormatRun, "text">, link?: FormatPair } | undefined
   // The link pair or the plain address that each link's run belongs to: runs of two links never join
   const links = new Map<FormatRun, Range | FormatPair>()
   function addRun(part: string, style: Omit<FormatRun, "text">, link?: Range | FormatPair) {
@@ -514,91 +670,172 @@ export function parseFormatted(text: string): FormatRun[] {
       return
     }
 
-    const last = runs.at(-1)
+    const last = target.at(-1)
     if (last && isJoinable(last) && sameStyle(last, style) && links.get(last) === link) {
       last.text += part
       return
     }
 
     const run: FormatRun = { text: part, ...style }
-    runs.push(run)
+    target.push(run)
     if (link) {
       links.set(run, link)
     }
   }
 
+  // Text outside code and addresses: its tick boxes, which a link's text shows as typed, and what backslashes stand before
+  function addTicks(start: number, end: number, style: Omit<FormatRun, "text">, link?: FormatPair) {
+    const part = text.slice(start, end)
+    let position = 0
+    for (const match of part.matchAll(target === runs ? TICK : TICK_OR_PIPE)) {
+      const [whole, before, mark, after] = match
+      addRun(part.slice(position, match.index), style, link)
+      if (mark === undefined) {
+        addRun("|", style, link)
+      } else if (before !== "" || after !== "") {
+        addRun(`[${mark}]`, style, link)
+      } else if (link) {
+        addRun(whole, style, link)
+      } else {
+        target.push({ text: mark === " " ? "[ ]" : "[x]", ...style, tick: start + match.index })
+      }
+
+      position = match.index + whole.length
+    }
+
+    addRun(part.slice(position), style, link)
+  }
+
   // Plain addresses are links of their own, except in code and in a link's text
-  function addText(part: string) {
-    if (part === "") {
+  function addText(start: number, end: number) {
+    if (start >= end) {
       return
     }
 
-    const style = styleOf(active)
-    const link = active.findLast(pair => pair.command === "link")
-    let start = 0
-    if (!link && !style.code) {
-      for (const address of findAddresses(part)) {
-        const url = part.slice(address.start, address.end)
-        addRun(part.slice(start, address.start), style)
-        addRun(url, { ...style, link: url }, address)
-        start = address.end
-      }
+    current ??= { style: styleOf(active), link: active.findLast(pair => pair.command === "link") }
+    const { style, link } = current
+    if (style.code) {
+      addRun(text.slice(start, end), style, link)
+      return
     }
 
-    addRun(part.slice(start), style, link)
+    let position = start
+    for (const address of link ? [] : findAddresses(text.slice(start, end))) {
+      const url = text.slice(start + address.start, start + address.end)
+      addTicks(position, start + address.start, style)
+      addRun(url, { ...style, link: url }, address)
+      position = start + address.end
+    }
+
+    addTicks(position, end, style, link)
   }
 
   // The text from start to end, which holds no paired tag. A separator line holds no tag at all, so each one is inside one such stretch.
   let nextSeparator = 0
   function add(start: number, end: number) {
     for (let separator = separators[nextSeparator]; separator && separator.start < end; separator = separators[++nextSeparator]) {
-      addText(text.slice(start, separator.start))
-      runs.push({ text: text.slice(separator.start, separator.end), separator: true })
+      addText(start, separator.start)
+      target.push({ text: text.slice(separator.start, separator.end), separator: true })
       start = separator.end
     }
 
-    addText(text.slice(start, end))
+    addText(start, end)
   }
 
   // The text between a value pair's tags is a slider's label, or what a calculation shows when it fails
   function addValue(pair: FormatPair) {
     const inner = text.slice(pair.open.end, pair.close.start)
     if (pair.slider) {
-      runs.push({ text: inner, slider: pair.slider })
+      target.push({ text: inner, slider: pair.slider })
     } else {
-      runs.push({ text: "", ...styleOf(active), calc: pair.calc!, ...(pair.close.end > pair.open.end ? { fallback: inner } : {}) })
+      target.push({ text: "", ...styleOf(active), calc: pair.calc!, ...(pair.close.end > pair.open.end ? { fallback: inner } : {}) })
     }
+  }
+
+  // A code block's tags take the line breaks inside the block with them; a slider or a calculation is one stretch
+  const steps = pairs.flatMap((pair): SweepStep[] => isValuePair(pair)
+    ? [{ start: pair.open.start, end: pair.close.end, pass: () => addValue(pair) }]
+    : [
+        {
+          start: pair.open.start,
+          end: pair.open.end + (pair.block ? 1 : 0),
+          pass: () => {
+            active.push(pair)
+            current = undefined
+          }
+        },
+        {
+          start: pair.close.start - (pair.block ? 1 : 0),
+          end: pair.close.end,
+          pass: () => {
+            active.splice(active.lastIndexOf(pair), 1)
+            current = undefined
+          }
+        }
+      ])
+
+  // Everything in a table that isn't in a cell is passed over: its tags, the pipes with the spaces around them, and the lines of hyphens
+  const cellRuns: FormatRun[][] = []
+  for (const { start, end, options, source } of tables) {
+    const table: FormatTable = { ...options, header: source.header, aligns: source.aligns, rows: [] }
+    let from = start
+    let enter = () => {
+      runs.push({ text: "", table })
+    }
+    for (const row of source.rows) {
+      const cells = row.cells.map((): FormatRun[] => [])
+      table.rows.push(row.line ? { line: true, cells } : { cells })
+      for (const [index, cell] of row.cells.entries()) {
+        const before = enter
+        steps.push({
+          start: from,
+          end: cell.start,
+          pass: () => {
+            before()
+            target = cells[index]!
+          }
+        })
+        from = cell.end
+        enter = () => {}
+      }
+
+      cellRuns.push(...cells)
+    }
+
+    steps.push({
+      start: from,
+      end,
+      pass: () => {
+        target = runs
+      }
+    })
   }
 
   let position = 0
-  for (const tag of tags) {
-    add(position, tag.start)
-    switch (tag.kind) {
-      case "opening": {
-        active.push(tag.pair)
-        break
-      }
-      case "closing": {
-        active.splice(active.lastIndexOf(tag.pair), 1)
-        break
-      }
-      case "value": {
-        addValue(tag.pair)
-        break
-      }
-    }
-
-    position = tag.end
+  for (const step of steps.toSorted((a, b) => a.start - b.start)) {
+    add(position, step.start)
+    step.pass()
+    position = step.end
   }
 
   add(position, text.length)
-  return pairs.some(pair => pair.command === "link") ? hideMismatches(runs, links) : runs
+  if (!pairs.some(pair => pair.command === "link")) {
+    return runs
+  }
+
+  for (const cell of cellRuns) {
+    if (cell.some(run => run.link !== undefined)) {
+      cell.splice(0, cell.length, ...hideMismatches(cell, links))
+    }
+  }
+
+  return hideMismatches(runs, links)
 }
 
 // The runs, with one empty run in place of a link whose text names another site than its address. A plain address always names its own.
 function hideMismatches(runs: readonly FormatRun[], links: ReadonlyMap<FormatRun, Range | FormatPair>): FormatRun[] {
   // What the runs show together: a link's text may be only a part of an address. A calculation counts as a digit, whatever it shows.
-  const texts = runs.map(run => run.separator || run.slider ? "\n" : (run.calc === undefined ? run.text : "0"))
+  const texts = runs.map(run => run.separator || run.slider || run.table ? "\n" : (run.calc === undefined ? run.text : "0"))
   const sites = findNamedSites(texts.join(""))
   const result: FormatRun[] = []
   let position = 0
@@ -643,6 +880,27 @@ function hideMismatches(runs: readonly FormatRun[], links: ReadonlyMap<FormatRun
 // Whether the text may hold a slider
 function mayHaveSlider(text: string): boolean {
   return /\$\{slider/i.test(text)
+}
+
+// Whether the text may hold a table
+function mayHaveTable(text: string): boolean {
+  return /\$\{table/i.test(text)
+}
+
+/**
+ * Whether the text holds a table.
+ */
+export function hasTable(text: string): boolean {
+  return findTables(text).length > 0
+}
+
+/**
+ * The text with one of its tick boxes ticked, or unticked.
+ * @param tick Where the box's "[" is, as its run says; the text stays the same when there is none.
+ */
+export function toggleTick(text: string, tick: number): string {
+  const box = text.slice(tick, tick + 3)
+  return /^\[[ x]\]$/i.test(box) ? `${text.slice(0, tick)}${box === "[ ]" ? "[x]" : "[ ]"}${text.slice(tick + 3)}` : text
 }
 
 /**

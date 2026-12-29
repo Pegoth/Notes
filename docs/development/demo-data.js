@@ -166,9 +166,16 @@ await (async () => {
 // Then, for links.png, links-dialog.png and android-widget-links.png (the Note widget), a note that the images of the cards don't have:
 //   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Text", title: "Weekend in Lisbon", text: "${b}Sleep${/b}\n${l:https://hotel.example.com/booking/84213}Our booking${/l}, check-in from 3 PM\n---\n${b}See${/b}\nTram 28: ${l:https://www.example.org/tram-28/timetable}timetable${/l}\nhttps://example.com/alfama-walk\nTiles, near ${l:https://maps.example.net/?q=azulejo}the museum${/l}" })
 //   links.png is its preview with the mouse on "Our booking". For links-dialog.png "Tiles" is selected, with the address museum.example.org/tiles.
+// For tables.png, tables-editor.png, tables-dialog.png, tables-phone.png and android-widget-table.png (the Note widget), three notes that the images of the cards don't have:
+//   const s = (await import("/src/stores/notes.ts")).useNotesStore(), groupId = s.liveGroups.find(group => group.name === "Travel").id
+//   await s.addNote({ type: "Text", groupId, title: "Day plan", text: "${table:stripes/wrap}\nDay | Plan | OK\n--- | --- | :---:\nFri | Tram 28 to the castle, dinner in Alfama | [x]\nSat | Belém, the tile museum | [ ]\nSun | A walk along the river, flight at 18:40 | [ ]\n${/table}" })
+//   await s.addNote({ type: "Text", groupId, title: "Restaurants", text: "${table:rows/sortable}\nPlace | Stars | Price\n--- | :---: | ---:\nTasca do Rio | 4.6 | 18 €\nCasa Verde | 4.8 | 32 €\nO Forno | 4.1 | 12 €\nMar Azul | 4.4 | 27 €\n${/table}\n[x] Ask Anna\n[ ] Book a table for ${b}Saturday${/b}" })
+//   await s.addNote({ type: "Text", groupId, title: "Trip costs", text: "Two people, three nights\n${table}\nItem | Qty | Price | Total\n--- | ---: | ---: | ---:\nHotel | 3 | 95 | ${calc:[Qty]*[Price]}\nTrain | 2 | 23.5 | ${calc:[Qty]*[Price]}\nMuseum | 2 | 12 | ${calc:[Qty]*[Price]}\n---\nSum | | | ${calc:sum(above):0.00}\n${/table}" })
+//   tables.png is the page of Travel, with "Restaurants" sorted by its stars, the best first. In tables-editor.png the hotel's total is being edited, and on the phone the
+//   train's price. tables-dialog.png is "Restaurants" with the "Dedicated table editor".
 // For checklist-ticked.png, the card of one more note, which the images of the cards don't have either:
 //   (await import("/src/stores/notes.ts")).useNotesStore().addNote({ type: "Checklist", title: "Weekend shopping", items: ["Bread", "Coffee beans", "Greek yogurt", "xApples", "xMilk", "---", "Toothpaste", "Light bulbs", "xDish soap"].map(text => ({ id: crypto.randomUUID(), text: text.replace(/^x/, ""), checked: text.startsWith("x"), collapsed: false, children: [] })) })
-//   settings-device.png has "Move ticked entries to the bottom" on, to the next separator; settings-hungarian.png has it off.
+//   settings-device.png has "Move ticked entries to the bottom" on, to the next separator; settings-hungarian.png has it off, and a server with connected apps.
 // For live-updates.png and live-updates-phone.png: "Shopping list" open in the editor of both sessions, the notice of the second login answered. The phone's
 //   session ticks "Apples" and "Greek yogurt" and adds "Eggs" after "Bread", the first edits of the History images below.
 // For the History page, from a second session with a phone user agent (a Playwright context with isMobile):

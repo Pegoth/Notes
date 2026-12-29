@@ -1,5 +1,5 @@
 import type { ChecklistItemData } from "@/models/api.ts"
-import { findFormatPairs, type FormatPair, isSeparatorLine, isSliderOnly, isValuePair } from "@/utils/textFormat.ts"
+import { findFormatPairs, findTables, type FormatPair, isSeparatorLine, isSliderOnly, isValuePair, type TablePlace } from "@/utils/textFormat.ts"
 
 // The server's checklist limits
 export const MAX_CHECKLIST_ITEMS = 2000
@@ -480,9 +480,15 @@ function findCodes(text: string) {
   return findFormatPairs(text).filter(pair => pair.command === "code")
 }
 
+// Whether a line starting there is in a table: after the line of its opening tag, up to the one of its closing tag
+function isTableLine(tables: readonly TablePlace[], lineStart: number) {
+  return tables.some(table => table.start < lineStart && lineStart <= table.end)
+}
+
 /**
  * A checklist as text: one line per entry, two spaces per depth level and a "[ ] " or "[x] " marker. The further lines of a multi-line entry are indented to line up under its text,
- * except lines inside code, which stay as typed. Ids and the collapsed flags are dropped.
+ * except lines inside code, which stay as typed. A table's tags must be alone on their lines, so an entry that starts with a table has only its marker on the first line.
+ * Ids and the collapsed flags are dropped.
  */
 export function checklistToText(items: readonly ChecklistItemData[]): string {
   const lines: string[] = []
@@ -490,13 +496,14 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
   function visit(entries: readonly ChecklistItemData[], depth: number) {
     const indent = indentUnit.repeat(depth)
     for (const item of entries) {
-      const [first, ...further] = item.text.split("\n")
+      const entryLines = item.text.split("\n")
+      const first = findTables(item.text)[0]?.start === 0 ? undefined : entryLines.shift()!
       const codes = findCodes(item.text)
-      let lineStart = first!.length + 1
+      let lineStart = first === undefined ? 0 : first.length + 1
       lines.push(
-        indent + (item.checked ? checkedPrefix : uncheckedPrefix) + first,
+        indent + (item.checked ? checkedPrefix : uncheckedPrefix) + (first ?? ""),
         // Empty lines are padded too, so they read back as part of the entry
-        ...further.map(line => {
+        ...entryLines.map(line => {
           const inCode = isCodeLine(codes, lineStart)
           lineStart += line.length + 1
           return inCode ? line : indent + continuationIndent + line
@@ -512,7 +519,7 @@ export function checklistToText(items: readonly ChecklistItemData[]): string {
 
 /**
  * Text as a checklist, the inverse of checklistToText.
- * - A line indented at least 4 spaces past the entry before it continues that entry's text, and so does a line inside code, as typed: code stays in one entry.
+ * - A line indented at least 4 spaces past the entry before it continues that entry's text, and so does a line inside code, as typed, or in a table: they stay in one entry.
  * - Every other line is an entry. It can be at most one level deeper than the entry before it and at most 8 levels deep; extra indentation stays in its text. A "[x] " or "[ ] " marker sets whether it is checked; without one it is unchecked.
  * - A text format that runs from one entry into the next is closed and opened again between them (see balanceFormats).
  * @param newId Creates the entry ids.
@@ -533,6 +540,7 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
   const sources: EntrySource[] = []
   let offset = 0
   const codes = findCodes(text)
+  const tables = findTables(text)
 
   for (const line of text.split("\n")) {
     const lineStart = offset
@@ -540,8 +548,10 @@ export function textToChecklist(text: string, newId: () => string): ChecklistIte
     const spaces = /^ */.exec(line)![0].length
     const inCode = isCodeLine(codes, lineStart)
 
-    if (previous && (inCode || spaces >= previous.column)) {
-      previous.item.text += "\n" + (inCode ? line : line.slice(previous.column))
+    if (previous && (inCode || spaces >= previous.column || isTableLine(tables, lineStart))) {
+      const rest = inCode ? line : line.slice(Math.min(spaces, previous.column))
+      // An entry that starts with a table has only its marker on the line before it
+      previous.item.text = previous.item.text === "" && tables.some(table => table.start === lineStart) ? rest : `${previous.item.text}\n${rest}`
       sources.at(-1)!.end = lineStart + line.length
       if (previous.item.text.length > MAX_ITEM_TEXT_LENGTH) {
         return null
@@ -581,6 +591,7 @@ interface EntrySource {
 /**
  * Text formats may run across lines, but each entry is formatted on its own: a format that runs past an entry is closed at its end and opened again at the next entry's start.
  * Entries without text are left alone, and so are separators, which tags would turn into text. Tags that don't pair up stay as they are.
+ * A table's tags must stay alone on their lines, so in an entry that starts or ends with a table the tags go into its first or last cell.
  * @returns false when an entry gets longer than MAX_ITEM_TEXT_LENGTH.
  */
 function balanceFormats(text: string, sources: readonly EntrySource[]): boolean {
@@ -598,9 +609,18 @@ function balanceFormats(text: string, sources: readonly EntrySource[]): boolean 
     // The pairs are ordered by their opening tags, so the tags added at the end close in the reverse order
     const reopened = pairs.filter(pair => pair.open.end <= start && pair.close.start >= start)
     const closed = pairs.filter(pair => pair.open.end <= end && pair.close.start >= end)
-    item.text = reopened.map(pair => text.slice(pair.open.start, pair.open.end)).join("") +
-      item.text +
-      closed.toReversed().map(pair => text.slice(pair.close.start, pair.close.end)).join("")
+    if (reopened.length === 0 && closed.length === 0) {
+      continue
+    }
+
+    const tables = findTables(item.text)
+    const from = tables[0]?.start === 0 ? tables[0].source.rows[0]!.cells[0]!.start : 0
+    const to = tables.at(-1)?.end === item.text.length ? tables.at(-1)!.source.rows.at(-1)!.cells.at(-1)!.end : item.text.length
+    item.text = item.text.slice(0, from) +
+      reopened.map(pair => text.slice(pair.open.start, pair.open.end)).join("") +
+      item.text.slice(from, to) +
+      closed.toReversed().map(pair => text.slice(pair.close.start, pair.close.end)).join("") +
+      item.text.slice(to)
 
     if (item.text.length > MAX_ITEM_TEXT_LENGTH) {
       return false
