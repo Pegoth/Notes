@@ -565,6 +565,13 @@
       ]
     },
     {
+      "name": "a mark below a cell that is left out",
+      "input": "${table}\na\nb | ^\n${/table}",
+      "runs": [
+        { "text": "", "table": { "look": "grid", "fit": false, "wrap": false, "sortable": false, "header": false, "aligns": [], "rows": [{ "cells": [[{ "text": "a" }]] }, { "cells": [[{ "text": "b" }], []] }], "merges": [{ "row": 0, "column": 1, "rows": 2, "columns": 1 }] } }
+      ]
+    },
+    {
       "name": "marks that make no rectangle are text",
       "input": "${table}\n<|^|a|<\n<|b|^|c\nd|<|<|^\n^|^|e\n${/table}",
       "runs": [

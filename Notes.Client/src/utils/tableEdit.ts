@@ -1,7 +1,7 @@
 import { trimSpaces } from "@/utils/calc.ts"
 import { insertLine } from "@/utils/formatEdit.ts"
 import { isBlank } from "@/utils/linkHost.ts"
-import { DEFAULT_TABLE_OPTIONS, joinTable, MAX_TABLE_COLUMNS, readNumber, readTypedRow, type TableAlign, type TableOptions, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
+import { DEFAULT_TABLE_OPTIONS, findMerges, isCovered, isMark, joinedRows, joinTable, MAX_TABLE_COLUMNS, mergeFinder, readNumber, readTypedRow, type TableAlign, type TableMerge, type TableOptions, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
 import { findFormatPairs, findPipeText, findTables } from "@/utils/textFormat.ts"
 
 /**
@@ -22,7 +22,7 @@ export interface EditTable {
 export interface EditRow {
   // A line across above it
   line: boolean
-  // As someone types them: a pipe has no backslash. Cells after the last one are empty.
+  // A pipe has no backslash. Cells after the last one are empty. < and ^ are the marks of merged cells, with a backslash they are characters.
   cells: readonly string[]
   typed?: TypedRow
 }
@@ -48,6 +48,16 @@ export function escapePipes(cell: string): string {
 export function escapeCell(cell: string): string {
   return escapePipes(trimSpaces(cell.replaceAll(/[\r\n]+/g, " ")))
 }
+
+/**
+ * What someone sees who edits the cell: no backslash before a character that would be a mark.
+ */
+export const shownCell = (cell: string) => cell[0] === "\\" && isMark(cell.slice(1)) ? cell.slice(1) : cell
+
+/**
+ * The cell for what someone typed: merging has buttons, so a < is a character, also as the first one of "< 5".
+ */
+export const typedCell = (text: string) => isMark(trimSpaces(text)) ? `\\${trimSpaces(text)}` : text
 
 // Leaves out where a pipe is only a character
 function replacePipes(cell: string, pattern: RegExp, replacement: string): string {
@@ -175,10 +185,11 @@ export function tableFromText(text: string): EditTable | undefined {
     return table && { ...table, header: table.header || (!isTagged && !place.source.ruler && looksLikeHeader(table.rows)), rows: table.rows.map(({ line, cells }) => ({ line, cells })), typed: undefined }
   }
 
+  // In these a < is a character
   const separator = lines.some(line => line.includes("\t")) ? "\t" : (lines.every(line => line.includes(";")) ? ";" : undefined)
   const rows = (separator ? splitQuoted(text.replaceAll(/\r\n?/g, "\n"), separator) : lines.map(line => [line.trim()]))
     .filter(cells => cells.some(cell => cell !== ""))
-    .map((cells): EditRow => ({ line: false, cells }))
+    .map((cells): EditRow => ({ line: false, cells: cells.map(cell => typedCell(cell)) }))
   return rows.length === 0 || rows.some(row => row.cells.length > MAX_TABLE_COLUMNS) ? undefined : { options: DEFAULT_TABLE_OPTIONS, header: looksLikeHeader(rows), headerColumn: false, aligns: [], rows }
 }
 
@@ -275,65 +286,284 @@ export function setCell(table: EditTable, row: number, column: number, text: str
   return withRow(table, row, current => ({ ...current, cells: padded(current.cells, column + 1).with(column, text) }))
 }
 
+// #region Merged cells
 /**
- * Puts an empty row above the row at `index`, or at the end. A line across stays above the row that has it.
+ * The merged cells of the table.
  */
-export function insertRow(table: EditTable, index: number): EditTable {
-  return tidy({ ...table, rows: table.rows.toSpliced(index, 0, emptyRow(columnCount(table))) })
+export const mergesOf = (table: EditTable) => findMerges(table.rows, table.header)
+
+// The table with empty cells in the place of the marks, and its merged cells: rows and columns change in this form, and closeMerges writes the marks again
+function openMerges(table: EditTable): { table: EditTable, merges: TableMerge[] } {
+  const merges = mergesOf(table)
+  const mergeAt = mergeFinder(merges)
+  const rows = merges.length === 0
+    ? table.rows
+    : table.rows.map((row, index) => row.cells.some((_, column) => isCovered(mergeAt(index, column), index, column)) ? { ...row, cells: row.cells.map((cell, column) => isCovered(mergeAt(index, column), index, column) ? "" : cell) } : row)
+  return { table: { ...table, rows }, merges }
 }
 
-/**
- * Deletes a row. The line across above it stays, unless it was the last row. Without its header the table has none.
- */
-export function deleteRow(table: EditTable, row: number): EditTable {
-  const rows = table.rows.toSpliced(row, 1)
-  if (table.rows[row]?.line && rows[row]) {
-    rows[row] = { ...rows[row], line: true }
+// Merged cells end at the end of the header and at a line across
+function closeMerges(table: EditTable, merges: readonly TableMerge[]): EditTable {
+  const kept: TableMerge[] = []
+  const cells = table.rows.map(row => row.cells)
+  for (const merge of merges) {
+    let rows = 1
+    while (rows < merge.rows && !table.rows[merge.row + rows]!.line && !(table.header && merge.row === 0)) {
+      rows++
+    }
+
+    if (rows * merge.columns > 1) {
+      kept.push({ ...merge, rows })
+    }
+    for (let row = merge.row; row < merge.row + rows; row++) {
+      const { typed } = table.rows[row]!
+      const next = padded(cells[row]!, merge.column + merge.columns)
+      for (let column = merge.column; column < merge.column + merge.columns; column++) {
+        if (isCovered(merge, row, column)) {
+          next[column] = column === merge.column ? "^" : "<"
+          // Either mark is right inside, so the one that was typed stays
+          const mark = typed?.cells.length === next.length ? typed.cells[column] : undefined
+          if (row > merge.row && column > merge.column && isMark(mark)) {
+            next[column] = mark
+          }
+        }
+      }
+
+      cells[row] = next
+    }
   }
 
-  return tidy({ ...table, header: table.header && row > 0, rows: rows.length > 0 ? rows : [emptyRow(columnCount(table))] })
+  const result = { ...table, rows: table.rows.map((row, index) => row.cells === cells[index] ? row : { ...row, cells: cells[index]! }) }
+  const nameOf = (merges: readonly TableMerge[]) => merges.map(({ row, column, rows, columns }) => [row, column, rows, columns].join(" ")).toSorted().join("|")
+  if (nameOf(mergesOf(result)) === nameOf(kept)) {
+    return result
+  }
+
+  // A mark that was only text would merge its cell where it is now
+  const mergeAt = mergeFinder(kept)
+  return { ...result, rows: result.rows.map((row, index) => ({ ...row, cells: row.cells.map((cell, column) => isCovered(mergeAt(index, column), index, column) ? cell : typedCell(cell)) })) }
+}
+
+// Where the rows, or the columns, from `start` on are when one was put in at `index`: inside a merged cell it makes that larger
+const insertedAt = (index: number, start: number, length: number) => index <= start ? [start + 1, length] as const : [start, index < start + length ? length + 1 : length] as const
+const deletedAt = (index: number, start: number, length: number) => index < start ? [start - 1, length] as const : [start, index < start + length ? length - 1 : length] as const
+
+function changeRows(merges: readonly TableMerge[], change: (start: number, length: number) => readonly [number, number]): TableMerge[] {
+  return merges.map(merge => {
+    const [row, rows] = change(merge.row, merge.rows)
+    return { ...merge, row, rows }
+  }).filter(merge => merge.rows > 0)
+}
+
+const flip = ({ row, column, rows, columns }: TableMerge): TableMerge => ({ row: column, column: row, rows: columns, columns: rows })
+const changeMergedColumns = (merges: readonly TableMerge[], change: (start: number, length: number) => readonly [number, number]) => changeRows(merges.map(merge => flip(merge)), change).map(merge => flip(merge))
+
+/**
+ * What a cell would be merged with on its right or below: the area of both. Merged cells are never cut, so it can take several of them.
+ * @returns Undefined when there is nothing, when it wouldn't be a rectangle, or when the end of the header or a line across is between them.
+ */
+export function mergeArea(table: EditTable, row: number, column: number, direction: "right" | "down"): TableMerge | undefined {
+  const merges = mergesOf(table)
+  const area = { ...mergeFinder(merges)(row, column) ?? { row, column, rows: 1, columns: 1 } }
+  if (direction === "right") {
+    area.columns++
+  } else {
+    area.rows++
+  }
+
+  const columns = columnCount(table)
+  for (;;) {
+    const [bottom, right] = [area.row + area.rows, area.column + area.columns]
+    if (bottom > table.rows.length || right > columns || (area.rows > 1 && ((table.header && area.row === 0) || table.rows.slice(area.row + 1, bottom).some(row => row.line)))) {
+      return undefined
+    }
+
+    const cut = merges.find(merge => merge.row < bottom && merge.column < right && merge.row + merge.rows > area.row && merge.column + merge.columns > area.column &&
+      (merge.row < area.row || merge.column < area.column || merge.row + merge.rows > bottom || merge.column + merge.columns > right))
+    if (!cut) {
+      return area
+    }
+
+    if (direction === "right" ? cut.row < area.row || cut.row + cut.rows > bottom : cut.column < area.column || cut.column + cut.columns > right) {
+      return undefined
+    }
+
+    area.columns = Math.max(area.columns, cut.column + cut.columns - area.column)
+    area.rows = Math.max(area.rows, cut.row + cut.rows - area.row)
+  }
 }
 
 /**
- * Swaps a row with the one above or below it. The lines across stay where they are.
+ * Merges the cells of an area (see mergeArea). The first one gets the texts of all.
+ */
+export function mergeCells(table: EditTable, area: TableMerge): EditTable {
+  const { table: open, merges } = openMerges(table)
+  const isInside = (row: number, column: number) => row >= area.row && row < area.row + area.rows && column >= area.column && column < area.column + area.columns
+  const inside = open.rows.flatMap((row, index) => row.cells.filter((_, column) => isInside(index, column)).map(cell => shownCell(cell)))
+  const text = typedCell(inside.filter(cell => cell !== "").join(" "))
+  const rows = open.rows.map((row, index) => index < area.row || index >= area.row + area.rows
+    ? row
+    : { ...row, cells: padded(row.cells, area.column + 1).map((cell, column) => isInside(index, column) ? (index === area.row && column === area.column ? text : "") : cell) })
+  const merged = closeMerges({ ...open, rows }, [...merges.filter(merge => !isInside(merge.row, merge.column)), area])
+  if (!table.header || area.row > 0) {
+    return merged
+  }
+
+  // Calculations go on finding the columns whose names are gone: by the new name, or by their number
+  const names = headerNames(open)
+  const rename = (name: string) => {
+    const column = names.indexOf(foldName(name))
+    return foldName(name) === "" || !isInside(0, column) ? name : (column === area.column && !/[[\]{}$]/.test(text) ? text : String(column + 1))
+  }
+  return { ...merged, rows: merged.rows.map(row => ({ ...row, cells: row.cells.map(cell => renameReferences(cell, rename)) })) }
+}
+
+/**
+ * Splits a merged cell. Its text stays in the first one.
+ */
+export function splitCell(table: EditTable, { row, column }: Pick<TableMerge, "row" | "column">): EditTable {
+  const { table: open, merges } = openMerges(table)
+  return closeMerges(open, merges.filter(merge => merge.row !== row || merge.column !== column))
+}
+
+// The rows or columns before `count` in another order: the one at `index`, with those that merged cells join to it, changes places with its neighbours. Undefined when it can't: those before
+// `first` stay where they are.
+function swapped(joined: ReadonlySet<number>, index: number, by: 1 | -1, first: number, count: number): number[] | undefined {
+  const blockAt = (index: number) => {
+    let [start, end] = [index, index + 1]
+    while (joined.has(start)) {
+      start--
+    }
+
+    while (joined.has(end)) {
+      end++
+    }
+
+    return { start, end }
+  }
+  const own = blockAt(index)
+  const other = by === 1 ? own.end : own.start - 1
+  if (own.start < first || other < first || other >= count || blockAt(other).start < first) {
+    return undefined
+  }
+
+  const [before, after] = by === 1 ? [own, blockAt(other)] : [blockAt(other), own]
+  const places = Array.from({ length: count }, (_, place) => place)
+  return [...places.slice(0, before.start), ...places.slice(after.start, after.end), ...places.slice(before.start, before.end), ...places.slice(after.end)]
+}
+
+const rowOrder = (table: EditTable, row: number, by: 1 | -1) => swapped(joinedRows(mergesOf(table)), row, by, table.header ? 1 : 0, table.rows.length)
+const columnOrder = (table: EditTable, column: number, by: 1 | -1) => swapped(joinedRows(mergesOf(table).map(merge => flip(merge))), column, by, table.headerColumn ? 1 : 0, columnCount(table))
+
+/**
+ * Where a row is after moveRow; undefined when it can't move.
+ */
+export const movedRow = (table: EditTable, row: number, by: 1 | -1) => rowOrder(table, row, by)?.indexOf(row)
+
+/**
+ * Where a column is after moveColumn; undefined when it can't move.
+ */
+export const movedColumn = (table: EditTable, column: number, by: 1 | -1) => columnOrder(table, column, by)?.indexOf(column)
+// #endregion
+
+/**
+ * Puts an empty row above the row at `index`, or at the end. A line across stays above the row that has it, and a merged cell gets larger when the row is inside it.
+ */
+export function insertRow(table: EditTable, index: number): EditTable {
+  const { table: open, merges } = openMerges(table)
+  return closeMerges(tidy({ ...open, rows: open.rows.toSpliced(index, 0, emptyRow(columnCount(open))) }), changeRows(merges, (start, length) => insertedAt(index, start, length)))
+}
+
+/**
+ * Deletes a row. The line across above it stays, unless it was the last row. Without its header the table has none. The text of a merged cell stays as long as it has other rows.
+ */
+export function deleteRow(table: EditTable, row: number): EditTable {
+  const { table: open, merges } = openMerges(table)
+  const kept = merges.filter(merge => merge.row === row && merge.rows > 1)
+  const rows = open.rows.toSpliced(row, 1)
+  if (rows[row]) {
+    const cells = padded(rows[row].cells, Math.max(0, ...kept.map(merge => merge.column + 1)))
+    for (const { column } of kept) {
+      cells[column] = open.rows[row]!.cells[column] ?? ""
+    }
+
+    rows[row] = { ...rows[row], line: rows[row].line || open.rows[row]!.line, cells }
+  }
+
+  return closeMerges(tidy({ ...open, header: open.header && row > 0, rows: rows.length > 0 ? rows : [emptyRow(columnCount(open))] }), changeRows(merges, (start, length) => deletedAt(row, start, length)))
+}
+
+/**
+ * Swaps a row with the one above or below it, each with the rows that merged cells join to it. The lines across stay between them.
  */
 export function moveRow(table: EditTable, row: number, by: 1 | -1): EditTable {
-  const [from, to] = [table.rows[row]!, table.rows[row + by]!]
-  return { ...table, rows: table.rows.with(row, { ...to, line: from.line }).with(row + by, { ...from, line: to.line }) }
+  const order = rowOrder(table, row, by)
+  if (!order) {
+    return table
+  }
+
+  const { table: open, merges } = openMerges(table)
+  const joined = joinedRows(merges)
+  // Joined rows have no line, so the lines go to the others in their order
+  const lines = open.rows.filter((_, index) => !joined.has(index)).map(({ line }) => line)
+  const rows = order.map(index => ({ ...open.rows[index]!, line: !joined.has(index) && lines.shift()! }))
+  return closeMerges({ ...open, rows }, changeRows(merges, (start, length) => [order.indexOf(start), length]))
 }
 
 export function insertColumn(table: EditTable, index: number): EditTable {
   const count = columnCount(table)
-  return changeColumns(table, column => column < index ? column : column + 1, cells => padded(cells, count).toSpliced(index, 0, ""), aligns => aligns.toSpliced(index, 0, "left"))
+  return changeColumns(table, column => column < index ? column : column + 1, cells => padded(cells, count).toSpliced(index, 0, ""), aligns => aligns.toSpliced(index, 0, "left"),
+    merges => changeMergedColumns(merges, (start, length) => insertedAt(index, start, length)))
 }
 
 /**
- * Deletes a column. Without its header column the table has none.
+ * Deletes a column. Without its header column the table has none. The text of a merged cell stays as long as it has other columns.
  */
 export function deleteColumn(table: EditTable, index: number): EditTable {
   const count = columnCount(table)
-  return changeColumns({ ...table, headerColumn: table.headerColumn && index > 0 }, column => column === index ? undefined : (column < index ? column : column - 1), cells => padded(cells, count).toSpliced(index, 1), aligns => aligns.toSpliced(index, 1))
+  return changeColumns({ ...table, headerColumn: table.headerColumn && index > 0 }, column => column === index ? undefined : (column < index ? column : column - 1), (cells, row, merges) => {
+    const next = padded(cells, count)
+    const isKept = merges.some(merge => merge.row === row && merge.column === index && merge.columns > 1)
+    return next.toSpliced(index, isKept ? 2 : 1, ...isKept ? [next[index]!] : [])
+  }, aligns => aligns.toSpliced(index, 1), merges => changeMergedColumns(merges, (start, length) => deletedAt(index, start, length)))
 }
 
+/**
+ * Swaps a column with the one on its left or right, each with the columns that merged cells join to it.
+ */
 export function moveColumn(table: EditTable, index: number, by: 1 | -1): EditTable {
+  const order = columnOrder(table, index, by)
+  if (!order) {
+    return table
+  }
+
   const count = columnCount(table)
-  const swap = <T>(list: readonly T[]) => list.with(index, list[index + by]!).with(index + by, list[index]!)
-  return changeColumns(table, column => column === index ? index + by : (column === index + by ? index : column), cells => swap(padded(cells, count)), aligns => swap(aligns))
+  const move = <T>(list: readonly T[]) => order.map(column => list[column]!)
+  return changeColumns(table, column => order.indexOf(column), cells => move(padded(cells, count)), aligns => move(aligns), merges => changeMergedColumns(merges, (start, length) => [order.indexOf(start), length]))
 }
 
 /**
  * Changes the columns of every row, and with them the calculations that use a column by its number.
  * @param moved Where a column is afterwards; undefined for one that is gone.
  */
-function changeColumns(table: EditTable, moved: (column: number) => number | undefined, change: (cells: readonly string[]) => string[], changeAligns: (aligns: readonly TableAlign[]) => TableAlign[]): EditTable {
+function changeColumns(
+  table: EditTable,
+  moved: (column: number) => number | undefined,
+  change: (cells: readonly string[], row: number, merges: readonly TableMerge[]) => string[],
+  changeAligns: (aligns: readonly TableAlign[]) => TableAlign[],
+  changeMerges: (merges: readonly TableMerge[]) => TableMerge[]
+): EditTable {
+  const { table: open, merges } = openMerges(table)
   const names = new Set(headerNames(table))
   const rename = (name: string) => {
     // A header can be a number too, and comes first
     const column = /^\d{1,2}$/.test(name) && !names.has(name) ? Number(name) - 1 : -1
     const place = column < 0 ? undefined : moved(column)
-    return place === undefined ? name : String(place + 1)
+    // A number that is no column stays
+    return place === undefined || place < 0 ? name : String(place + 1)
   }
-  return tidy({ ...table, aligns: changeAligns(alignsOf(table)), rows: table.rows.map(row => ({ ...row, cells: change(row.cells.map(cell => renameReferences(cell, rename))) })) })
+  const rows = open.rows.map((row, index) => ({ ...row, cells: change(row.cells.map(cell => renameReferences(cell, rename)), index, merges) }))
+  return closeMerges(tidy({ ...open, aligns: changeAligns(alignsOf(table)), rows }), changeMerges(merges))
 }
 
 const foldName = (name: string) => name.trim().toLowerCase()
@@ -363,8 +593,12 @@ export function setAlign(table: EditTable, column: number, align: TableAlign): E
   return { ...table, aligns: alignsOf(table).with(column, align) }
 }
 
+/**
+ * Turns the header row on or off. A merged cell doesn't go on below it.
+ */
 export function toggleHeader(table: EditTable): EditTable {
-  return tidy({ ...table, header: !table.header })
+  const { table: open, merges } = openMerges(table)
+  return closeMerges(tidy({ ...open, header: !open.header }), merges)
 }
 
 /**
@@ -377,9 +611,9 @@ export function toggleHeaderColumn(table: EditTable): EditTable {
 }
 
 /**
- * Whether a line across can be above the row.
+ * Whether a line across can be above the row: not below the header, and not through a merged cell.
  */
-export const canHaveLine = (table: EditTable, row: number) => row > (table.header ? 1 : 0)
+export const canHaveLine = (table: EditTable, row: number) => row > (table.header ? 1 : 0) && !joinedRows(mergesOf(table)).has(row)
 
 export function toggleLine(table: EditTable, row: number): EditTable {
   return withRow(table, row, current => ({ ...current, line: !current.line }))
@@ -396,21 +630,28 @@ export function addTotals(table: EditTable, isSummed: readonly boolean[], label:
 }
 
 /**
- * Puts the cells of a copied table into the cells from this one on. An empty table becomes the copied one and keeps its options.
+ * Puts the cells of a copied table into the cells from this one on. An empty table becomes the copied one and keeps its options. Merged cells that are there are split.
  */
 export function pasteTable(table: EditTable, row: number, column: number, pasted: EditTable): EditTable {
   if (table.rows.every(current => isEmptyRow(current))) {
     return { ...pasted, options: table.options, typed: table.typed }
   }
 
-  const rows = [...table.rows]
-  for (const [index, { cells }] of pasted.rows.entries()) {
+  const { table: open, merges } = openMerges(table)
+  const { table: source, merges: added } = openMerges(pasted)
+  const rows = [...open.rows]
+  for (const [index, { cells }] of source.rows.entries()) {
     const target = rows[row + index] ?? emptyRow(1)
     const next = padded(target.cells, column + cells.length)
-    next.splice(column, cells.length, ...cells)
+    next.splice(column, cells.length, ...cells.map(cell => typedCell(cell)))
     rows[row + index] = { ...target, cells: next.slice(0, MAX_TABLE_COLUMNS) }
   }
 
-  return { ...table, rows }
+  const [bottom, right] = [row + source.rows.length, column + columnCount(source)]
+  const isOutside = (merge: TableMerge) => merge.row >= bottom || merge.column >= right || merge.row + merge.rows <= row || merge.column + merge.columns <= column
+  return closeMerges({ ...open, rows }, [
+    ...merges.filter(merge => isOutside(merge)),
+    ...added.map(merge => ({ ...merge, row: merge.row + row, column: merge.column + column })).filter(merge => merge.column + merge.columns <= MAX_TABLE_COLUMNS)
+  ])
 }
 // #endregion

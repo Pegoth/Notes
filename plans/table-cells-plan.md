@@ -9,8 +9,8 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 | 1 Header column: parsers, writing, calculations, drawing | Done |
 | 2 Header column: the grid's button, merging of versions, widgets | Done; not looked at in a browser yet (part 7) |
 | 3 Merged cells: parsers, calculations, sorting, drawing | Done; not looked at in a browser yet (part 7) |
-| 4 Merged cells: editing in the grid | In progress |
-| 5 Merged cells: merging of versions, widgets | |
+| 4 Merged cells: editing in the grid | Done; not looked at in a browser yet (part 7) |
+| 5 Merged cells: merging of versions, widgets | In progress |
 | 6 Help, docs, AI instructions, images | |
 | 7 Checks in the browser and on the emulator | |
 
@@ -44,7 +44,7 @@ Anna | 5  | 6  | 7  | 8
 ${/table}
 ```
 
-- A cell that is only `<` is merged with the one to its left, `^` with the one above. `\<` and `\^` are the characters. In the grid they are just typed.
+- A cell that is only `<` is merged with the one to its left, `^` with the one above. `\<` and `\^` are the characters. In the grid merging has buttons, so a typed `<` is a character and gets its backslash by itself (otherwise `< 5` would merge the cell at its first character).
 - A merged cell is a rectangle: `<` in its first row, `^` below its first cell, either of them elsewhere. A mark that belongs to none is shown as typed.
 - It can't go over the end of the header row or a line across. It may start in the header column.
 - Calculations: it counts once in ranges, in its first row and column. `[Team]` gives it in all its rows.

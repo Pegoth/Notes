@@ -266,8 +266,9 @@ export const isMark = (cell: string | undefined): cell is TableMark => cell === 
 export function findMerges(rows: readonly { line: boolean, cells: readonly string[] }[], header: boolean): TableMerge[] {
   const merges: TableMerge[] = []
   for (const [row, { cells }] of rows.entries()) {
-    for (const [column, cell] of cells.entries()) {
-      if (isMark(cell)) {
+    // An empty cell at the end of a row can be left out, and still be merged with the one below
+    for (let column = 0; column < Math.max(cells.length, rows[row + 1]?.cells.length ?? 0); column++) {
+      if (isMark(cells[column])) {
         continue
       }
 

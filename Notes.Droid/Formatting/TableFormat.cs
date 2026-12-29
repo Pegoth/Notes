@@ -289,7 +289,8 @@ public static partial class TableFormat
     {
         var merges = new List<TableMerge>();
         for (var row = 0; row < rows.Count; row++)
-        for (var column = 0; column < rows[row].Cells.Count; column++)
+        // An empty cell at the end of a row can be left out, and still be merged with the one below
+        for (var column = 0; column < Math.Max(rows[row].Cells.Count, row + 1 < rows.Count ? rows[row + 1].Cells.Count : 0); column++)
         {
             if (MarkAt(row, column) is not null)
                 continue;

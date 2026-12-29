@@ -14,7 +14,7 @@
       :class="{ 'table-grid__bar--hidden': embedded && !focused }"
       role="toolbar"
     >
-      <div v-for="(group, index) in fits ? [historyTools, rowTools, columnTools, tableTools] : [historyTools]" :key="index" class="table-grid__group">
+      <div v-for="(group, index) in fits ? [historyTools, rowTools, columnTools, cellTools, tableTools] : [historyTools]" :key="index" class="table-grid__group">
         <Tooltip v-for="item in group" :key="item.text" location="top" :text="t(item.text)">
           <template #activator="{ props: tooltipProps }">
             <v-btn
@@ -99,24 +99,26 @@
         <tbody>
           <tr v-for="(row, r) in rows" :key="r" :class="{ 'table-grid__row--line': row.line }">
             <td
-              v-for="c in columns"
+              v-for="{ column: c, rows: rowSpan, columns: span } in cellsOf(r)"
               :key="c"
-              :class="{ 'table-grid__cell--active': isActive(r, c - 1), 'table-grid__cell--header': (table.header && r === 0) || (table.headerColumn && c === 1) }"
-              :style="{ textAlign: alignOf(c - 1) }"
-              @click="!isActive(r, c - 1) && activate(r, c - 1)"
+              :class="{ 'table-grid__cell--active': isActive(r, c), 'table-grid__cell--header': (table.header && r === 0) || (table.headerColumn && c === 0) }"
+              :colspan="span"
+              :rowspan="rowSpan"
+              :style="{ textAlign: alignOf(c) }"
+              @click="!isActive(r, c) && activate(r, c)"
             >
               <!-- The hidden copy of the text in ::after sizes the field to its content -->
-              <div v-if="isActive(r, c - 1)" class="table-grid__field" :data-value="draft">
+              <div v-if="isActive(r, c)" class="table-grid__field" :data-value="draft">
                 <textarea
                   :ref="setField"
-                  :aria-label="t('cell', { row: r + 1, column: c })"
+                  :aria-label="t('cell', { row: r + 1, column: c + 1 })"
                   class="table-grid__input"
                   enterkeyhint="next"
                   :maxlength="draft.length + Math.max(0, maxLength - latest.length)"
                   rows="1"
                   :value="draft"
                   @beforeinput="onBeforeInput"
-                  @blur="onBlur($event, r, c - 1)"
+                  @blur="onBlur($event, r, c)"
                   @input="onInput"
                   @keydown="onKeydown"
                   @paste="onPaste"
@@ -125,12 +127,12 @@
 
               <div
                 v-else
-                :aria-label="t('cell', { row: r + 1, column: c })"
+                :aria-label="t('cell', { row: r + 1, column: c + 1 })"
                 class="table-grid__text"
                 role="textbox"
                 tabindex="0"
-                @focus="activate(r, c - 1)"
-              ><FormattedRuns :results="results" :runs="shown?.rows[r]?.cells[c - 1] ?? []" /></div>
+                @focus="activate(r, c)"
+              ><FormattedRuns :results="results" :runs="shown?.rows[r]?.cells[c] ?? []" /></div>
             </td>
           </tr>
         </tbody>
@@ -150,8 +152,8 @@
   import { provideTickBoxes } from "@/composables/useTickBoxes.ts"
   import { addAlert } from "@/services/alert.ts"
   import { isCaretOnEdgeLine } from "@/utils/caret.ts"
-  import { addTotals, canHaveHeaderColumn, canHaveLine, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapePipes, insertColumn, insertRow, isEmptyRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleHeaderColumn, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
-  import { calculateTable, cellText, MAX_TABLE_COLUMNS, readNumber, TABLE_LOOKS, type TableAlign, type TableOptions } from "@/utils/tableFormat.ts"
+  import { addTotals, canHaveHeaderColumn, canHaveLine, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapePipes, insertColumn, insertRow, isEmptyRow, mergeArea, mergeCells, mergesOf, moveColumn, movedColumn, movedRow, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, shownCell, splitCell, tableFromText, toggleHeader, toggleHeaderColumn, toggleLine, typedCell, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
+  import { calculateTable, cellText, isCovered, MAX_TABLE_COLUMNS, mergeFinder, readNumber, TABLE_LOOKS, type TableAlign, type TableOptions } from "@/utils/tableFormat.ts"
   import { findTables, parseFormatted, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseSelection } from "@/utils/textRebase.ts"
 
@@ -202,6 +204,7 @@
   const latest = shallowRef(props.text)
   const table = computed(() => readTableText(latest.value) ?? emptyTable())
   const columns = computed(() => columnCount(table.value))
+  const mergeAt = computed(() => mergeFinder(mergesOf(table.value)))
   const shown = computed(() => parseFormatted(latest.value).find(run => run.table)?.table)
   const { values } = useSliders(() => "")
   const results = computed(() => shown.value && calculateTable(shown.value, values.value))
@@ -213,6 +216,8 @@
   const active = ref<{ row: number, column: number }>()
   // Where the buttons work: the cell that was edited last
   const place = ref({ row: 0, column: 0 })
+  // The same with the rows and columns that it takes, when it is a merged cell
+  const cell = computed(() => cellAt(place.value.row, place.value.column))
   // What is typed, with the spaces at its ends that the note's text leaves out
   const draft = ref("")
   // The text of a header's cell when it was entered
@@ -230,14 +235,21 @@
 
   const isActive = (row: number, column: number) => active.value?.row === row && active.value.column === column
 
+  // The cell at a place, which can be covered by a merged one
+  const cellAt = (row: number, column: number) => mergeAt.value(row, column) ?? { row, column, rows: 1, columns: 1 }
+
+  // The cells of a row that aren't covered
+  function cellsOf(row: number) {
+    return Array.from({ length: columns.value }, (_, column) => cellAt(row, column)).filter((cell, column) => !isCovered(cell, row, column))
+  }
+
   async function activate(row: number, column: number, caret: TextSelection | "start" | "end" = "end") {
     leave()
-    row = Math.min(Math.max(row, 0), table.value.rows.length - 1)
-    column = Math.min(Math.max(column, 0), columns.value - 1)
+    ;({ row, column } = cellAt(Math.min(Math.max(row, 0), table.value.rows.length - 1), Math.min(Math.max(column, 0), columns.value - 1)))
     limit.value = Math.max(limit.value, row + 1)
     active.value = { row, column }
     place.value = { row, column }
-    draft.value = before = table.value.rows[row]!.cells[column] ?? ""
+    draft.value = before = shownCell(table.value.rows[row]!.cells[column] ?? "")
     await nextTick()
     if (!isActive(row, column)) {
       return
@@ -278,7 +290,7 @@
     typedFrom = undefined
     draft.value = (event.target as HTMLTextAreaElement).value
     const { row, column } = place.value
-    change(setCell(table.value, row, column, draft.value), { from, group: `${row}:${column}` })
+    change(setCell(table.value, row, column, typedCell(draft.value)), { from, group: `${row}:${column}` })
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -289,8 +301,7 @@
     }
 
     const textarea = event.target as HTMLTextAreaElement
-    const { row, column } = place.value
-    const [lastRow, lastColumn] = [table.value.rows.length - 1, columns.value - 1]
+    const { row, column, rows } = cell.value
     const isAt = (position: number) => textarea.selectionStart === position && textarea.selectionEnd === position
     let isHandled = true
     if (event.key === "Enter" && !event.shiftKey) {
@@ -300,8 +311,8 @@
     } else if (event.shiftKey) {
       isHandled = false
     } else if (event.key === "ArrowDown" && isCaretOnEdgeLine(textarea, "last")) {
-      if (row < lastRow) {
-        void activate(row + 1, column)
+      if (row + rows < table.value.rows.length) {
+        void activate(row + rows, column)
       } else {
         emit("leave", "down")
       }
@@ -312,14 +323,16 @@
         emit("leave", "up")
       }
     } else if (event.key === "ArrowRight" && isAt(textarea.value.length)) {
-      if (column < lastColumn || row < lastRow) {
-        void (column < lastColumn ? activate(row, column + 1, "start") : activate(row + 1, 0, "start"))
+      const next = nextCell(1)
+      if (next) {
+        void activate(next.row, next.column, "start")
       } else {
         emit("leave", "down")
       }
     } else if (event.key === "ArrowLeft" && isAt(0)) {
-      if (column > 0 || row > 0) {
-        void (column > 0 ? activate(row, column - 1) : activate(row - 1, lastColumn))
+      const next = nextCell(-1)
+      if (next) {
+        void activate(next.row, next.column)
       } else {
         emit("leave", "up")
       }
@@ -334,25 +347,38 @@
     }
   }
 
+  // The cell after or before this one, row by row, without those that are covered
+  function nextCell(by: 1 | -1): { row: number, column: number } | undefined {
+    const count = columns.value
+    for (let index = place.value.row * count + place.value.column + by; index >= 0 && index < table.value.rows.length * count; index += by) {
+      const [row, column] = [Math.floor(index / count), index % count]
+      if (!isCovered(mergeAt.value(row, column), row, column)) {
+        return { row, column }
+      }
+    }
+
+    return undefined
+  }
+
   // Phones have no Tab key, so their Enter does the same: with enterkeyhint it is a "next" key
   const isTouch = useMediaQuery("(pointer: coarse)")
 
   // Down, and into a new row after the last one
   function enter() {
-    const { row, column } = place.value
+    const { row, column, rows } = cell.value
     if (isTouch.value) {
       tab(false)
-    } else if (row < table.value.rows.length - 1) {
-      void activate(row + 1, column)
+    } else if (row + rows < table.value.rows.length) {
+      void activate(row + rows, column)
     } else if (!leaveEmptyRow()) {
-      addRow(row + 1, column)
+      addRow(row + rows, column)
     }
   }
 
   // From a last row that is still empty the way goes on out of the table, without that row, as in a list. Below the header one row always stays.
   function leaveEmptyRow(): boolean {
     const { row } = place.value
-    if (row === 0 || !isEmptyRow(table.value.rows[row]!)) {
+    if (row === 0 || row < table.value.rows.length - 1 || !isEmptyRow(table.value.rows[row]!)) {
       return false
     }
 
@@ -368,17 +394,13 @@
 
   // False when the Tab goes out of the table by itself
   function tab(isBack: boolean): boolean {
-    const { row, column } = place.value
-    if (isBack) {
-      if (row === 0 && column === 0) {
-        return false
-      }
-
-      void (column > 0 ? activate(row, column - 1) : activate(row - 1, columns.value - 1))
-    } else if (column < columns.value - 1 || row < table.value.rows.length - 1) {
-      void (column < columns.value - 1 ? activate(row, column + 1) : activate(row + 1, 0))
+    const next = nextCell(isBack ? -1 : 1)
+    if (next) {
+      void activate(next.row, next.column)
+    } else if (isBack) {
+      return false
     } else if (!leaveEmptyRow()) {
-      addRow(row + 1, 0)
+      addRow(table.value.rows.length, 0)
     }
 
     return true
@@ -441,21 +463,22 @@
       return
     }
 
-    const cell = active.value
-    const source = cell && findTables(latest.value)[0]?.source.rows[cell.row]?.cells[cell.column]
-    const old = cell && table.value.rows[cell.row]?.cells[cell.column]
+    const edited = active.value
+    const source = edited && findTables(latest.value)[0]?.source.rows[edited.row]?.cells[edited.column]
+    const old = edited && table.value.rows[edited.row]?.cells[edited.column]
     const start = source ? rebaseSelection(latest.value, value, source.start, source.start).start : 0
     latest.value = value
-    if (!cell) {
+    if (!edited) {
       return
     }
 
-    const next = placeAt(start)
+    const at = placeAt(start)
+    const next = cellAt(at.row, at.column)
     const text = table.value.rows[next.row]?.cells[next.column] ?? ""
-    if (next.row === cell.row && next.column === cell.column) {
+    if (next.row === edited.row && next.column === edited.column) {
       // The one who goes on typing keeps the spaces at the ends
       if (text !== old) {
-        draft.value = text
+        draft.value = shownCell(text)
       }
       return
     }
@@ -486,7 +509,7 @@
 
   // How far into the cell's text, as it is shown, a place in the table's text is
   function inCell(offset: number, start: number, row: number, column: number) {
-    return Math.min(unescapeCell(latest.value.slice(start, Math.max(start, offset))).length, table.value.rows[row]?.cells[column]?.length ?? 0)
+    return Math.min(shownCell(unescapeCell(latest.value.slice(start, Math.max(start, offset)))).length, table.value.rows[row]?.cells[column]?.length ?? 0)
   }
 
   function select({ start, end }: TextSelection) {
@@ -495,13 +518,13 @@
   }
 
   function selection(): TextSelection | undefined {
-    const cell = active.value
-    const source = cell && findTables(latest.value)[0]?.source.rows[cell.row]?.cells[cell.column]
+    const edited = active.value
+    const source = edited && findTables(latest.value)[0]?.source.rows[edited.row]?.cells[edited.column]
     if (!source || !field) {
       return undefined
     }
 
-    const offset = (position: number) => Math.min(source.end, source.start + escapePipes(draft.value.slice(0, position)).length)
+    const offset = (position: number) => Math.min(source.end, source.start + escapePipes(typedCell(draft.value.slice(0, position))).length)
     return { start: offset(field.selectionStart), end: offset(field.selectionEnd) }
   }
 
@@ -561,36 +584,47 @@
   ])
 
   const rowTools = computed<Tool[]>(() => {
-    const { row, column } = place.value
+    const { row, column, rows: height } = cell.value
     const { header, rows } = table.value
     const first = header ? 1 : 0
+    const [up, down] = [movedRow(table.value, row, -1), movedRow(table.value, row, 1)]
     return [
       { text: "insertAbove", icon: "mdi-table-row-plus-before", disabled: row < first, run: () => changeAndGo(insertRow(table.value, row), row, column) },
-      { text: "insertBelow", icon: "mdi-table-row-plus-after", run: () => changeAndGo(insertRow(table.value, row + 1), row + 1, column) },
-      { text: "rowUp", icon: "mdi-arrow-up", disabled: row <= first, run: () => changeAndGo(moveRow(table.value, row, -1), row - 1, column) },
-      { text: "rowDown", icon: "mdi-arrow-down", disabled: row < first || row >= rows.length - 1, run: () => changeAndGo(moveRow(table.value, row, 1), row + 1, column) },
+      { text: "insertBelow", icon: "mdi-table-row-plus-after", run: () => changeAndGo(insertRow(table.value, row + height), row + height, column) },
+      { text: "rowUp", icon: "mdi-arrow-up", disabled: up === undefined, run: () => changeAndGo(moveRow(table.value, row, -1), up!, column) },
+      { text: "rowDown", icon: "mdi-arrow-down", disabled: down === undefined, run: () => changeAndGo(moveRow(table.value, row, 1), down!, column) },
       { text: "line", icon: "mdi-border-top-variant", on: rows[row]?.line === true, disabled: !canHaveLine(table.value, row), run: () => changeHere(toggleLine(table.value, row)) },
       { text: "deleteRow", icon: "mdi-table-row-remove", disabled: rows.length < 2, run: () => changeAndGo(deleteRow(table.value, row), row, column) }
     ]
   })
 
   const columnTools = computed<Tool[]>(() => {
-    const { row, column } = place.value
+    const { row, column, columns: width } = cell.value
     const first = table.value.headerColumn ? 1 : 0
-    const last = columns.value - 1
+    const [left, right] = [movedColumn(table.value, column, -1), movedColumn(table.value, column, 1)]
     const isFull = columns.value >= MAX_TABLE_COLUMNS
     return [
       { text: "insertLeft", icon: "mdi-table-column-plus-before", disabled: isFull || column < first, run: () => changeAndGo(insertColumn(table.value, column), row, column) },
-      { text: "insertRight", icon: "mdi-table-column-plus-after", disabled: isFull, run: () => changeAndGo(insertColumn(table.value, column + 1), row, column + 1) },
-      { text: "columnLeft", icon: "mdi-arrow-left", disabled: column <= first, run: () => changeAndGo(moveColumn(table.value, column, -1), row, column - 1) },
-      { text: "columnRight", icon: "mdi-arrow-right", disabled: column < first || column >= last, run: () => changeAndGo(moveColumn(table.value, column, 1), row, column + 1) },
+      { text: "insertRight", icon: "mdi-table-column-plus-after", disabled: isFull, run: () => changeAndGo(insertColumn(table.value, column + width), row, column + width) },
+      { text: "columnLeft", icon: "mdi-arrow-left", disabled: left === undefined, run: () => changeAndGo(moveColumn(table.value, column, -1), row, left!) },
+      { text: "columnRight", icon: "mdi-arrow-right", disabled: right === undefined, run: () => changeAndGo(moveColumn(table.value, column, 1), row, right!) },
       ...(["left", "center", "right"] satisfies TableAlign[]).map(align => ({
         text: `align.${align}`,
         icon: `mdi-format-align-${align}`,
         on: alignOf(column) === align,
         run: () => changeHere(setAlign(table.value, column, align))
       })),
-      { text: "deleteColumn", icon: "mdi-table-column-remove", disabled: last < 1, run: () => changeAndGo(deleteColumn(table.value, column), row, column) }
+      { text: "deleteColumn", icon: "mdi-table-column-remove", disabled: columns.value < 2, run: () => changeAndGo(deleteColumn(table.value, column), row, column) }
+    ]
+  })
+
+  const cellTools = computed<Tool[]>(() => {
+    const { row, column, rows, columns } = cell.value
+    const [right, below] = [mergeArea(table.value, row, column, "right"), mergeArea(table.value, row, column, "down")]
+    return [
+      { text: "mergeRight", icon: "mdi-arrow-expand-right", disabled: !right, run: () => changeAndGo(mergeCells(table.value, right!), row, column) },
+      { text: "mergeDown", icon: "mdi-arrow-expand-down", disabled: !below, run: () => changeAndGo(mergeCells(table.value, below!), row, column) },
+      { text: "splitCell", icon: "mdi-table-split-cell", disabled: rows * columns === 1, run: () => changeAndGo(splitCell(table.value, { row, column }), row, column) }
     ]
   })
 
@@ -624,14 +658,15 @@
     ]]
   })
 
-  const fits = computed(() => width.value >= (historyTools.value.length + rowTools.value.length + columnTools.value.length + tableTools.value.length + 2) * BUTTON_WIDTH + 4 * GAP)
+  const fits = computed(() => width.value >= (historyTools.value.length + rowTools.value.length + columnTools.value.length + cellTools.value.length + tableTools.value.length + 2) * BUTTON_WIDTH + 5 * GAP)
   // Where the buttons don't all fit, they are in a menu for each group
   const menus = computed<{ text: string, icon: string, sections: MenuItem[][] }[]>(() => [
     ...fits.value
       ? []
       : [
         { text: "row", icon: "mdi-table-row", sections: [rowTools.value] },
-        { text: "column", icon: "mdi-table-column", sections: [columnTools.value] }
+        { text: "column", icon: "mdi-table-column", sections: [columnTools.value] },
+        { text: "cells", icon: "mdi-table-merge-cells", sections: [cellTools.value] }
       ],
     { text: "options", icon: "mdi-table-cog", sections: [...fits.value ? [] : [tableTools.value], ...props.embedded ? optionTools.value : []] }
   ].filter(menu => menu.sections.length > 0))
@@ -782,6 +817,10 @@
     "right": "Align right"
   },
   "deleteColumn": "Delete column",
+  "cells": "Merge cells",
+  "mergeRight": "Merge with the cell to the right",
+  "mergeDown": "Merge with the cell below",
+  "splitCell": "Split cell",
   "options": "Table options",
   "header": "Header row",
   "headerColumn": "Header column",
@@ -827,6 +866,10 @@
     "right": "Jobbra igazítás"
   },
   "deleteColumn": "Oszlop törlése",
+  "cells": "Cellák egyesítése",
+  "mergeRight": "Egyesítés a jobbra lévő cellával",
+  "mergeDown": "Egyesítés az alatta lévő cellával",
+  "splitCell": "Cella felosztása",
   "options": "Táblázat beállításai",
   "header": "Fejlécsor",
   "headerColumn": "Fejlécoszlop",
