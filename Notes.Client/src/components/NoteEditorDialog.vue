@@ -167,7 +167,7 @@
           v-else-if="model.type === 'Text'"
           :key="opened"
           ref="bodyField"
-          :grids="appStore.tableEditor === 'inline'"
+          v-model:grids="grids"
           :max-length="MAX_TEXT_LENGTH"
           :placeholder="t('text')"
           :text="model.text ?? ''"
@@ -232,8 +232,8 @@
   import { itemsEqual, MAX_ITEM_TEXT_LENGTH, reuseItems } from "@/utils/checklistTree.ts"
   import { applyEdit, canHoldLink, editedLength, findLink, indentLines, insertLine, insertLink, removeLines, removeLink, toggleFormat } from "@/utils/formatEdit.ts"
   import { contentTexts, convertContent, emptyContent, isNoteEmpty, MAX_TEXT_LENGTH } from "@/utils/noteContent.ts"
-  import { findTableTarget } from "@/utils/tableEdit.ts"
-  import { findSliders, findTables, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
+  import { findTableTarget, firstCellStart } from "@/utils/tableEdit.ts"
+  import { findSliders, type FormatCommand, toggleTick } from "@/utils/textFormat.ts"
   import { rebaseEdit } from "@/utils/textRebase.ts"
 
   // The fields the editor changes
@@ -293,6 +293,23 @@
   // The open note's id; undefined for a new note that isn't saved yet
   const noteId = ref<string>()
   const isNew = ref(false)
+  // The tables of the open note were switched to text
+  const tablesAsText = ref(false)
+  const grids = computed({
+    get: () => appStore.tableEditor === "inline" && !tablesAsText.value,
+    set: value => {
+      tablesAsText.value = !value
+    }
+  })
+
+  // Kept for the next time the note is opened; a new note has no id until it is saved
+  watch([noteId, tablesAsText], ([id, isText]) => {
+    if (id !== undefined && isText !== appStore.tablesAsText.includes(id)) {
+      const others = appStore.tablesAsText.filter(other => other !== id && notesStore.notes.some(note => note.id === other && !note.deleted))
+      appStore.tablesAsText = isText ? [...others, id] : others
+    }
+  })
+
   const groupDialog = ref(false)
   const titleField = useTemplateRef("titleField")
   const bodyField = useTemplateRef("bodyField")
@@ -433,6 +450,7 @@
     opened.value++
     noteId.value = next.id
     isNew.value = next.isNew
+    tablesAsText.value = next.id !== undefined && appStore.tablesAsText.includes(next.id)
     model.value = fieldsOf(fields)
     preview.value = false
     formatTarget = undefined
@@ -885,8 +903,8 @@
     }
   }
 
-  // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once, and the button switches the one at the caret
-  // between a grid and text. Without a table editor it only puts the text of a new one in, with the caret in its first cell.
+  // The table button: opens the table at the caret, or a new one in place of the selected lines. In a text with grids it is one at once, and in a table the button
+  // switches all of the note between grids and text. Without a table editor it only puts the text of a new one in, with the caret in its first cell.
   function openTable() {
     const textarea = formatTextarea()
     if (!textarea) {
@@ -902,7 +920,7 @@
     if (appStore.tableEditor === "off") {
       const edit = target && !target.existing && insertLine(textarea.value, target.start, target.end, target.text)
       if (edit) {
-        const caret = edit.from + (findTables(edit.insert)[0]?.source.rows[0]?.cells[0]?.start ?? edit.insert.length)
+        const caret = edit.from + firstCellStart(edit.insert)
         applyFormatEdit(textarea, { ...edit, selectionStart: caret, selectionEnd: caret })
       }
 

@@ -32,6 +32,8 @@ export const useAppStore = defineStore("app", {
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
     tableEditor: "inline" as TableEditor,
+    // The ids of the notes whose tables were switched to text with the Table button on this device, until they are switched back
+    tablesAsText: [] as string[],
     // Whether an entry ticked on this device moves, and after how many seconds (0: at once), so that one ticked by accident can be unticked before
     moveTicked: "off" as MoveTicked,
     moveTickedDelay: moveTickedDelay.default,

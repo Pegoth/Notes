@@ -201,6 +201,13 @@ export function findTableTarget(text: string, start: number, end: number): { sta
   return insertLine(text, start, end, "") && { start, end, existing: false, text: writeTableText(tableFromText(text.slice(start, end)) ?? emptyTable()) }
 }
 
+/**
+ * Where the first cell of the first table in the text starts, for the caret; the end of the text without a table.
+ */
+export function firstCellStart(text: string): number {
+  return findTables(text)[0]?.source.rows[0]?.cells[0]?.start ?? text.length
+}
+
 // The cells of a spreadsheet's lines: one with a separator, a quote or a line break in it is in quotes, which are doubled inside
 function splitQuoted(text: string, separator: string): string[][] {
   const rows: string[][] = [[]]

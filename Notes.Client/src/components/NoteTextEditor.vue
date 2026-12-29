@@ -49,7 +49,7 @@
   import { addAlert } from "@/services/alert.ts"
   import { isCaretOnEdgeLine } from "@/utils/caret.ts"
   import { insertLine, removeLines } from "@/utils/formatEdit.ts"
-  import { emptyTable, findTableTarget, writeTableText } from "@/utils/tableEdit.ts"
+  import { emptyTable, findTableTarget, firstCellStart, writeTableText } from "@/utils/tableEdit.ts"
   import { findTables, type TablePlace } from "@/utils/textFormat.ts"
   import { createTextHistory, historyKey, type TextChangeInfo, type TextSelection } from "@/utils/textHistory.ts"
   import { rebaseSelection } from "@/utils/textRebase.ts"
@@ -71,9 +71,10 @@
     text: string
     maxLength: number
     placeholder?: string
-    // Tables are grids; otherwise they are text like everything else
-    grids: boolean
   }>()
+
+  // Tables are grids; otherwise they are text like everything else. The Table button switches it for the whole note.
+  const grids = defineModel<boolean>("grids", { required: true })
 
   const emit = defineEmits<{
     "update:text": [text: string]
@@ -85,12 +86,12 @@
   const root = useTemplateRef("root")
   // The text comes back from the parent only with its next render
   const latest = shallowRef(props.text)
-  // Where the tables start that are text for now: one that is typed by hand, or that should be edited as text, until the caret leaves it
+  // Where the tables start that are text for now although tables are grids: one that is typed by hand, until the caret leaves it
   let asText: number[] = []
   const parts = shallowRef<Part[]>([])
   let nextId = 0
 
-  // The browser's own history knows only one field, so once a table was shown, this one takes over. Before that it only keeps the steps for then.
+  // The browser's own history knows only one field, so once a table was shown or put in, this one takes over. Before that it only keeps the steps for then.
   const history = createTextHistory()
   let isManaged = false
 
@@ -98,7 +99,7 @@
 
   // #region Parts
   function splitText(text: string): Omit<Part, "id">[] {
-    const tables = props.grids ? findTables(text).filter(({ start }) => !asText.includes(start)) : []
+    const tables = grids.value ? findTables(text).filter(({ start }) => !asText.includes(start)) : []
     const result: Omit<Part, "id">[] = []
     let position = 0
     for (const { start, end } of tables) {
@@ -165,7 +166,15 @@
     }
   })
 
-  watch(() => props.grids, () => refresh(latest.value))
+  // Where the caret goes when the tables were switched here
+  let switchedAt: TextSelection | undefined
+  watch(grids, () => {
+    refresh(latest.value)
+    if (switchedAt) {
+      void select(switchedAt)
+      switchedAt = undefined
+    }
+  })
   // #endregion
 
   // #region Changes
@@ -219,7 +228,7 @@
     typedFrom = undefined
     // A table that is typed here stays text until the caret leaves it
     shiftAsText(part, inserted.length - (part.end - part.start))
-    if (props.grids) {
+    if (grids.value) {
       asText.push(...findTables(text).filter(table => table.start >= start && table.end <= start + source.length).map(table => table.start))
     }
 
@@ -229,7 +238,7 @@
     }
   }
 
-  // Turns the tables that were typed or edited as text into grids, once the caret has left them
+  // Turns the tables that were typed as text into grids, once the caret has left them
   let isPointerDown = false
   let isComposing = false
   let isPlacing = false
@@ -436,14 +445,18 @@
   // #endregion
 
   // #region Tables
-  // The caret stays in the text of its cell
+  // All tables of the note become grids or text, until they are switched back. The caret stays where it is in the text.
+  function switchTables(toGrids: boolean, caret: TextSelection) {
+    asText = []
+    switchedAt = caret
+    grids.value = toGrids
+  }
+
   function editAsText(part: Part) {
     const caret = selectionIn(part) ?? { start: part.start, end: part.start }
     // Calculations follow a header that was renamed once its cell is left
     tableGrids.get(part.id)?.leave()
-    asText.push(part.start)
-    refresh(latest.value)
-    void select(caret)
+    switchTables(false, caret)
   }
 
   function removeTable({ start, end }: Part) {
@@ -454,8 +467,8 @@
   }
 
   /**
-   * The Table button: a grid becomes text, and a table that is text for now a grid. Elsewhere it makes a table of the lines that are selected in the field, or an empty one after
-   * its caret, and goes into its first cell.
+   * The Table button: in a table it switches all tables of the note between grids and text. Elsewhere it makes a table of the lines that are selected in the field, or an empty one
+   * after its caret, and goes into its first cell.
    */
   async function toggleTable(field: HTMLTextAreaElement) {
     const part = partOf(field)
@@ -466,6 +479,12 @@
 
     const caret = part && selectionIn(part)
     if (!caret) {
+      return
+    }
+
+    // Also with more than one table selected
+    if (!grids.value && findTables(latest.value).some(table => touches(table, caret))) {
+      switchTables(true, caret)
       return
     }
 
@@ -484,6 +503,7 @@
         return
       }
 
+      // One that was typed just now
       asText = asText.filter(start => start !== target.start)
       refresh(latest.value)
       void select(caret)
@@ -494,6 +514,15 @@
     const text = latest.value.slice(0, edit.from) + edit.insert + latest.value.slice(edit.to)
     if (text.length > props.maxLength) {
       addAlert({ type: "warning", message: t("tooLong") })
+      return
+    }
+
+    if (!grids.value) {
+      const cell = edit.from + firstCellStart(edit.insert)
+      // The browser's own history doesn't know this change
+      isManaged = true
+      change(text, { from: caret, to: { start: cell, end: cell } })
+      void select({ start: cell, end: cell })
       return
     }
 

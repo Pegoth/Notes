@@ -114,12 +114,13 @@ The line below the header can have a part for every column, with colons that ali
 
 ### Editing a table
 
-- The **Table** button of the format bar makes a table of the selected lines, whose cells have tabs, semicolons or `|` between them, or an empty one. In a table it switches between the grid and the text with its tags.
+- The **Table** button of the format bar makes a table of the selected lines, whose cells have tabs, semicolons or `|` between them, or an empty one. In a table it switches all tables of the note to text with their tags, or back to grids.
 - In a text note a table is a **grid** between the lines. A cell shows its result, and its text while you are in it. Tab, Shift+Tab, Enter and the arrow keys go from cell to cell and out into the text; past the last row they add one, and an empty last row goes away when you leave it with them. On phones the keyboard's Next key goes to the next cell.
 - Cells copied from a spreadsheet or a web page can be pasted: they fill the cells from the one you are in on.
 - **The bar above the grid** adds, moves and deletes rows and columns, aligns a column and draws a line across. Its menu "Table options" has the options above, the header, a row of totals, "Edit as text" and "Delete table".
 - Calculations follow a header that is renamed, and a column that is moved.
-- A table that you type by hand becomes a grid when you leave it. A selection of text can't go across a grid: "Edit as text", or the Table button, shows the tags again until you leave the table.
+- **As text:** the Table button in a table, or "Edit as text" in the menu, shows all tables of the note with their tags. They stay text on this device, also when you open the note again, until you press the button in a table once more. It is also the way to select text across a table, which a grid doesn't allow. A new table is text there too.
+- A table that you type by hand between grids becomes one when you leave it.
 - **Table editor** in Settings, This device, sets how tables are edited on this device:
   - **Inline table editor** (the default): the grid between the lines, as above. In checklist entries the Table button opens the same grid in a dialog, with a preview.
   - **Dedicated table editor:** tables stay text in text notes too, and the button opens the one at the caret in the dialog.

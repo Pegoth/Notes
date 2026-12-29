@@ -6,6 +6,8 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Changed** (web app): the Table button and "Edit as text" switch all tables of the note to text, and they stay text until you switch them back, also when the note is opened again. Until now only the one table changed, and it became a grid again as soon as the caret left it.
+
 ## 1.25.0: server and web app (2026-12-29)
 
 - **Added: tables.** Lines between `${table}` and `${/table}`, with `|` between the cells, are a table. Options in the tag set its look (`grid`, `rows`, `stripes`), whether it takes up the `full` width (the default) or only what its cells need (`fit`), whether long texts `scroll` or `wrap`, and whether a click on a header sorts it (`sortable`); colons in the line below the header align the columns. In the editor a table is a grid between the lines, and the format bar's new Table button makes one of the selected lines or an empty one, and in a table switches between the grid and its text. "Table editor" in Settings, This device, sets how a device edits them: inline, in a dialog, or only as text; checklists use the dialog instead of the inline one.

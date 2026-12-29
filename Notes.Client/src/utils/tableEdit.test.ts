@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { addTotals, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, insertColumn, insertRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
+import { addTotals, columnCount, deleteColumn, deleteRow, type EditTable, emptyTable, escapeCell, findTableTarget, firstCellStart, insertColumn, insertRow, moveColumn, moveRow, pasteTable, readTableText, renameColumn, setAlign, setCell, tableFromText, toggleHeader, toggleLine, unescapeCell, writeTableText } from "@/utils/tableEdit.ts"
 
 const lines = (...rows: string[]) => ["${table}", ...rows, "${/table}"].join("\n")
 const read = (text: string) => readTableText(text)!
@@ -125,6 +125,22 @@ describe("findTableTarget", () => {
 
   it("finds no place in code", () => {
     expect(findTableTarget("${code}\nx\n${/code}", 9, 9)).toBeUndefined()
+  })
+})
+
+describe("firstCellStart", () => {
+  it("finds the first cell, also of an empty table", () => {
+    const text = `x\n${lines("Item | Qty", "---", "Milk | 2")}\n${lines("a|b")}`
+    expect(text.slice(firstCellStart(text))).toMatch(/^Item \| Qty\n/)
+
+    // The caret goes between the pipes of an empty table, where the cell can be typed
+    const empty = writeTableText(emptyTable())
+    const at = firstCellStart(empty)
+    expect(cells(read(empty.slice(0, at) + "Item" + empty.slice(at)))?.[0]).toEqual(["Item", "", ""])
+  })
+
+  it("is the end of a text without a table", () => {
+    expect(firstCellStart("x\ny")).toBe(3)
   })
 })
 
