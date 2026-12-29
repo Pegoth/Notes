@@ -10,8 +10,8 @@ Asked for by the user on 2026-12-29, after 1.25.0. They chose `||` for the heade
 | 2 Header column: the grid's button, merging of versions, widgets | Done; not looked at in a browser yet (part 7) |
 | 3 Merged cells: parsers, calculations, sorting, drawing | Done; not looked at in a browser yet (part 7) |
 | 4 Merged cells: editing in the grid | Done; not looked at in a browser yet (part 7) |
-| 5 Merged cells: merging of versions, widgets | In progress |
-| 6 Help, docs, AI instructions, images | |
+| 5 Merged cells: merging of versions, widgets | Done; not looked at on the emulator yet (part 7) |
+| 6 Help, docs, AI instructions, images | In progress |
 | 7 Checks in the browser and on the emulator | |
 
 **Open items:** none yet. Not released either: the Table button that switches all tables of a note (`aeb3dd4`).
@@ -51,5 +51,5 @@ ${/table}
 - Sorting: rows that it joins stay together, and are sorted by the first of them. In `stripes` they have the same colour.
 - The grid: "Merge right", "Merge down" and "Split cell". The texts are joined with a space. No selection of several cells: that would be the most expensive part, and wasn't asked for.
 - Inserting inside a merged cell makes it larger, deleting makes it smaller; its text stays. Rows and columns move together with those that it joins to them, and don't move where it would break.
-- Two devices: cell by cell as before. Where `^` would end up below another row than on the device it came from, there is a conflict copy.
-- Widgets: a merged cell has the room of all its columns; below its first row it is empty.
+- Two devices: cell by cell as before. Rows added to a merged cell stay below it. Where `^` would end up below another row than on the device it came from, there is a conflict copy.
+- Widgets: a merged cell has the room of all its columns (the last one gets what its text needs besides); below its first row it is empty.

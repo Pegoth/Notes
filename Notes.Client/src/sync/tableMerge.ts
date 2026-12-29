@@ -1,11 +1,12 @@
 import { diffIndices } from "node-diff3"
-import { joinTable, readTypedRow, type RowOptions, type TableAlign, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
+import { isCovered, isMark, joinedRows, joinTable, mergeFinder, readTypedRow, type RowOptions, type TableAlign, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
 import { findTables, type TablePlace } from "@/utils/textFormat.ts"
 
 /**
  * What mergeText does where its merge by line finds a conflict, or isn't enough: tick boxes and tables merge in smaller pieces than lines.
  * - A tick box is a value of its own, so a box ticked on one side stays ticked when the other side changes the text around it, or ticks the box on the next line.
  * - A table merges row by row and cell by cell: changes of different cells, and rows added on both sides, are all kept, and a changed row survives being deleted on the other side.
+ * - A merged cell keeps the rows and columns that it had on its side. Where the other side's changes would give it others, the versions can't be merged.
  * - The rest merges by line, as before: different changes of the same or adjacent lines are a conflict.
  */
 
@@ -93,6 +94,8 @@ function mergePiece(base: string, local: string, server: string): string | undef
 // #region Tables
 interface Row extends TypedRow {
   line: boolean
+  // A merged cell joins it to the row above
+  joined: boolean
   // For the comparison with other versions: the cells without the spaces around them and the state of their boxes
   key: string
 }
@@ -105,15 +108,20 @@ interface Table {
   header?: Row
   rows: Row[]
   columns: number
+  // The merged cell that a place of a row belongs to, with the row it starts in
+  mergeAt: (row: Row, column: number) => { row: Row, column: number, isCovered: boolean } | undefined
 }
 
 function toTable(text: string, place: TablePlace): Table {
   const { source } = place
-  const rows = source.rows.map((row): Row => {
+  const joined = joinedRows(source.merges)
+  const rows = source.rows.map((row, index): Row => {
     const typed = readTypedRow(text, row)
-    return { ...typed, line: row.line, key: untick(typed.cells.join("\n")) }
+    return { ...typed, line: row.line, joined: joined.has(index), key: untick(typed.cells.join("\n")) }
   })
   const own = text.slice(place.start, place.end)
+  const find = mergeFinder(source.merges)
+  const indexes = new Map(rows.map((row, index) => [row, index]))
   return {
     text: own,
     place,
@@ -121,7 +129,12 @@ function toTable(text: string, place: TablePlace): Table {
     close: own.slice(own.lastIndexOf("\n") + 1),
     header: source.header ? rows[0] : undefined,
     rows: source.header ? rows.slice(1) : rows,
-    columns: rows.reduce((most, row) => Math.max(most, row.cells.length), 0)
+    columns: rows.reduce((most, row) => Math.max(most, row.cells.length), 0),
+    mergeAt: (row, column) => {
+      const index = indexes.get(row)!
+      const merge = find(index, column)
+      return merge && { row: rows[merge.row]!, column: merge.column, isCovered: isCovered(merge, index, column) }
+    }
   }
 }
 
@@ -205,7 +218,7 @@ function matchRows(base: readonly Row[], side: readonly Row[]): { places: (numbe
       ? before.map((_, index): [number, number] => [index, index])
       : pairInOrder(before.length, after.length, (a, b) => {
           const { cells } = side[after[b]!]!
-          return base[before[a]!]!.cells.filter((cell, column) => cell !== "" && cells[column] !== undefined && untick(cell) === untick(cells[column])).length
+          return base[before[a]!]!.cells.filter((cell, column) => cell !== "" && !isMark(cell) && cells[column] !== undefined && untick(cell) === untick(cells[column])).length
         })
     if (!pairs) {
       return undefined
@@ -251,10 +264,10 @@ function orderRows(base: readonly Row[], local: readonly Row[], server: readonly
     }
 
     if (!placed.has(row)) {
-      // Rows added at the same place: the server's come first, and one that both added is there once
+      // Rows added at the same place: the server's come first, and one that both added is there once. Only a row that belongs to the merged cell above stays below it.
       let at = previous ? order.indexOf(previous) + 1 : 0
       let same: MergedRow | undefined
-      while (order[at] && !order[at]!.base && !order[at]!.local && !same) {
+      while (order[at] && !order[at]!.base && !order[at]!.local && !same && (!row.local!.joined || order[at]!.server!.joined)) {
         same = !row.base && sameCells(order[at]!.server!, row.local!.cells) ? order[at] : undefined
         at++
       }
@@ -297,6 +310,31 @@ function mergeRow({ base, local, server }: MergedRow, options: RowOptions): { te
   return { text: writeRow(cells, typed, options), cells }
 }
 
+/**
+ * Whether the marks in a merged table join their cells to the same ones as on the sides that they came from.
+ * @param rows The versions of its rows, with the header.
+ */
+function keepsMerges(table: Table, rows: readonly MergedRow[], local: Table, server: Table): boolean {
+  const merged = table.header ? [table.header, ...table.rows] : table.rows
+  const versions = new Map(merged.map((row, index) => [row, rows[index]!]))
+  return merged.every((row, index) => row.cells.every((cell, column) => {
+    if (!isMark(cell)) {
+      return true
+    }
+
+    const owner = table.mergeAt(row, column)
+    return ([["local", local], ["server", server]] as const).every(([name, side]) => {
+      const own = rows[index]![name]
+      if (own?.cells[column] !== cell) {
+        return true
+      }
+
+      const before = side.mergeAt(own, column)
+      return owner === undefined || before === undefined ? owner === before : owner.column === before.column && versions.get(owner.row)![name] === before.row
+    })
+  }))
+}
+
 const pick = <T>(base: T, local: T, server: T) => local === base ? server : local
 
 /**
@@ -328,8 +366,10 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
   const headerColumn = pick(base.place.source.headerColumn, local.place.source.headerColumn, server.place.source.headerColumn)
   const lines: { text: string, line: boolean }[] = []
   const expected: string[] = []
+  const versions: MergedRow[] = []
   if (base.header) {
-    const header = mergeRow({ base: base.header, local: local.header, server: server.header }, { isFirst: true, headerColumn, isWhole: true })
+    versions.push({ base: base.header, local: local.header, server: server.header })
+    const header = mergeRow(versions[0]!, { isFirst: true, headerColumn, isWhole: true })
     if (!header) {
       return undefined
     }
@@ -350,6 +390,7 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
     }
 
     const isAcross = row.base && row.local && row.server ? pick(row.base.line, row.local.line, row.server.line) : (row.local ?? row.server)!.line
+    versions.push(row)
     lines.push({ text: merged.text, line: isAcross })
     expected.push(merged.cells.join("\n"))
   }
@@ -359,19 +400,30 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
   const [place] = findTables(text)
   const isWhole = place?.start === 0 && place.end === text.length && place.source.headerColumn === headerColumn
   const result = isWhole ? place.source.rows.map(row => row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")) : []
-  return result.join("\n\n") === expected.join("\n\n") ? text : undefined
+  return isWhole && result.join("\n\n") === expected.join("\n\n") && keepsMerges(toTable(text, place), versions, local, server) ? text : undefined
 }
 // #endregion
 
 // #region Texts
 /**
- * Whether the rows of the tables in a text that was merged by line still have the cells that they had on their side. They depend on the first row, which can turn the header column on.
+ * Whether the rows of the tables in a text that was merged by line still mean what they did on their side. That depends on other rows: the first one can turn the header column on, and
+ * a merged cell belongs to a row above.
  */
 export function keepsRows(merged: string, local: string, server: string): boolean {
-  const read = (text: string) => findTables(text).flatMap(({ source }) => source.rows.map(row => ({
-    line: text.slice(row.start, row.end),
-    cells: row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")
-  })))
+  // Numbers for the lines: many rows can belong to a long one
+  const numbers = new Map<string, number>()
+  const numberOf = (line: string) => numbers.get(line) ?? numbers.set(line, numbers.size).size - 1
+  const read = (text: string) => findTables(text).flatMap(({ source }) => {
+    const mergeAt = mergeFinder(source.merges)
+    const lines = source.rows.map(row => text.slice(row.start, row.end))
+    return source.rows.map((row, index) => ({
+      line: lines[index]!,
+      cells: row.cells.map((cell, column) => {
+        const merge = mergeAt(index, column)
+        return `${text.slice(cell.start, cell.end)}\n${merge && isCovered(merge, index, column) ? `${numberOf(lines[merge.row]!)} ${merge.column}` : ""}`
+      }).join("\n")
+    }))
+  })
   const rows = read(merged)
   if (rows.length === 0) {
     return true

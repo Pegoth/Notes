@@ -60,6 +60,7 @@ public class TableTextTests
     [InlineData("é")]
     [InlineData("[ ]")]
     [InlineData("a\n---\n")]
+    [InlineData("a|<|<\n^|^|<\n")]
     public void Draw_IsFastForLongTables(string part)
     {
         var text  = "${table}\n" + string.Concat(Enumerable.Repeat(part, 100_000 / part.Length)) + "\n${/table}";
@@ -104,6 +105,21 @@ public class TableTextTests
         Assert.Equal(["☑<0.75>done  x", "☐<0.75>      y", "no box  z"], Lines("${table}\n[x] done|x\n[ ]|y\nno box|z\n${/table}", tickWidth: 1.25));
         Assert.Equal(["☑ done  x"], Lines("${table}\n[x]done|x\n${/table}", tickWidth: 1));
         Assert.Equal(["☑done  x", "abcdef  y"], Lines("${table}\n[x] done|x\nabcdef|y\n${/table}"));
+    }
+
+    [Fact]
+    public void Draw_GivesMergedCellsTheRoomOfTheirColumns()
+    {
+        Assert.Equal(["Team  Quarter 1", "Anna  5  6       7", "      1  2       3", "Bela  all of it  4"],
+                     Lines("${table}\nTeam | Quarter 1 | < |\n---\nAnna | 5 | 6 | 7\n^ | 1 | 2 | 3\nBela | all of it | < | 4\n${/table}").Select(line => line.TrimEnd()));
+
+        // Aligned as its first column, and cut with it
+        Assert.Equal(["a longer text  x", "1           2"], Lines("${table}\n---:|---:\na longer text|<|x\n1|2\n${/table}").Select(line => line.TrimEnd()));
+        Assert.Equal(["a lon…", "1  2"], Lines("${table}\na longer text|<\n1|2\n${/table}", 6));
+
+        // A number that is merged isn't cut either
+        Assert.Equal(["1234567", "a  b"], Lines("${table}\n1234567|<\na|b\n${/table}", 7));
+        Assert.All(Lines("${table}\nab|cd|ef\nx|a long text over two columns|<\n^|y|z\n${/table}", 12), line => Assert.InRange(line.Length, 0, 12));
     }
 
     [Fact]

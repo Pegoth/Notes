@@ -2,6 +2,7 @@ import type { ChecklistItemData } from "@/models/api.ts"
 import { describe, expect, it } from "vitest"
 import { mergeChecklist } from "@/sync/checklistMerge.ts"
 import { mergeText } from "@/sync/textMerge.ts"
+import { columnCount, deleteRow, type EditTable, emptyTable, insertRow, mergeArea, mergeCells, mergesOf, moveRow, readTableText, setCell, splitCell, writeTableText } from "@/utils/tableEdit.ts"
 import { findTables } from "@/utils/textFormat.ts"
 
 const table = (...lines: string[]) => ["${table}", ...lines, "${/table}"].join("\n")
@@ -88,6 +89,84 @@ describe("mergeText with tables", () => {
     expect(mergeText(column, table("a|b|c", "d|e|f"), table("a||b|c", "d|e|f", "g||h|i"))).toBe(table("a|b|c", "d|e|f", "g|h|i"))
     // The row that becomes the first one has the header column's line too
     expect(mergeText(table("a||b", "c|d", "e|f"), table("c||d", "e|f"), table("a||b", "c|d", "e|F"))).toBe(table("c||d", "e|F"))
+  })
+
+  it.each([
+    ["a merged cell and another cell of its rows", table("Anna|1", "Eve Bela|2", "^|3", "^|4"), table("Anna|1", "Eve|2", "^|3", "Bela|5"), table("Anna|1", "Eve Bela|2", "^|3", "^|5")],
+    ["a row added below a merged cell, and one added to it", table("Anna|1", "Eve|2", "^|3", "^|here", "Bela|4"), table("Anna|1", "Eve|2", "^|3", "Zoe|there", "Bela|4"), table("Anna|1", "Eve|2", "^|3", "^|here", "Zoe|there", "Bela|4")],
+    ["a merged cell whose first row was deleted, and a row added to it", table("Anna|1", "Eve|2", "^|3", "^|here", "Bela|4"), table("Anna|1", "Eve|3", "Bela|4"), table("Anna|1", "Eve|3", "^|here", "Bela|4")],
+    ["rows added to a merged cell on both sides", table("Anna|1", "Eve|2", "^|3", "^|here", "Bela|4"), table("Anna|1", "Eve|2", "^|3", "^|there", "Bela|4"), table("Anna|1", "Eve|2", "^|3", "^|there", "^|here", "Bela|4")],
+    ["a merged cell whose text the other side changed", table("Anna|1", "Eve|2", "^|3", "^|x", "Bela|4"), table("Anna|1", "Evelyn|2", "^|3", "Bela|4"), table("Anna|1", "Evelyn|2", "^|3", "^|x", "Bela|4")]
+  ])("merges %s", (_, local, server, expected) => {
+    expect(mergeText(table("Anna|1", "Eve|2", "^|3", "Bela|4"), local, server)).toBe(expected)
+  })
+
+  it.each([
+    ["a merged cell that was split, and a row added to it", table("Eve|2", "^|3", "Bela|4"), table("Eve|2", "|3", "Bela|4"), table("Eve|2", "^|3", "^|there", "Bela|4")],
+    ["empty cells merged to the right here and down there", table("a||c", "d||f").replaceAll("||", "| |"), table("a| |<", "d| |f"), table("a| |c", "d|^|f")],
+    ["a line across put where a cell was merged", table("a|b", "c|d", "e|f"), table("a|b", "c|d", "^|f"), table("a|b", "c|d", "---", "e|f")]
+  ])("can't merge %s", (_, base, local, server) => {
+    expect(mergeText(base, local, server)).toBeUndefined()
+    expect(mergeText(base, server, local)).toBeUndefined()
+  })
+
+  it("keeps merged cells whole with random changes on both sides", () => {
+    let state = 4711
+    const random = (below: number) => (state = (state * 48_271) % 2_147_483_647) % below
+    const isFree = (table: EditTable, row: number, column: number) => !["<", "^"].includes(table.rows[row]!.cells[column] ?? "")
+    const change = (table: EditTable, name: string) => {
+      const [row, column] = [random(table.rows.length), random(columnCount(table))]
+      const kind = random(7)
+      if (kind < 2) {
+        const area = mergeArea(table, row, column, kind === 0 ? "right" : "down")
+        return area ? mergeCells(table, area) : table
+      }
+
+      if (kind === 2) {
+        return splitCell(table, mergesOf(table)[0] ?? { row, column })
+      }
+
+      if (kind === 3) {
+        const inserted = insertRow(table, row)
+        return isFree(inserted, row, columnCount(table) - 1) ? setCell(inserted, row, columnCount(table) - 1, name) : inserted
+      }
+
+      if (kind === 4) {
+        return moveRow(table, row, 1)
+      }
+
+      if (kind === 5) {
+        return deleteRow(table, row)
+      }
+
+      return isFree(table, row, column) ? setCell(table, row, column, name) : table
+    }
+    const read = (text: string) => readTableText(text)!
+    let merges = 0
+    for (let round = 0; round < 3000; round++) {
+      let start: EditTable = { ...emptyTable(), header: random(2) === 0, rows: Array.from({ length: 3 + random(4) }, (_, row) => ({ line: false, cells: Array.from({ length: 3 }, (_, column) => `r${row}c${column}`) })) }
+      for (let count = 0; count < 3; count++) {
+        const area = mergeArea(start, random(start.rows.length), random(3), random(2) === 0 ? "right" : "down")
+        start = area ? mergeCells(start, area) : start
+      }
+
+      const base = writeTableText(start)
+      const [local, server] = ["L", "S"].map(side => writeTableText(read(writeTableText(change(change(read(base), `${side}1`), `${side}2`))))) as [string, string]
+      const merged = mergeText(base, local, server)
+      if (merged === undefined) {
+        continue
+      }
+
+      merges++
+      const result = read(merged)
+      const marks = result.rows.flatMap(row => row.cells).filter(cell => cell === "<" || cell === "^").length
+      expect(mergesOf(result).reduce((sum, { rows, columns }) => sum + rows * columns - 1, 0), [base, local, server, merged].join("\n\n")).toBe(marks)
+      const words = (text: string) => new Set(text.match(/r\d+c\d|[LS][12]/g))
+      const both = [...words(local)].filter(word => words(server).has(word) || !words(base).has(word))
+      expect(both.filter(word => !words(merged).has(word)), [base, local, server, merged].join("\n\n")).toEqual([])
+    }
+
+    expect(merges).toBeGreaterThan(1000)
   })
 
   it("merges a line that was added where the other side made a table", () => {
