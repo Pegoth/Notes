@@ -53,15 +53,37 @@
         </template>
 
         <v-list density="compact" @mousedown.prevent>
-          <v-list-item
-            v-for="item in group.items"
-            :key="item.text"
-            :active="item.on"
-            :disabled="item.disabled"
-            :prepend-icon="item.icon"
-            :title="t(item.text)"
-            @click="item.run"
-          />
+          <template v-for="(section, index) in group.sections" :key="index">
+            <v-divider v-if="index > 0" class="my-1" />
+
+            <template v-for="item in section" :key="item.text">
+              <v-menu v-if="item.options" submenu>
+                <template #activator="{ props: submenuProps }">
+                  <v-list-item append-icon="mdi-menu-right" :prepend-icon="item.icon" :title="t(item.text)" v-bind="submenuProps" />
+                </template>
+
+                <v-list density="compact" @mousedown.prevent>
+                  <v-list-item
+                    v-for="option in item.options"
+                    :key="option.text"
+                    :active="option.on"
+                    :prepend-icon="option.icon"
+                    :title="t(option.text)"
+                    @click="option.run"
+                  />
+                </v-list>
+              </v-menu>
+
+              <v-list-item
+                v-else
+                :active="item.on"
+                :disabled="item.disabled"
+                :prepend-icon="item.icon"
+                :title="t(item.text)"
+                @click="item.run"
+              />
+            </template>
+          </template>
         </v-list>
       </v-menu>
     </div>
@@ -140,6 +162,12 @@
     on?: boolean
     disabled?: boolean
     run: () => void
+  }
+
+  interface MenuItem extends Omit<Tool, "run"> {
+    run?: () => void
+    // In a menu of its own
+    options?: Tool[]
   }
 
   // The width of an icon button (small and comfortable), and of the gap between two groups, in pixels
@@ -573,31 +601,38 @@
   const deleting = ref(false)
   const lookIcons = { grid: "mdi-grid", rows: "mdi-view-sequential-outline", stripes: "mdi-view-stream" }
 
-  const optionTools = computed<Tool[]>(() => {
+  // In sections, with a line between them
+  const optionTools = computed<MenuItem[][]>(() => {
     const { look, fit, wrap, sortable } = table.value.options
-    return [
-      ...TABLE_LOOKS.map(name => ({ text: `looks.${name}`, icon: lookIcons[name], on: look === name, run: () => setOptions({ look: name }) })),
+    return [[
+      {
+        text: "style",
+        icon: "mdi-table-eye",
+        options: TABLE_LOOKS.map(name => ({ text: `looks.${name}`, icon: lookIcons[name], on: look === name, run: () => setOptions({ look: name }) }))
+      }
+    ], [
       { text: "full", icon: "mdi-arrow-expand-horizontal", on: !fit, run: () => setOptions({ fit: !fit }) },
       { text: "wrap", icon: "mdi-wrap", on: wrap, run: () => setOptions({ wrap: !wrap }) },
-      { text: "sortable", icon: "mdi-sort", on: sortable, run: () => setOptions({ sortable: !sortable }) },
+      { text: "sortable", icon: "mdi-sort", on: sortable, run: () => setOptions({ sortable: !sortable }) }
+    ], [
       { text: "editText", icon: "mdi-code-tags", run: () => emit("edit-text") },
       { text: "deleteTable", icon: "mdi-table-remove", run: () => {
         deleting.value = true
       } }
-    ]
+    ]]
   })
 
   const fits = computed(() => width.value >= (historyTools.value.length + rowTools.value.length + columnTools.value.length + tableTools.value.length + 2) * BUTTON_WIDTH + 4 * GAP)
   // Where the buttons don't all fit, they are in a menu for each group
-  const menus = computed(() => [
+  const menus = computed<{ text: string, icon: string, sections: MenuItem[][] }[]>(() => [
     ...fits.value
       ? []
       : [
-        { text: "row", icon: "mdi-table-row", items: rowTools.value },
-        { text: "column", icon: "mdi-table-column", items: columnTools.value }
+        { text: "row", icon: "mdi-table-row", sections: [rowTools.value] },
+        { text: "column", icon: "mdi-table-column", sections: [columnTools.value] }
       ],
-    { text: "options", icon: "mdi-table-cog", items: [...fits.value ? [] : tableTools.value, ...props.embedded ? optionTools.value : []] }
-  ].filter(menu => menu.items.length > 0))
+    { text: "options", icon: "mdi-table-cog", sections: [...fits.value ? [] : [tableTools.value], ...props.embedded ? optionTools.value : []] }
+  ].filter(menu => menu.sections.length > 0))
   // #endregion
 </script>
 
@@ -749,6 +784,7 @@
   "header": "Header row",
   "totals": "Add a row of totals",
   "total": "Total",
+  "style": "Style",
   "looks": {
     "grid": "Grid",
     "rows": "Rows",
@@ -792,6 +828,7 @@
   "header": "Fejléc",
   "totals": "Összegző sor hozzáadása",
   "total": "Összesen",
+  "style": "Stílus",
   "looks": {
     "grid": "Rács",
     "rows": "Sorok",
