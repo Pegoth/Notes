@@ -90,21 +90,6 @@ export function readTableOptions(value: string | undefined): TableOptions | unde
   return { ...DEFAULT_TABLE_OPTIONS, ...options }
 }
 
-/**
- * The opening tag for the options, without those that are the default.
- */
-export function tableTag({ look, wrap, sortable }: TableOptions): string {
-  const names = [look === DEFAULT_TABLE_OPTIONS.look ? "" : look, wrap ? "wrap" : "", sortable ? "sortable" : ""].filter(name => name !== "")
-  return `\${table${names.length > 0 ? `:${names.join("/")}` : ""}}`
-}
-
-/**
- * The line of hyphens that aligns the columns.
- */
-export function tableRuler(aligns: readonly TableAlign[]): string {
-  return aligns.some(align => align !== "left") ? aligns.map(align => ({ left: "---", center: ":---:", right: "---:" })[align]).join(" | ") : "---"
-}
-
 const isSpace = (char: string | undefined) => char !== undefined && " \t\u00A0".includes(char)
 
 /**
@@ -219,6 +204,128 @@ export function readTable(text: string, start: number, end: number, raw: readonl
   }
 
   return source.rows.length === 0 ? undefined : source
+}
+// #endregion
+
+// #region Writing
+/**
+ * The opening tag for the options, without those that are the default.
+ */
+export function tableTag({ look, wrap, sortable }: TableOptions): string {
+  const names = [look === DEFAULT_TABLE_OPTIONS.look ? "" : look, wrap ? "wrap" : "", sortable ? "sortable" : ""].filter(name => name !== "")
+  return `\${table${names.length > 0 ? `:${names.join("/")}` : ""}}`
+}
+
+/**
+ * The line of hyphens that aligns the columns; undefined when they are all on the left.
+ */
+export function tableRuler(aligns: readonly TableAlign[]): string | undefined {
+  return aligns.some(align => align !== "left") ? aligns.map(align => ({ left: "---", center: ":---:", right: "---:" })[align]).join(" | ") : undefined
+}
+
+/**
+ * A row as it was typed.
+ */
+export interface TypedRow {
+  text: string
+  // As in the text, with their backslashes
+  cells: readonly string[]
+  // Where they are in it
+  places: readonly Range[]
+}
+
+export function readTypedRow(text: string, row: TableRowSource): TypedRow {
+  return {
+    text: text.slice(row.start, row.end),
+    cells: row.cells.map(cell => text.slice(cell.start, cell.end)),
+    places: row.cells.map(cell => ({ start: cell.start - row.start, end: cell.end - row.start }))
+  }
+}
+
+const isRuler = (line: string) => readRuler(line, { start: 0, end: line.length }) !== undefined
+
+/**
+ * A line with these cells. As much as possible stays as it was typed, so the history and other devices' changes see only what is different.
+ * @param cells As they are in the text: a pipe has its backslash.
+ * @param typed The row they were in before.
+ * @param isWhole Writes empty cells at the end too. The others are left out, as a table is as wide as its longest row.
+ */
+export function writeRow(cells: readonly string[], typed?: TypedRow, isWhole = false): string {
+  const isFramed = cells.length > 2 && cells[0] === "" && cells.at(-1) === ""
+  if (typed && typed.cells.length === cells.length) {
+    if (typed.cells.every((cell, column) => cell === cells[column])) {
+      return typed.text
+    }
+
+    let { text } = typed
+    for (let column = cells.length - 1; column >= 0; column--) {
+      const { start, end } = typed.places[column]!
+      if (cells[column] !== typed.cells[column]) {
+        // The place of an empty cell is right before the pipe, or at the end. It gets spaces around it when the others have them.
+        const isSpaced = start === end && / \||\| /.test(typed.text)
+        const before = isSpaced && text[start - 1] === "|" ? " " : ""
+        const after = isSpaced && text[start] === "|" ? " " : ""
+        text = text.slice(0, start) + before + cells[column]! + after + text.slice(end)
+      }
+    }
+
+    if (!isFramed && isRow(text)) {
+      return text
+    }
+  }
+
+  let count = cells.length
+  while (!isWhole && count > 1 && cells[count - 1] === "") {
+    count--
+  }
+
+  const line = joinCells(cells.slice(0, count))
+  if (isRow(line)) {
+    return line
+  }
+
+  // Only hyphens would be a line across. With an empty cell they aren't, and otherwise another hyphen has to do.
+  const whole = joinCells(cells)
+  return isRow(whole) ? whole : joinCells(cells.map(cell => cell.replaceAll("-", "\u2010")))
+}
+
+// Whether the line is a row, and not the table's tag, a line across or nothing
+function isRow(line: string): boolean {
+  return trimSpaces(line) !== "" && !isRuler(line) && !/^\$\{\/?table[^{}]*\}$/i.test(trimSpaces(line))
+}
+
+function joinCells(cells: readonly string[]): string {
+  // An empty cell is one space
+  const line = cells.map(cell => cell === "" ? " " : ` ${cell} `).join("|")
+  const trimmed = trimSpaces(line)
+  // Pipes at both ends would be read as a frame, so they get one
+  return trimmed === "" || !isRow(trimmed) || (trimmed.startsWith("|") && trimmed.endsWith("|")) ? `|${line}|` : trimmed
+}
+
+/**
+ * The lines of a table, from its opening tag to its closing one.
+ * @param ruler The line that aligns the columns, when one is needed.
+ * @param rows The header is the first one.
+ */
+export function joinTable(open: string, close: string, header: boolean, ruler: string | undefined, rows: readonly { text: string, line: boolean }[]): string {
+  const lines = [open]
+  // Without a header, a line of hyphens after the first row would make that row the header
+  if (!header && (ruler !== undefined || rows[1]?.line)) {
+    lines.push(ruler ?? "---")
+  }
+
+  for (const [index, { text, line }] of rows.entries()) {
+    if (line && index > (header ? 1 : 0)) {
+      lines.push("---")
+    }
+
+    lines.push(text)
+    if (index === 0 && header) {
+      lines.push(ruler ?? "---")
+    }
+  }
+
+  return [...lines, close].join("\n")
 }
 // #endregion
 

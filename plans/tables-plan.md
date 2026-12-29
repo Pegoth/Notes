@@ -8,8 +8,8 @@
 | 1 Parsers and calculator | Done: both parsers agree on the shared cases and on 6000 random texts |
 | 2 Drawing and ticking | Done: checked in cards, checklists and the preview; public and read-only notes still to check |
 | 3 Merging | Done |
-| 4 Table button and dialog | Next |
-| 5 Grid in the editor | Next |
+| 4 Table button and dialog | Done, in one commit with part 5: checked at desktop and phone width, in texts and in entries |
+| 5 Grid in the editor | Done: checked with keys, pasting, formats, undo, changes from elsewhere, and the setting off; the emulator's keyboard is still to check |
 | 6 Help | Next |
 | 7 Widgets | Next |
 | 8 AI apps, docs and images | Next |

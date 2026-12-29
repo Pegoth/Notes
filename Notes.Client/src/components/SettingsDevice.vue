@@ -88,6 +88,14 @@
         persistent-hint
       />
 
+      <v-switch
+        v-model="appStore.tableGrids"
+        color="primary"
+        :hint="t('tableGridsHint')"
+        :label="t('tableGrids')"
+        persistent-hint
+      />
+
       <v-select
         v-model="appStore.moveTicked"
         :hint="t('moveTickedHint')"
@@ -198,6 +206,8 @@
   "cardHeightHint": "Longer notes scroll inside their card. Default: {n} px",
   "openWithEditOnly": "Open notes only with Editor button",
   "openWithEditOnlyHint": "When off, notes have no Edit button and a click on a note opens it, except on its checkboxes, the text of its checklist entries and its other buttons",
+  "tableGrids": "Edit tables as a grid",
+  "tableGridsHint": "Tables are grids between the lines while you edit a text note. When off, they stay text there, and the Table button opens the one at the caret in a dialog, as it does in checklists",
   "moveTicked": "Move ticked entries to the bottom",
   "moveTickedHint": "An entry ticked on this device moves below the others of its level, with its sub-entries; unticked, it goes back above the ticked ones. It really moves in the note, so your other devices show it there too",
   "moveTickedModes": {
@@ -234,6 +244,8 @@
   "cardHeightHint": "A hosszabb jegyzetek a kártyájukon belül görgethetők. Alapérték: {n} px",
   "openWithEditOnly": "Jegyzetek megnyitása csak Szerkesztés gombbal",
   "openWithEditOnlyHint": "Kikapcsolva a jegyzeteken nincs Szerkesztés gomb, és a jegyzetre kattintás megnyitja, kivéve a jelölőnégyzeteken, a teendőlista elemeinek szövegén és a többi gombon",
+  "tableGrids": "Táblázatok szerkesztése rácsban",
+  "tableGridsHint": "Szöveges jegyzet szerkesztésekor a táblázatok rácsként jelennek meg a sorok között. Kikapcsolva szövegként maradnak, és a Táblázat gomb párbeszédablakban nyitja meg a kurzornál lévőt, ahogy a teendőlistákban is",
   "moveTicked": "Kipipált elemek áthelyezése a lista aljára",
   "moveTickedHint": "Az ezen az eszközön kipipált elem az alelemeivel együtt a vele egy szinten lévők alá kerül; ha leveszi a pipát, visszakerül a kipipáltak fölé. Az elem a jegyzetben is átkerül, ezért a többi eszközén is ott látszik",
   "moveTickedModes": {

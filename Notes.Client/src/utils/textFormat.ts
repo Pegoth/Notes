@@ -339,15 +339,46 @@ export function findTables(text: string): TablePlace[] {
   return mayHaveTable(text) ? findPairs(text).tables : []
 }
 
+/**
+ * Where a pipe in the text of a table's cell is only a character, without a backslash: in code, in calculations and in tags.
+ */
+export function findPipeText(cell: string): Range[] {
+  return hasFormatTags(cell) ? pairTags(cell).pairs.flatMap(pair => pipeTextOf(pair) ?? []) : []
+}
+
+// Sliders stay as text in a table, and so do the pipes in them
+function pipeTextOf(pair: FormatPair): Range | undefined {
+  if (pair.slider) {
+    return undefined
+  }
+
+  return pair.command === "code" || pair.command === "calc" ? { start: pair.open.start, end: pair.close.end } : pair.open
+}
+
 function findPairs(text: string): { pairs: FormatPair[], tables: TablePlace[] } {
   if (!hasFormatTags(text)) {
     return { pairs: [], tables: [] }
   }
 
+  const { pairs, tableTags } = pairTags(text)
+  const { tables, sliders } = readTables(text, pairs, tableTags)
+  const kept = sliders.size === 0 ? pairs : pairs.filter(pair => !sliders.has(pair))
+  return { pairs: dropInvalidLinks(text, kept, tables), tables }
+}
+
+// The lines of a table's tags
+interface TableTags {
+  options: TableOptions
+  open: Range
+  close: Range
+}
+
+// The tags that belong together, in the order of the opening ones
+function pairTags(text: string): { pairs: FormatPair[], tableTags: TableTags[] } {
   const open = new Map<FormatCommand, Tag[]>()
   const pairs: FormatPair[] = []
-  // The lines of the tables' tags. A closing one ends the latest open table, so tables don't nest.
-  const tableTags: { options: TableOptions, open: Range, close: Range }[] = []
+  // A closing tag ends the latest open table, so tables don't nest
+  const tableTags: TableTags[] = []
   let openTable: { options: TableOptions, open: Range } | undefined
   const tags = readTags(text)
   const nextTags = findNextTags(tags)
@@ -418,14 +449,11 @@ function findPairs(text: string): { pairs: FormatPair[], tables: TablePlace[] } 
     }
   }
 
-  const sorted = pairs.toSorted((a, b) => a.open.start - b.open.start)
-  const { tables, sliders } = readTables(text, sorted, tableTags)
-  const kept = sliders.size === 0 ? sorted : sorted.filter(pair => !sliders.has(pair))
-  return { pairs: dropInvalidLinks(text, kept, tables), tables }
+  return { pairs: pairs.toSorted((a, b) => a.open.start - b.open.start), tableTags }
 }
 
 // The tables between the tags, and the sliders inside them, which stay as text. Lines with code that runs over a line break are no table.
-function readTables(text: string, pairs: readonly FormatPair[], tags: readonly { options: TableOptions, open: Range, close: Range }[]) {
+function readTables(text: string, pairs: readonly FormatPair[], tags: readonly TableTags[]) {
   const tables: TablePlace[] = []
   const sliders = new Set<FormatPair>()
   let next = 0
@@ -440,13 +468,12 @@ function readTables(text: string, pairs: readonly FormatPair[], tags: readonly {
     let isValid = true
     for (; next < pairs.length && pairs[next]!.open.start < close.start; next++) {
       const pair = pairs[next]!
-      if (pair.slider) {
-        inside.push(pair)
-      } else if (pair.command === "code" || pair.command === "calc") {
-        raw.push({ start: pair.open.start, end: pair.close.end })
-        isValid &&= !text.slice(pair.open.start, pair.close.end).includes("\n")
+      const range = pipeTextOf(pair)
+      if (range) {
+        raw.push(range)
+        isValid &&= !text.slice(range.start, range.end).includes("\n")
       } else {
-        raw.push(pair.open)
+        inside.push(pair)
       }
     }
 

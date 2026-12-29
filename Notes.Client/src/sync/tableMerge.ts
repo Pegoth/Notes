@@ -1,5 +1,5 @@
 import { diffIndices } from "node-diff3"
-import { type TableAlign, tableRuler, tableTag } from "@/utils/tableFormat.ts"
+import { joinTable, readTypedRow, type TableAlign, tableRuler, tableTag, type TypedRow, writeRow } from "@/utils/tableFormat.ts"
 import { findTables, type TablePlace } from "@/utils/textFormat.ts"
 
 /**
@@ -91,11 +91,7 @@ function mergePiece(base: string, local: string, server: string): string | undef
 // #endregion
 
 // #region Tables
-interface Row {
-  text: string
-  cells: string[]
-  // Where the cells are in the text
-  places: { start: number, end: number }[]
+interface Row extends TypedRow {
   line: boolean
   // For the comparison with other versions: the cells without the spaces around them and the state of their boxes
   key: string
@@ -114,14 +110,8 @@ interface Table {
 function toTable(text: string, place: TablePlace): Table {
   const { source } = place
   const rows = source.rows.map((row): Row => {
-    const cells = row.cells.map(cell => text.slice(cell.start, cell.end))
-    return {
-      text: text.slice(row.start, row.end),
-      cells,
-      places: row.cells.map(cell => ({ start: cell.start - row.start, end: cell.end - row.start })),
-      line: row.line,
-      key: untick(cells.join("\n"))
-    }
+    const typed = readTypedRow(text, row)
+    return { ...typed, line: row.line, key: untick(typed.cells.join("\n")) }
   })
   const own = text.slice(place.start, place.end)
   return {
@@ -163,7 +153,7 @@ interface MergedRow {
   server?: Row
 }
 
-const sameCells = (first: Row, second: Row) => first.cells.join("\n") === second.cells.join("\n")
+const sameCells = (row: Row, cells: readonly string[]) => row.cells.join("\n") === cells.join("\n")
 
 /**
  * Finds the rows of the base in another version: the same ones, moved ones, and changed ones.
@@ -250,7 +240,7 @@ function orderRows(base: readonly Row[], local: readonly Row[], server: readonly
   })
 
   // A row that one side deleted stays when the other one changed it
-  const survives = (row: MergedRow) => !row.base || (row.local && row.server) || !sameCells(row.base, (row.local ?? row.server)!)
+  const survives = (row: MergedRow) => !row.base || (row.local && row.server) || !sameCells(row.base, (row.local ?? row.server)!.cells)
   const moved = new Set([...localMatch.moved].map(index => localRows[index]!))
   const order = serverRows.filter(row => survives(row) && !moved.has(row))
   const placed = new Set(order)
@@ -265,7 +255,7 @@ function orderRows(base: readonly Row[], local: readonly Row[], server: readonly
       let at = previous ? order.indexOf(previous) + 1 : 0
       let same: MergedRow | undefined
       while (order[at] && !order[at]!.base && !order[at]!.local && !same) {
-        same = !row.base && sameCells(order[at]!.server!, row.local!) ? order[at] : undefined
+        same = !row.base && sameCells(order[at]!.server!, row.local!.cells) ? order[at] : undefined
         at++
       }
 
@@ -285,29 +275,7 @@ function orderRows(base: readonly Row[], local: readonly Row[], server: readonly
   return order
 }
 
-// The text of a row with these cells: as typed on the side that has them, or else with only the changed cells replaced
-function writeRow(cells: readonly string[], versions: readonly (Row | undefined)[]): string {
-  const same = versions.find(row => row && row.cells.length === cells.length && row.cells.every((cell, column) => cell === cells[column]))
-  if (same) {
-    return same.text
-  }
-
-  // Empty cells at both ends would be read as a frame
-  const row = versions.find(version => version !== undefined && version.cells.length === cells.length)
-  if (!row || (cells.length > 2 && cells[0] === "" && cells.at(-1) === "")) {
-    return `| ${cells.join(" | ")} |`
-  }
-
-  let { text } = row
-  for (let column = cells.length - 1; column >= 0; column--) {
-    const { start, end } = row.places[column]!
-    text = text.slice(0, start) + cells[column]! + text.slice(end)
-  }
-
-  return text
-}
-
-function mergeRow({ base, local, server }: MergedRow): { text: string, cells: string[] } | undefined {
+function mergeRow({ base, local, server }: MergedRow): { text: string, cells: readonly string[] } | undefined {
   if (!local || !server) {
     const { text, cells } = (local ?? server)!
     return { text, cells }
@@ -324,7 +292,9 @@ function mergeRow({ base, local, server }: MergedRow): { text: string, cells: st
     cells.push(cell)
   }
 
-  return { text: writeRow(cells, [local, server]), cells }
+  // As typed on the side that has these cells already
+  const typed = [local, server].find(row => sameCells(row, cells)) ?? (local.cells.length === cells.length ? local : server)
+  return { text: writeRow(cells, typed, true), cells }
 }
 
 const pick = <T>(base: T, local: T, server: T) => local === base ? server : local
@@ -346,12 +316,11 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
 
   const [before, here, there] = [base.place.options, local.place.options, server.place.options]
   const tag = tableTag({ look: pick(before.look, here.look, there.look), wrap: pick(before.wrap, here.wrap, there.wrap), sortable: pick(before.sortable, here.sortable, there.sortable) })
-  const same = [local, server].find(({ place }) => tableTag(place.options) === tag)
-  const lines = [same?.open ?? tag]
+  const open = [local, server].find(({ place }) => tableTag(place.options) === tag)?.open ?? tag
 
   const alignOf = ({ place }: Table, column: number): TableAlign => place.source.aligns[column] ?? "left"
   const aligns = Array.from({ length: base.columns }, (_, column) => pick(alignOf(base, column), alignOf(local, column), alignOf(server, column)))
-  const ruler = tableRuler(aligns)
+  const lines: { text: string, line: boolean }[] = []
   const expected: string[] = []
   if (base.header) {
     const header = mergeRow({ base: base.header, local: local.header, server: server.header })
@@ -359,7 +328,7 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
       return undefined
     }
 
-    lines.push(header.text, ruler)
+    lines.push({ text: header.text, line: false })
     expected.push(header.cells.join("\n"))
   }
 
@@ -368,29 +337,19 @@ function mergeTable(base: Table, local: Table, server: Table): string | undefine
     return undefined
   }
 
-  const lineOf = (row: MergedRow) => row.base && row.local && row.server ? pick(row.base.line, row.local.line, row.server.line) : (row.local ?? row.server)!.line
-  // Without a header a line below the first row would make that row one
-  if (!base.header && (aligns.some(align => align !== "left") || [base, local, server].some(({ place }) => place.source.ruler) || (rows[1] && lineOf(rows[1])))) {
-    lines.push(ruler)
-  }
-
-  for (const [index, row] of rows.entries()) {
+  for (const row of rows) {
     const merged = mergeRow(row)
     if (!merged) {
       return undefined
     }
 
-    if (index > 0 && lineOf(row)) {
-      lines.push("---")
-    }
-
-    lines.push(merged.text)
+    const isAcross = row.base && row.local && row.server ? pick(row.base.line, row.local.line, row.server.line) : (row.local ?? row.server)!.line
+    lines.push({ text: merged.text, line: isAcross })
     expected.push(merged.cells.join("\n"))
   }
 
-  lines.push(local.close)
   // Read again, so a table is never written that means something else
-  const text = lines.join("\n")
+  const text = joinTable(open, local.close, base.header !== undefined, tableRuler(aligns), lines)
   const [place] = findTables(text)
   const result = place?.start === 0 && place.end === text.length ? place.source.rows.map(row => row.cells.map(cell => text.slice(cell.start, cell.end)).join("\n")) : []
   return result.join("\n\n") === expected.join("\n\n") ? text : undefined

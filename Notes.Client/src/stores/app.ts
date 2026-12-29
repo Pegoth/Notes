@@ -28,6 +28,8 @@ export const useAppStore = defineStore("app", {
     // Whether only a card's Edit button opens the note; otherwise a click elsewhere on the card does too. Until it is set,
     // phone-sized screens start with Edit only, as before the setting existed
     openWithEditOnly: globalThis.matchMedia?.("(max-width: 599.98px)").matches ?? false,
+    // Whether tables are grids in the text of a note while it is edited; otherwise they are text, and the Table button opens a dialog
+    tableGrids: true,
     // Whether an entry ticked on this device moves, and after how many seconds (0: at once), so that one ticked by accident can be unticked before
     moveTicked: "off" as MoveTicked,
     moveTickedDelay: moveTickedDelay.default,

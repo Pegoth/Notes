@@ -19,15 +19,16 @@ export interface FormatEdit {
  * - Code works differently, see toggleCode. Inside code the tags would be text, so a selection that starts or ends in code gets no other format.
  *   The same goes for a slider's or a calculation's tags and the text between them.
  * @param value The colour name or the size level; only for those commands.
+ * @param isInline The text is a cell of a table, so code is never a block.
  * @returns undefined when the button does nothing there.
  */
-export function toggleFormat(text: string, start: number, end: number, command: FormatCommand, value?: string): FormatEdit | undefined {
+export function toggleFormat(text: string, start: number, end: number, command: FormatCommand, value?: string, isInline = false): FormatEdit | undefined {
   const all = findFormatPairs(text)
   const codes = all.filter(pair => pair.command === "code")
   // Where tags would be text
   const raw = all.filter(pair => pair.command === "code" || isValuePair(pair))
   if (command === "code") {
-    return toggleCode(text, start, end, codes, raw)
+    return toggleCode(text, start, end, codes, raw, isInline)
   }
 
   if (raw.some(pair => isInside(pair, start) || isInside(pair, end))) {
@@ -61,7 +62,7 @@ export function toggleFormat(text: string, start: number, end: number, command: 
 }
 
 /**
- * Puts a line of its own (a slider) in place of the selection: a line break goes before it unless it starts a line, and after it unless it ends one. The caret goes after it.
+ * Puts a line of its own (a slider), or several (a table), in place of the selection: a line break goes before it unless it starts a line, and after it unless it ends one. The caret goes after it.
  * @returns undefined where the line would be text: a selection that starts or ends in code, or in a slider's or a calculation's tags.
  */
 export function insertLine(text: string, start: number, end: number, line: string): FormatEdit | undefined {
@@ -74,6 +75,15 @@ export function insertLine(text: string, start: number, end: number, line: strin
   const after = end < text.length && text[end] !== "\n" ? "\n" : ""
   const caret = start + before.length + line.length
   return { from: start, to: end, insert: before + line + after, selectionStart: caret, selectionEnd: caret }
+}
+
+/**
+ * Takes whole lines away, with the line break after them, or before them at the end of the text.
+ */
+export function removeLines(text: string, start: number, end: number): FormatEdit {
+  const to = end < text.length ? end + 1 : end
+  const from = to === end && start > 0 ? start - 1 : start
+  return { from, to, insert: "", selectionStart: from, selectionEnd: from }
 }
 
 // One level of indentation in a text, as checklistToText writes it
@@ -219,7 +229,7 @@ function isInside(pair: FormatPair, position: number) {
  * - Whole lines (from a line's start to a line's end, or an empty line) become a block, with the tags on lines of their own.
  * - Anything else becomes inline code. A selection that starts or ends in other code, or in a slider or a calculation, gets nothing.
  */
-function toggleCode(text: string, start: number, end: number, codes: readonly FormatPair[], raw: readonly FormatPair[]): FormatEdit | undefined {
+function toggleCode(text: string, start: number, end: number, codes: readonly FormatPair[], raw: readonly FormatPair[], isInline: boolean): FormatEdit | undefined {
   const around = codes.find(code => (code.open.end <= start && end <= code.close.start) || (code.open.start === start && code.close.end === end))
   if (around) {
     const lineBreak = around.block ? 1 : 0
@@ -240,7 +250,7 @@ function toggleCode(text: string, start: number, end: number, codes: readonly Fo
 
   const selected = text.slice(start, end)
   const open = openingTag("code")
-  const lineBreak = (start === 0 || text[start - 1] === "\n") && (end === text.length || text[end] === "\n") ? "\n" : ""
+  const lineBreak = !isInline && (start === 0 || text[start - 1] === "\n") && (end === text.length || text[end] === "\n") ? "\n" : ""
   return {
     from: start,
     to: end,

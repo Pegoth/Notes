@@ -133,8 +133,8 @@
     const word = isShort(row, column) ? 0 : Math.max(...cellText(cellOf(row, column), results.value).split(/\s+/).map(part => part.length))
     return {
       textAlign: align === "left" ? undefined : align,
-      // With the padding and the line
-      minWidth: word === 0 ? undefined : `calc(${Math.min(word, LONGEST_WORD)}ch + 17px)`
+      // With the padding and the line, and the arrow in a header
+      minWidth: word === 0 ? undefined : `calc(${Math.min(word, LONGEST_WORD)}ch + ${row === 0 && props.table.header && props.table.sortable ? "1.25em + " : ""}17px)`
     }
   }
   // #endregion
@@ -158,6 +158,8 @@
   }
 
   .note-table__table :is(th, td) {
+    /* At least one line: a row may have only empty cells */
+    height: calc(1.5em + 4px);
     overflow-wrap: anywhere;
     padding: 2px 8px;
     text-align: start;
