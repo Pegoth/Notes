@@ -14,7 +14,7 @@ Every change users would notice adds a line under `## Unreleased` in the [change
 ## Making a release
 
 Features are committed to `dev`; a release takes everything on it to `master`.
-1. On `dev`, run the formatting pass on the whole solution (see [Formatting](conventions.md#formatting)), raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Commit and push `dev`.
+1. On `dev`, run the formatting pass on the whole solution (see [Formatting](conventions.md#formatting)), raise the versions of the parts that changed, and turn `## Unreleased` into the release's entry: `## 1.6.0: server and web app (<date>)`, `## Android app 1.6.0 (<date>)`, or one entry when both have the same version. Leave an empty `## Unreleased` above it. Run `bun audit` in `docs`, which GitHub's alerts don't cover (see [The site](documentation.md#the-site)). Commit and push `dev`.
 2. Merge `dev` into `master` with a merge commit (`git checkout master`, `git merge --no-ff dev`).
 3. Tag the merge commit, `vX.Y.Z` and/or `android-vX.Y.Z`, and push `master` and the tags (`git push origin master vX.Y.Z`). The tags start the workflows below.
 4. Update the Status section of `CLAUDE.md` (what is released) and `docs/internal/release-checks.md` (what was checked, and what wasn't) in a commit on `master`, push it, then fast-forward `dev` to `master` and push `dev`.

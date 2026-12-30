@@ -8,6 +8,7 @@
   },
   "dependencies": {},
   "devDependencies": {
+    "photoswipe": "5.4.4",
     "vitepress": "^2.0.0-alpha.21"
   }
 }

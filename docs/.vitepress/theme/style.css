@@ -27,3 +27,22 @@
   /* On a phone, the widest screenshot then just fits the page */
   max-height: 58vw;
 }
+
+/* The description of an image in the popup */
+.pswp .pswp__caption {
+  position: absolute;
+  right: 16px;
+  bottom: 14px;
+  left: 16px;
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+  /* A click beside the image closes the popup, here too */
+  pointer-events: none;
+}
+
+/* It would cover the image */
+.pswp--zoomed-in .pswp__caption {
+  opacity: 0;
+}
