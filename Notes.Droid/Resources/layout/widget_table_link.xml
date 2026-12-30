@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A cell of a table that opens its link. The click must be on a view inside the root: on the root of an added view it does nothing. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             android:id="@+id/cell_frame"
+             android:layout_width="wrap_content"
+             android:layout_height="match_parent"
+             android:layout_marginEnd="@dimen/widget_table_line">
+
+    <TextView
+        android:id="@+id/cell"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:ellipsize="end"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:paddingHorizontal="@dimen/widget_table_cell_horizontal"
+        android:paddingVertical="@dimen/widget_table_cell_vertical"
+        android:textColor="@color/widget_text"
+        android:textSize="@dimen/widget_text_size" />
+</FrameLayout>

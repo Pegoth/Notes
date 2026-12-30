@@ -81,11 +81,18 @@ public static class WidgetRenderer
 
     // Each link takes a view or more of its own, which weighs more than its text. Those past the limit are shown, but open the note.
     private const int MaxLinkViews = 200;
+
+    // About what a row and a cell of a table with borders take, and the part of a widget's room that such tables may use: the rest is for the texts, which weigh much less.
+    // Tables beyond it are drawn as text.
+    private const int    TableRowWeight  = 600;
+    private const int    TableCellWeight = 250;
+    private const double TableShare      = 0.75;
     #endregion
 
     #region Colours
     // The SPA's Vuetify themes: the app bar is the primary colour, the widget body the surface colour
-    // Separator is the line a note's text draws and Code the tint behind code, as in the SPA
+    // Separator is the line a note's text draws and Code the tint behind code, as in the SPA. TableLine is between the cells of a grid, TableRowLine between rows without one,
+    // TableAcross a line that was typed, and TableHeader the background with the tint, because the lines are behind the cells.
     private sealed record Palette
     (
         Color Header,
@@ -95,7 +102,11 @@ public static class WidgetRenderer
         Color Muted,
         Color Separator,
         Color Code,
-        Color Error
+        Color Error,
+        Color TableLine,
+        Color TableRowLine,
+        Color TableAcross,
+        Color TableHeader
     );
 
     private static readonly Palette Light = new(Color.ParseColor("#1867C0"),
@@ -105,7 +116,11 @@ public static class WidgetRenderer
                                                 Color.ParseColor("#99000000"),
                                                 Color.ParseColor("#61000000"),
                                                 Color.ParseColor("#0F000000"),
-                                                Color.ParseColor("#B00020"));
+                                                Color.ParseColor("#B00020"),
+                                                Color.ParseColor("#42000000"),
+                                                Color.ParseColor("#1F000000"),
+                                                Color.ParseColor("#80000000"),
+                                                Color.ParseColor("#F0F0F0"));
 
     private static readonly Palette Dark = new(Color.ParseColor("#2196F3"),
                                                Color.White,
@@ -114,7 +129,11 @@ public static class WidgetRenderer
                                                Color.ParseColor("#99FFFFFF"),
                                                Color.ParseColor("#61FFFFFF"),
                                                Color.ParseColor("#0FFFFFFF"),
-                                               Color.ParseColor("#CF6679"));
+                                               Color.ParseColor("#CF6679"),
+                                               Color.ParseColor("#42FFFFFF"),
+                                               Color.ParseColor("#1FFFFFFF"),
+                                               Color.ParseColor("#80FFFFFF"),
+                                               Color.ParseColor("#2E2E2E"));
 
     /// <summary>
     ///     The app's theme once the SPA reported one; until then the launcher picks the system's day or night colours.
@@ -265,6 +284,12 @@ public static class WidgetRenderer
         private readonly int separatorLine  = Dip(context, 1);
         private readonly int separatorSpace = Dip(context, 8);
 
+        // A table's lines, the space on each side of its cells' texts, and the space above and below it
+        private readonly int tableLine  = context.Resources!.GetDimensionPixelSize(ResourceConstant.Dimension.widget_table_line);
+        private readonly int tableSide  = context.Resources!.GetDimensionPixelSize(ResourceConstant.Dimension.widget_table_cell_horizontal);
+        private readonly int tableTop   = context.Resources!.GetDimensionPixelSize(ResourceConstant.Dimension.widget_table_cell_vertical);
+        private readonly int tableSpace = Dip(context, 3);
+
         // How calculations and wrong links are shown
         private readonly ResolveTexts texts = GetTexts(localized);
 
@@ -279,8 +304,16 @@ public static class WidgetRenderer
         private int linkViews;
         private int room;
 
+        // The bytes left for tables with borders
+        private int tableRoom;
+
         // How wide the texts of the widget being built are, in pixels
         private int textWidth;
+
+        private float CharWidth => textPaint.MeasureText("0");
+
+        // In characters
+        private float TickWidth => textPaint.MeasureText("☐") / CharWidth;
 
         private static TextPaint CreateTextPaint(Context context)
         {
@@ -295,6 +328,7 @@ public static class WidgetRenderer
         {
             linkViews = 0;
             room      = maxWeight;
+            tableRoom = (int) (maxWeight * TableShare);
             textWidth = GetTextWidth(kind, widgetId);
             var views = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget);
             colors.Set(views, Android.Resource.Id.Background, "setBackgroundColor", p => p.Background);
@@ -306,8 +340,8 @@ public static class WidgetRenderer
             views.SetEmptyView(ResourceConstant.Id.widget_list, ResourceConstant.Id.widget_message);
             views.SetPendingIntentTemplate(ResourceConstant.Id.widget_list, WidgetIntents.RowTemplate(context, widgetId));
 
-            // Cards, lines, lines with links and separator rows
-            var items = new RemoteViews.RemoteCollectionItems.Builder().SetHasStableIds(true)!.SetViewTypeCount(4)!;
+            // Cards, lines, lines with links, separator rows and rows of tables
+            var items = new RemoteViews.RemoteCollectionItems.Builder().SetHasStableIds(true)!.SetViewTypeCount(5)!;
             var title = localized.GetString(kind switch
             {
                 WidgetKind.All   => ResourceConstant.String.widget_all_title,
@@ -387,10 +421,10 @@ public static class WidgetRenderer
 
         // The text's runs as the widgets show them, in lines that start at the margin
         private List<FormatRun> Resolve(string text, IReadOnlyDictionary<string, double> values, int margin = 0)
-        {
-            var charWidth = textPaint.MeasureText("0");
-            return TextFormat.Resolve(TextFormat.Parse(text), values, texts, new((int) ((textWidth - margin) / charWidth), textPaint.MeasureText("☐") / charWidth));
-        }
+            => TextFormat.Resolve(TextFormat.Parse(text), values, texts, GetLineRoom(margin), table => FitTable(table, values, margin));
+
+        private LineRoom GetLineRoom(int margin = 0)
+            => new((int) ((textWidth - margin) / CharWidth), TickWidth);
 
         private void ShowMessage(RemoteViews views, int message, PendingIntent click)
         {
@@ -402,7 +436,7 @@ public static class WidgetRenderer
             => GetHeadline(note, texts) ?? localized.GetString(ResourceConstant.String.widget_note_label)!;
 
         /// <summary>
-        ///     Adds a row if the widget has room for it. One that is too large is made again with fewer characters, and is then the last one.
+        ///     Adds a row if the widget has room for it. One that is too large is made again: with its tables as text, and then with fewer characters, which makes it the last one.
         /// </summary>
         /// <param name="maxChars">How many characters the row may show.</param>
         /// <param name="create">Makes the row with at most the given number of characters, and says how many it has.</param>
@@ -410,6 +444,8 @@ public static class WidgetRenderer
         private bool TryAddRow(RemoteViews.RemoteCollectionItems.Builder items, long id, int maxChars, Func<int, (RemoteViews Row, int Chars)> create)
         {
             var linkViewsBefore = linkViews;
+            var tableRoomBefore = tableRoom;
+            var hasTextTables   = false;
             var cut             = false;
             while (true)
             {
@@ -422,7 +458,18 @@ public static class WidgetRenderer
                                ? 0
                                : room - rowWeight;
 
+                    if (hasTextTables)
+                        tableRoom = tableRoomBefore;
+
                     return true;
+                }
+
+                if (!hasTextTables && tableRoom < tableRoomBefore)
+                {
+                    linkViews     = linkViewsBefore;
+                    tableRoom     = 0;
+                    hasTextTables = true;
+                    continue;
                 }
 
                 // A little shorter than what fits when every character weighs the same, so the next try is most often the last one
@@ -464,7 +511,7 @@ public static class WidgetRenderer
         private (RemoteViews Row, int Chars) CreateCard(WidgetNoteData note, int maxChars)
         {
             var card = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_card);
-            var (body, links) = GetCardBody(note, maxChars);
+            var (body, places) = GetCardBody(note, maxChars);
 
             // The border has the text's colour, as in the SPA
             colors.Set(card, ResourceConstant.Id.card_border, "setBackgroundColor", p => p.Text);
@@ -493,7 +540,7 @@ public static class WidgetRenderer
             card.SetTextViewText(ResourceConstant.Id.card_title, note.Title);
 
             // The launcher reuses the views of cards that were scrolled away, so both states are set
-            var hasPieces = AddPieces(card, ResourceConstant.Id.card_pieces, body, links);
+            var hasPieces = AddPieces(card, ResourceConstant.Id.card_pieces, body, places);
             card.SetViewVisibility(ResourceConstant.Id.card_pieces,
                                    hasPieces
                                        ? ViewStates.Visible
@@ -510,21 +557,22 @@ public static class WidgetRenderer
                                      : body);
 
             card.SetOnClickFillInIntent(ResourceConstant.Id.card, WidgetIntents.FillInNote(note.Id));
-            return (card, body.Length());
+            return (card, body.Length() + places.TableChars);
         }
 
         // The note's text, or the start of it: at most as many lines as a card may have, and maxChars characters
-        private (SpannableStringBuilder Body, List<LinkPlace> Links) GetCardBody(WidgetNoteData note, int maxChars)
+        private (SpannableStringBuilder Body, Places Places) GetCardBody(WidgetNoteData note, int maxChars)
         {
             var body   = new SpannableStringBuilder();
-            var links  = new List<LinkPlace>();
+            var places = new Places();
             var values = GetSliderDefaults(note);
             if (note.Type == NoteType.Checklist)
             {
                 var lines = 0;
                 foreach (var entry in GetShownEntries(note))
                 {
-                    if (lines >= limits.Lines || body.Length() >= maxChars)
+                    var chars = body.Length() + places.TableChars;
+                    if (lines >= limits.Lines || chars >= maxChars)
                     {
                         body.Append("\n…");
                         break;
@@ -533,7 +581,7 @@ public static class WidgetRenderer
                     if (body.Length() > 0)
                         body.Append("\n");
 
-                    AppendEntry(body, entry, values, maxChars - body.Length(), links);
+                    AppendEntry(body, entry, values, maxChars - chars, places);
                     lines += 1 + entry.Item.Text.Count(c => c == '\n');
                 }
             }
@@ -542,7 +590,7 @@ public static class WidgetRenderer
                                 maxChars,
                                 limits.Lines,
                                 false,
-                                links))
+                                places))
                 AppendEllipsis(body);
 
             if (body.Length() == 0)
@@ -552,7 +600,7 @@ public static class WidgetRenderer
                 body.SetSpan(new StyleSpan(TypefaceStyle.Italic), 0, body.Length(), SpanTypes.ExclusiveExclusive);
             }
 
-            return (body, links);
+            return (body, places);
         }
         #endregion
 
@@ -573,12 +621,13 @@ public static class WidgetRenderer
             {
                 // A format may run across lines, so the whole text is parsed before it is cut into rows
                 var id = 0;
-                foreach (var line in TextFormat.SplitLines(TextFormat.AddHosts(TrimEnd(Resolve(note.Text, values)))))
-                    if (!TryAddRow(items, id++, int.MaxValue, maxChars => CreateLineRow(line, note.Id, maxChars)))
-                    {
-                        AddMoreRow();
-                        return;
-                    }
+                if (!TryAddLines(TextFormat.SplitLines(TextFormat.AddHosts(TrimEnd(Resolve(note.Text, values))))))
+                    AddMoreRow();
+
+                bool TryAddLines(List<List<FormatRun>> lines)
+                    => lines.TrueForAll(line => line is [{ Fitted: {} fitted }]
+                                                    ? TryAddTable(items, ref id, fitted, note.Id) || TryAddLines(TextFormat.SplitLines(TableText.Draw(fitted.Table, values, texts, GetLineRoom())))
+                                                    : TryAddRow(items, id++, int.MaxValue, maxChars => CreateLineRow(line, note.Id, maxChars)));
             }
 
             void AddMoreRow()
@@ -590,10 +639,10 @@ public static class WidgetRenderer
             if (TextFormat.IsSeparator(entry.Item.Text))
                 return (CreateSeparatorRow(noteId), 0);
 
-            var text  = new SpannableStringBuilder();
-            var links = new List<LinkPlace>();
-            AppendEntry(text, entry, values, maxChars, links);
-            return (CreateRow(text, noteId, links), text.Length());
+            var text   = new SpannableStringBuilder();
+            var places = new Places();
+            AppendEntry(text, entry, values, maxChars, places);
+            return (CreateRow(text, noteId, places), text.Length() + places.TableChars);
         }
 
         private (RemoteViews Row, int Chars) CreateLineRow(List<FormatRun> line, Guid noteId, int maxChars)
@@ -602,24 +651,24 @@ public static class WidgetRenderer
                 return (CreateSeparatorRow(noteId), 0);
 
             // A code block's lines are whole rows, so the row is tinted rather than its text: the block then has no gaps between its rows
-            var text  = new SpannableStringBuilder();
-            var links = new List<LinkPlace>();
+            var text   = new SpannableStringBuilder();
+            var places = new Places();
             if (AppendRuns(text,
                            line,
                            maxChars,
                            int.MaxValue,
                            false,
-                           links,
+                           places,
                            blockTint: BlockTint.None))
                 AppendEllipsis(text);
 
-            return (CreateRow(text, noteId, links, line.Any(run => run.Code == FormatCode.Block)), text.Length());
+            return (CreateRow(text, noteId, places, line.Any(run => run.Code == FormatCode.Block)), text.Length());
         }
 
-        private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId, List<LinkPlace> links, bool code = false)
+        private RemoteViews CreateRow(SpannableStringBuilder text, Guid noteId, Places places, bool code = false)
         {
             var pieces = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_lines);
-            if (AddPieces(pieces, ResourceConstant.Id.lines, text, links))
+            if (AddPieces(pieces, ResourceConstant.Id.lines, text, places))
             {
                 pieces.SetOnClickFillInIntent(ResourceConstant.Id.lines, WidgetIntents.FillInNote(noteId));
                 return pieces;
@@ -657,28 +706,59 @@ public static class WidgetRenderer
         }
         #endregion
 
-        #region Links
+        #region Links and tables in a text
         /// <summary>
         ///     A link in a text: its part of the text, with the site after it, where it goes, and where its line's text starts.
         /// </summary>
         private readonly record struct LinkPlace(int Start, int End, string Address, int Margin);
 
         /// <summary>
-        ///     Fills the container with the text cut into pieces, because only a whole view can be tapped: a line with a link opens it, a line with several has a row for each
-        ///     under it, and the lines without any stay together. A tap elsewhere is the row's own.
+        ///     A table in a text, which has a line of its own there: where that is, the texts of the rows that are shown, and where its line starts.
         /// </summary>
-        /// <returns>False when the text has no links, or the widget too many: it is then shown in one piece.</returns>
-        private bool AddPieces(RemoteViews parent, int container, SpannableStringBuilder text, List<LinkPlace> links)
+        private sealed record TablePlace(int Position, FittedTable Fitted, List<List<TableCellText>> Rows, int Margin)
+        {
+            // The box of the entry that starts with the table, and where it is
+            public SpannableStringBuilder? Box { get; init; }
+
+            public int BoxMargin { get; init; }
+        }
+
+        private readonly record struct TableCellText(SpannableStringBuilder Text, string? Address);
+
+        /// <summary>
+        ///     What a text has besides its characters, in the order it is there.
+        /// </summary>
+        private sealed class Places
+        {
+            public List<LinkPlace> Links { get; } = [];
+
+            public List<TablePlace> Tables { get; } = [];
+
+            // The characters in the tables' cells
+            public int TableChars { get; set; }
+        }
+
+        /// <summary>
+        ///     Fills the container with the text cut into pieces, because a text can't have a table in it, and only a whole view can be tapped: a line with a link opens it, a line
+        ///     with several has a row for each under it, and the lines without any stay together. A tap elsewhere is the row's own.
+        /// </summary>
+        /// <returns>False when the text has no tables and no links, or the widget too many of them: it is then shown in one piece.</returns>
+        private bool AddPieces(RemoteViews parent, int container, SpannableStringBuilder text, Places places)
         {
             // The launcher reuses the views of rows that were scrolled away
             parent.RemoveAllViews(container);
-            if (links.Count == 0 || linkViews + 2 * links.Count + 1 > MaxLinkViews)
+            var links = linkViews + 2 * places.Links.Count + 1 > MaxLinkViews
+                            ? []
+                            : places.Links;
+
+            if (links.Count == 0 && places.Tables.Count == 0)
                 return false;
 
             // The lines before position that aren't in a piece yet start at pending
-            var plain   = text.ToString();
-            var pending = 0;
-            var next    = 0;
+            var plain     = text.ToString();
+            var pending   = 0;
+            var next      = 0;
+            var nextTable = 0;
             for (var position = 0; position <= plain.Length;)
             {
                 var lineEnd = plain.IndexOf('\n', position);
@@ -689,11 +769,19 @@ public static class WidgetRenderer
                 while (next < links.Count && links[next].Start < lineEnd)
                     next++;
 
-                if (first < next)
-                {
-                    if (pending < position)
-                        AddPiece(text.SubSequenceFormatted(pending, position - 1)!, ResourceConstant.Layout.widget_piece, null);
+                var isTable = nextTable < places.Tables.Count && places.Tables[nextTable].Position == position;
+                if ((isTable || first < next) && pending < position)
+                    AddPiece(text.SubSequenceFormatted(pending, position - 1)!, ResourceConstant.Layout.widget_piece, null);
 
+                if (isTable)
+                {
+                    foreach (var row in CreateTableRows(places.Tables[nextTable++], 0))
+                        parent.AddView(container, row);
+
+                    pending = lineEnd + 1;
+                }
+                else if (first < next)
+                {
                     var line    = links[first..next];
                     var address = line[0].Address;
                     if (line.TrueForAll(link => link.Address == address))
@@ -751,8 +839,8 @@ public static class WidgetRenderer
         ///     As in the app, the entry's wrapped lines and further paragraphs start under its text, not under its box.
         /// </summary>
         /// <param name="values">The note's slider defaults, which calculations use.</param>
-        /// <param name="links">Gets the entry's links.</param>
-        private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, IReadOnlyDictionary<string, double> values, int maxChars, List<LinkPlace> links)
+        /// <param name="places">Gets the entry's links and tables.</param>
+        private void AppendEntry(SpannableStringBuilder builder, VisibleEntry entry, IReadOnlyDictionary<string, double> values, int maxChars, Places places)
         {
             if (TextFormat.IsSeparator(entry.Item.Text))
             {
@@ -769,28 +857,50 @@ public static class WidgetRenderer
                            ? "▸ "
                            : "");
 
-            builder.Append(box);
-            var textStart = builder.Length();
-            if (isChecked)
-                Mute(builder, start, textStart);
-
             var margin     = entry.Depth * indent;
             var textMargin = margin + (int) Math.Ceiling(textPaint.MeasureText(box));
+            var runs       = TextFormat.AddHosts(Resolve(entry.Item.Text, values, textMargin));
+
+            // The box is beside the first line, and beside a table's first row when the entry starts with one
+            var isTableFirst = maxChars > 0 && runs is [{ Fitted: not null }, ..];
+            var table        = places.Tables.Count;
+            if (!isTableFirst)
+                builder.Append(box);
+
+            var textStart = builder.Length();
+            if (isChecked && !isTableFirst)
+                Mute(builder, start, textStart);
+
             var cut = AppendRuns(builder,
-                                 TextFormat.AddHosts(Resolve(entry.Item.Text, values, textMargin)),
+                                 runs,
                                  Math.Max(maxChars, 0),
                                  int.MaxValue,
                                  isChecked,
-                                 links,
+                                 places,
                                  textMargin,
                                  BlockTint.Characters);
+
+            if (isTableFirst)
+            {
+                var boxText = new SpannableStringBuilder(box);
+                if (isChecked)
+                    MarkChecked(boxText);
+
+                places.Tables[table] = places.Tables[table] with
+                {
+                    Box = boxText,
+                    BoxMargin = margin
+                };
+            }
 
             var tail = builder.Length();
             if (cut)
                 AppendEllipsis(builder);
 
             if (entry.Hidden > 0)
-                builder.Append($" ({entry.Hidden})");
+                builder.Append(EndsWithBlock(builder)
+                                   ? $"\n({entry.Hidden})"
+                                   : $" ({entry.Hidden})");
 
             var end = builder.Length();
             if (isChecked && tail < end)
@@ -812,6 +922,320 @@ public static class WidgetRenderer
 
         private void Mute(SpannableStringBuilder builder, int start, int end)
             => builder.SetSpan(new ForegroundColorSpan(colors.Current.Muted), start, end, SpanTypes.ExclusiveExclusive);
+
+        private void MarkChecked(SpannableStringBuilder builder)
+        {
+            Mute(builder, 0, builder.Length());
+            builder.SetSpan(new StrikethroughSpan(), 0, builder.Length(), SpanTypes.ExclusiveExclusive);
+        }
+        #endregion
+
+        #region Tables
+        // The table with borders, unless those before it left too little room for its cells. The cells are counted before anything is done with them, because a table can have
+        // tens of thousands.
+        private FittedTable? FitTable(FormatTable table, IReadOnlyDictionary<string, double> values, int margin)
+        {
+            var weight = table.Rows.Count * (TableRowWeight + (long) TableCellWeight * table.Rows.Max(row => row.Cells.Count));
+            if (weight > tableRoom)
+                return null;
+
+            tableRoom -= (int) weight;
+
+            // A grid has a line before its first column too. Without one the first and the last column have no space at the sides, so their texts start and end where the note's do.
+            var width = textWidth
+                      - margin
+                      + table.Options.Look switch
+                        {
+                            TableLook.Grid => -tableLine,
+                            TableLook.Rows => 2 * tableSide,
+                            _              => 0
+                        };
+
+            if (HasSideLine(table))
+                width -= tableLine;
+
+            return FittedTable.Create(table, values, texts, new(width / CharWidth, GetTableGap(table) / CharWidth, TickWidth));
+        }
+
+        // A pixel more than the space and the line, so a width that was rounded down cuts no text
+        private int GetTableGap(FormatTable table)
+            => 2 * tableSide
+             + 1
+             + (table.Options.Look == TableLook.Grid
+                    ? tableLine
+                    : 0);
+
+        // The header column's line is one of the grid's own, only darker
+        private static bool HasSideLine(FormatTable table)
+            => table.HeaderColumn && table.Options.Look != TableLook.Grid;
+
+        /// <summary>
+        ///     Appends a table as a line of its own, with as many of its rows as fit.
+        /// </summary>
+        /// <returns>How many rows and characters are shown, and whether something was cut.</returns>
+        private (int Rows, int Chars, bool Cut) AppendTable
+        (
+            SpannableStringBuilder builder,
+            FittedTable            fitted,
+            int                    maxRows,
+            int                    maxChars,
+            bool                   muted,
+            Places                 places,
+            int                    margin
+        )
+        {
+            var rows  = new List<List<TableCellText>>();
+            var chars = 0;
+            var cut   = false;
+            foreach (var row in fitted.Rows)
+            {
+                if (rows.Count >= maxRows || chars >= maxChars)
+                {
+                    cut = true;
+                    break;
+                }
+
+                var cells = new List<TableCellText>();
+                foreach (var cell in row.Cells)
+                {
+                    var text = new SpannableStringBuilder();
+                    var isCut = AppendRuns(text,
+                                           cell.Runs,
+                                           Math.Max(maxChars - chars, 0),
+                                           int.MaxValue,
+                                           muted,
+                                           new());
+
+                    if (isCut)
+                        AppendEllipsis(text);
+
+                    if (muted && text.Length() > 0)
+                        text.SetSpan(new StrikethroughSpan(), 0, text.Length(), SpanTypes.ExclusiveExclusive);
+
+                    cells.Add(new(text,
+                                  isCut
+                                      ? null
+                                      : cell.Address));
+
+                    chars += text.Length();
+                    cut   |= isCut;
+                }
+
+                rows.Add(cells);
+            }
+
+            if (rows.Count > 0)
+            {
+                places.Tables.Add(new(builder.Length(), fitted, rows, margin));
+                places.TableChars += chars;
+                builder.Append(TextFormat.TableMark);
+            }
+
+            return (rows.Count, chars, cut);
+        }
+
+        // Adds a table to the Single note widget, a row for each of its own. False when the widget has no room for all of them.
+        private bool TryAddTable(RemoteViews.RemoteCollectionItems.Builder items, ref int id, FittedTable fitted, Guid noteId)
+        {
+            var linkViewsBefore = linkViews;
+            var places          = new Places();
+            AppendTable(new(),
+                        fitted,
+                        int.MaxValue,
+                        int.MaxValue,
+                        false,
+                        places,
+                        0);
+
+            var rows   = CreateTableRows(places.Tables[0], Dip(context, 16)).ToList();
+            var weight = rows.Sum(row => GetParcelSize(row) - emptyWeight + RowWeight);
+            if (weight > room)
+            {
+                linkViews = linkViewsBefore;
+                return false;
+            }
+
+            room -= weight;
+            foreach (var row in rows)
+            {
+                row.SetOnClickFillInIntent(ResourceConstant.Id.table_root, WidgetIntents.FillInNote(noteId));
+                items.AddItem(id++, row);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        ///     The rows of a table. The lines between the cells are the row's background, which shows in the gaps between them.
+        /// </summary>
+        /// <param name="side">The space before the lines of the text.</param>
+        private IEnumerable<RemoteViews> CreateTableRows(TablePlace place, int side)
+        {
+            var fitted = place.Fitted;
+            var table  = fitted.Table;
+            var look   = table.Options.Look;
+            var edges  = GetEdges(fitted);
+            for (var index = 0; index < place.Rows.Count; index++)
+            {
+                var row      = fitted.Rows[index];
+                var isHeader = table.Header && index == 0;
+                var isLast   = index == place.Rows.Count - 1;
+
+                // A line across takes the place of the one below the row before it
+                var hasLine = (look == TableLook.Grid || isHeader || look == TableLook.Rows && !isLast) && (isLast || !fitted.Rows[index + 1].Line);
+
+                // Between cells that are merged there is no line, so the others in the row have it each
+                var continues = !isLast && row.Cells.Exists(cell => cell.Continues);
+
+                // The views of rows in the list are reused, so everything that differs between rows is set
+                var view = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_table_row);
+                view.SetViewPadding(ResourceConstant.Id.table_root,
+                                    side
+                                  + (place.Box is null || index > 0
+                                         ? place.Margin
+                                         : place.BoxMargin),
+                                    index == 0
+                                        ? tableSpace
+                                        : 0,
+                                    0,
+                                    isLast
+                                        ? tableSpace
+                                        : 0);
+
+                if (place.Box is {} box && index == 0)
+                {
+                    view.SetViewVisibility(ResourceConstant.Id.table_box, ViewStates.Visible);
+                    view.SetTextViewText(ResourceConstant.Id.table_box, box);
+                    colors.Set(view, ResourceConstant.Id.table_box, "setTextColor", p => p.Text);
+                    view.SetViewLayoutMargin(ResourceConstant.Id.table_row, (int) RemoteViewsMargin.Start, place.Margin - place.BoxMargin, (int) ComplexUnitType.Px);
+                }
+
+                colors.Set(view,
+                           ResourceConstant.Id.table_row,
+                           "setBackgroundColor",
+                           p => look == TableLook.Grid
+                                    ? p.TableLine
+                                    : isHeader
+                                        ? p.Separator
+                                        : look == TableLook.Rows
+                                            ? p.TableRowLine
+                                            : row.Stripe
+                                                ? p.Code
+                                                : p.Background);
+
+                view.SetViewVisibility(ResourceConstant.Id.table_across,
+                                       row.Line
+                                           ? ViewStates.Visible
+                                           : ViewStates.Gone);
+
+                colors.Set(view, ResourceConstant.Id.table_across, "setBackgroundColor", p => p.TableAcross);
+                view.SetViewPadding(ResourceConstant.Id.table_cells,
+                                    look == TableLook.Grid
+                                        ? tableLine
+                                        : 0,
+                                    look == TableLook.Grid && index == 0
+                                        ? tableLine
+                                        : 0,
+                                    0,
+                                    hasLine && !continues
+                                        ? tableLine
+                                        : 0);
+
+                view.RemoveAllViews(ResourceConstant.Id.table_cells);
+                for (var cell = 0; cell < row.Cells.Count; cell++)
+                    AddCell(view, row.Cells[cell], place.Rows[index][cell], isHeader, hasLine && continues);
+
+                yield return view;
+            }
+
+            void AddCell(RemoteViews view, FittedCell cell, TableCellText text, bool isHeader, bool hasOwnLine)
+            {
+                var isLink = text.Address is not null && linkViews < MaxLinkViews;
+                var root = isLink
+                               ? ResourceConstant.Id.cell_frame
+                               : ResourceConstant.Id.cell;
+
+                var views = new RemoteViews(context.PackageName,
+                                            isLink
+                                                ? ResourceConstant.Layout.widget_table_link
+                                                : ResourceConstant.Layout.widget_table_cell);
+
+                views.SetTextViewText(ResourceConstant.Id.cell, text.Text);
+                colors.Set(views, ResourceConstant.Id.cell, "setTextColor", p => p.Text);
+
+                // The rows of a table with stripes have their tint behind all cells
+                if (look != TableLook.Stripes || isHeader)
+                    colors.Set(views,
+                               ResourceConstant.Id.cell,
+                               "setBackgroundColor",
+                               p => look == TableLook.Grid && cell.IsHeader
+                                        ? p.TableHeader
+                                        : p.Background);
+
+                if (cell.Align != TableAlign.Left)
+                    views.SetInt(ResourceConstant.Id.cell,
+                                 "setGravity",
+                                 (int) (cell.Align == TableAlign.Right
+                                            ? GravityFlags.End
+                                            : GravityFlags.CenterHorizontal));
+
+                if (table.Options.Wrap)
+                    views.SetInt(ResourceConstant.Id.cell, "setMaxLines", int.MaxValue);
+
+                var width   = edges[cell.Column + cell.Columns] - edges[cell.Column];
+                var isFirst = cell.Column == 0;
+                var isAtEnd = cell.Column + cell.Columns == edges.Length - 1;
+                var hasSide = table.HeaderColumn && isFirst && cell.Columns == 1;
+                if (look == TableLook.Grid)
+                    width -= tableLine;
+                else if (look == TableLook.Rows && (isFirst || isAtEnd))
+                {
+                    var (start, end) = (isFirst
+                                            ? 0
+                                            : tableSide, isAtEnd
+                                                             ? 0
+                                                             : tableSide);
+
+                    width -= 2 * tableSide - start - end;
+                    views.SetViewPadding(ResourceConstant.Id.cell, start, tableTop, end, tableTop);
+                }
+
+                views.SetViewLayoutWidth(root, width, (int) ComplexUnitType.Px);
+                if (look != TableLook.Grid || hasSide)
+                    views.SetViewLayoutMargin(root, (int) RemoteViewsMargin.End, 0, (int) ComplexUnitType.Px);
+
+                if (hasOwnLine && !cell.Continues)
+                    views.SetViewLayoutMargin(root, (int) RemoteViewsMargin.Bottom, tableLine, (int) ComplexUnitType.Px);
+
+                if (isLink)
+                {
+                    views.SetOnClickFillInIntent(ResourceConstant.Id.cell, WidgetIntents.FillInLink(text.Address!));
+                    linkViews++;
+                }
+
+                view.AddView(ResourceConstant.Id.table_cells, views);
+                if (!hasSide)
+                    return;
+
+                var line = new RemoteViews(context.PackageName, ResourceConstant.Layout.widget_table_side);
+                colors.Set(line, ResourceConstant.Id.table_side, "setBackgroundColor", p => p.Separator);
+                view.AddView(ResourceConstant.Id.table_cells, line);
+            }
+        }
+
+        // Where the columns start, and the last one ends, in pixels
+        private int[] GetEdges(FittedTable fitted)
+        {
+            var edges = new int[fitted.Widths.Count + 1];
+            var end   = 0d;
+            for (var column = 0; column < fitted.Widths.Count; column++)
+            {
+                end               += fitted.Widths[column] * CharWidth;
+                edges[column + 1] =  (int) Math.Round(end);
+            }
+
+            return edges;
+        }
         #endregion
 
         #region Formatted text
@@ -820,8 +1244,8 @@ public static class WidgetRenderer
         ///     Muted text gets the muted colour, and its coloured runs the muted colour's alpha, so no two colour spans overlap.
         ///     A link's site is never cut: when it doesn't fit, it is left out, and the link can't be tapped.
         /// </summary>
-        /// <param name="links">Gets the links that are shown whole.</param>
-        /// <param name="margin">Where the text's lines start, for the rows of its links.</param>
+        /// <param name="places">Gets the links that are shown whole, and the tables.</param>
+        /// <param name="margin">Where the text's lines start, for the rows of its links and for its tables.</param>
         /// <returns>Whether the text was cut.</returns>
         private bool AppendRuns
         (
@@ -830,7 +1254,7 @@ public static class WidgetRenderer
             int                    maxChars,
             int                    maxLines,
             bool                   muted,
-            List<LinkPlace>        links,
+            Places                 places,
             int                    margin    = 0,
             BlockTint              blockTint = BlockTint.Band
         )
@@ -845,7 +1269,7 @@ public static class WidgetRenderer
             void EndLink()
             {
                 if (link is not null)
-                    links.Add(new(linkStart, builder.Length(), link, margin));
+                    places.Links.Add(new(linkStart, builder.Length(), link, margin));
 
                 link = null;
             }
@@ -862,6 +1286,24 @@ public static class WidgetRenderer
                 if (run.Separator)
                 {
                     AppendSeparator(builder);
+                    continue;
+                }
+
+                if (run.Fitted is {} fitted)
+                {
+                    var table = AppendTable(builder,
+                                            fitted,
+                                            maxLines - lines + 1,
+                                            maxChars - chars,
+                                            muted,
+                                            places,
+                                            margin);
+
+                    if (table.Cut)
+                        return true;
+
+                    lines += table.Rows - 1;
+                    chars += table.Chars;
                     continue;
                 }
 
@@ -998,11 +1440,14 @@ public static class WidgetRenderer
                 builder.SetSpan(new LineBackgroundSpanStandard(color), start, builder.Length(), SpanTypes.ExclusiveExclusive);
         }
 
-        // "…" after text that was cut: after a separator, on a line of its own
+        // "…" after text that was cut: after a separator or a table, on a line of its own
         private static void AppendEllipsis(SpannableStringBuilder builder)
-            => builder.Append(builder.Length() > 0 && builder.CharAt(builder.Length() - 1) == SeparatorMark
+            => builder.Append(EndsWithBlock(builder)
                                   ? "\n…"
                                   : "…");
+
+        private static bool EndsWithBlock(SpannableStringBuilder builder)
+            => builder.Length() > 0 && builder.CharAt(builder.Length() - 1) is SeparatorMark or TextFormat.TableMark;
 
         // The runs without the white space at their end
         private static List<FormatRun> TrimEnd(List<FormatRun> runs)

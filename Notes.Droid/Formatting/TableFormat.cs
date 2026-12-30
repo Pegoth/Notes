@@ -53,7 +53,16 @@ public sealed record FormatTable
     IReadOnlyList<TableAlign> Aligns,
     List<TableRow>            Rows,
     IReadOnlyList<TableMerge> Merges
-);
+)
+{
+    public bool IsHeader(int row, int column)
+        => Header && row == 0 || HeaderColumn && column == 0;
+
+    public TableAlign AlignOf(int column)
+        => column < Aligns.Count
+               ? Aligns[column]
+               : TableAlign.Left;
+}
 
 /// <summary>
 ///     The lines between <c>${table}</c> and <c>${/table}</c>: a line per row, with | between the cells and \| for a pipe in one. Pipes at both ends of a row are a frame around it.
