@@ -9,12 +9,14 @@ EXPOSE 8081
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 ARG BUILD_CONFIGURATION=Release
 ARG NUGET_USER
+# The feed of the LogWrapper packages. Gitea builds with its own.
+ARG NUGET_SOURCE=https://nuget.pkg.github.com/Pegoth/index.json
 WORKDIR /src
 COPY ["Notes.API/Notes.API.csproj", "Notes.API/"]
 COPY ["Notes.Persistence/Notes.Persistence.csproj", "Notes.Persistence/"]
 # The token comes as a build secret, and the source that holds it is removed in the same step, so no layer keeps it
 RUN --mount=type=secret,id=nuget_pass,required=true \
-    dotnet nuget add source -n Pegoth -u "$NUGET_USER" -p "$(cat /run/secrets/nuget_pass)" --store-password-in-clear-text "https://nuget.pkg.github.com/Pegoth/index.json" \
+    dotnet nuget add source -n Pegoth -u "$NUGET_USER" -p "$(cat /run/secrets/nuget_pass)" --store-password-in-clear-text "$NUGET_SOURCE" \
  && dotnet restore "./Notes.API/Notes.API.csproj" \
  && dotnet nuget remove source Pegoth
 COPY . .

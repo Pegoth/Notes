@@ -5,7 +5,7 @@
 The version is set by hand in three places:
 - the server: `<Version>` in `Notes.API/Notes.API.csproj` (reported by `GET /api/Info`);
 - the web app: `version` in `Notes.Client/package.json`;
-- the Android app: `ApplicationDisplayVersion` in `Notes.Droid/Notes.Droid.csproj`. Its version code is the CI run number.
+- the Android app: `ApplicationDisplayVersion` in `Notes.Droid/Notes.Droid.csproj`. Its version code comes from this version (1.11.2 → 1011002), so that the APKs of GitHub and Gitea can replace each other.
 
 A release raises only the versions of the parts it changes. The Docker image carries the web app, so a web app change raises the server's version too: the server and the web app always share one (`v*` tags). The app has its own (`android-v*` tags).
 
@@ -27,6 +27,15 @@ Features are committed to `dev`; a release takes everything on it to `master`.
 - Pushing a branch builds nothing, except that a push to `master` with changes in `docs/` publishes the documentation (`docs.yml`, see [The site](documentation.md#the-site)).
 - Actions of others than GitHub are pinned to a commit, with the version in a comment, because a tag can be moved to other code and these jobs hold tokens. To update one, take the commit of the new version's tag (`git ls-remote https://github.com/<owner>/<repo> 'refs/tags/v1.2.3*'`; the `^{}` line, if there is one).
 - The self-update offers only tagged releases with an asset named `notes-<version>.apk`, so keep that name.
+
+## GitHub and Gitea
+
+The repository is on GitHub and on a private Gitea server, and each builds every release by itself, without the other:
+- `git push origin` pushes to both, because `origin` has two push addresses (`git remote -v`). Fetching asks GitHub; the remote `gitea` is for fetching from Gitea.
+- GitHub runs the workflows in `.github/workflows`, Gitea only those in `.gitea/workflows`. **Change both together.** The ones for Gitea have the same names and do the same, but use no actions (`uses:`), because those would come from GitHub. There is none for the documentation, since Gitea has no Pages.
+- The APK of a tag is attached to a Gitea release, that of a manual run is put into Gitea's packages (`notes-android`). `android.yml` needs the secrets [below](#android-releases) on Gitea too. The app looks for updates on GitHub, whichever of the two built it.
+- On Gitea the image is `<Gitea's host>/pegoth/notes`, with the same tags. `LogWrapper` comes from Gitea's own packages there (`NUGET_SOURCE` in the `Dockerfile`).
+- Gitea needs the secret `PACKAGE_TOKEN`, a Gitea token that can read and write packages, because a workflow's own token can only read them. It is set once for the whole account.
 
 ## Docker image
 

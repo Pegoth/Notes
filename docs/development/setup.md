@@ -30,6 +30,7 @@ How to set up and run Notes for development. [Architecture](../architecture/over
 | `Notes.slnx` | Every .NET project, `Notes.Droid` included (the .NET MAUI extension debugs only projects of the loaded solution). CI tests `Notes.API.Tests` alone, and the VS Code `build` task builds `Notes.Aspire`, so neither needs the Android workload. |
 | `Dockerfile` | The production image: the API plus the web app. |
 | `.github/workflows/` | `build_deploy.yml` (tests and the Docker image), `android.yml` (the signed APK) and `docs.yml` (the documentation site). |
+| `.gitea/workflows/` | The first two again, for Gitea (see [Releases](releases.md#github-and-gitea)). |
 | `docs/` | The documentation, and the site made from it (see [Documentation](documentation.md)). |
 | `plans/` | The plans of features that are being worked on. The folder exists only while there is one. |
 | `.vscode/` | Launch configurations and tasks for the stack and the Android app. |

@@ -1,0 +1,116 @@
+name: Create and publish a Docker image
+# The Gitea version of .github/workflows/build_deploy.yml: change both together. Gitea runs only the workflows in this folder.
+# There are no actions ("uses:") in it, because Gitea would download them from GitHub, which this has to work without.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+jobs:
+  test-server:
+    runs-on: ubuntu-latest
+    container: mcr.microsoft.com/dotnet/sdk:11.0
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: Basic $(printf "x-access-token:%s" "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Add the LogWrapper packages
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          dotnet nuget add source "$GITHUB_SERVER_URL/api/packages/$GITHUB_REPOSITORY_OWNER/nuget/index.json"
+          -n Pegoth -u "$GITHUB_ACTOR" -p "$TOKEN" --store-password-in-clear-text
+      - name: Test server
+        run: dotnet test Notes.API.Tests/Notes.API.Tests.csproj
+  test-client:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: Basic $(printf "x-access-token:%s" "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Setup bun
+        run: npm install -g bun
+      - name: Install client packages
+        working-directory: Notes.Client
+        run: bun install --frozen-lockfile
+      - name: Lint client
+        working-directory: Notes.Client
+        run: bun run lint
+      - name: Type-check client
+        working-directory: Notes.Client
+        run: bun run type-check
+      - name: Test client
+        working-directory: Notes.Client
+        run: bun run test
+  build-and-push-image:
+    needs: [test-server, test-client]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout repository
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: Basic $(printf "x-access-token:%s" "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - name: Work out the image and its tags
+        run: |
+          echo "REGISTRY=${GITHUB_SERVER_URL#https://}" >> "$GITHUB_ENV"
+          echo "IMAGE=${GITHUB_SERVER_URL#https://}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "TAGS=${GITHUB_REF_NAME#v} latest" >> "$GITHUB_ENV"
+          else
+            echo "TAGS=${GITHUB_REF_NAME//\//-}" >> "$GITHUB_ENV"
+          fi
+      # On the host network (the runner's own Docker), because a build has a DNS server of its own otherwise, which may not know Gitea
+      - name: Build Docker image
+        env:
+          NUGET_PASS: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker build --pull --network host -t "$IMAGE:build-$GITHUB_RUN_ID" \
+            --build-arg NUGET_USER="$GITHUB_ACTOR" \
+            --build-arg NUGET_SOURCE="$GITHUB_SERVER_URL/api/packages/$GITHUB_REPOSITORY_OWNER/nuget/index.json" \
+            --secret id=nuget_pass,env=NUGET_PASS \
+            --label org.opencontainers.image.source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.revision="$GITHUB_SHA" \
+            --label org.opencontainers.image.version="${TAGS%% *}" \
+            .
+      # The workflow's own token can only read packages
+      - name: Push Docker image
+        env:
+          PACKAGE_TOKEN: ${{ secrets.PACKAGE_TOKEN }}
+        run: |
+          if [ -z "$PACKAGE_TOKEN" ]; then
+            echo "::error::The PACKAGE_TOKEN secret is missing: a Gitea token that can write packages."
+            exit 1
+          fi
+          echo "$PACKAGE_TOKEN" | docker login "$REGISTRY" -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+          for tag in $TAGS; do
+            docker tag "$IMAGE:build-$GITHUB_RUN_ID" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+      # The runner keeps its images, unlike GitHub's
+      - name: Remove the local images
+        if: always()
+        run: |
+          for tag in $TAGS "build-$GITHUB_RUN_ID"; do
+            docker rmi "$IMAGE:$tag" || true
+          done

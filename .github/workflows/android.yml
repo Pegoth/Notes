@@ -25,6 +25,9 @@ jobs:
             echo "::error::'$version' isn't a version like 1.2.0 (from the android-v tag, or ApplicationDisplayVersion in Notes.Droid.csproj)."
             exit 1
           fi
+          # The version code comes from the version, because GitHub and Gitea count their runs apart, and Android refuses a lower one
+          IFS=. read -r major minor patch _ <<< "$version"
+          echo "code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#${patch:-0}))" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Setup .NET
@@ -69,7 +72,7 @@ jobs:
             args+=("-p:NotesServerUrl=$NOTES_SERVER_URL")
           fi
           dotnet publish Notes.Droid/Notes.Droid.csproj -c Release -f net11.0-android -o "$RUNNER_TEMP/apk" \
-            -p:ApplicationVersion=${{ github.run_number }} \
+            -p:ApplicationVersion=${{ steps.version.outputs.code }} \
             -p:ApplicationDisplayVersion="$APP_VERSION" \
             -p:AndroidSdkDirectory="$ANDROID_HOME" \
             -p:AndroidKeyStore=true \
