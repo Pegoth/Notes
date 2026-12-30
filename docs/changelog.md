@@ -6,8 +6,10 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
-- **Added (Android app):** the widgets draw tables with borders, the background of the headers, stripes and really merged cells, as wide as in the web app. Until now a table was only text whose columns were lined up. Long texts wrap in tables with the option `wrap`, and are cut in the others.
-- **Added (Android app):** a tap on a table's cell with a link opens it, when the cell shows all of it.
+## Android app 1.11.2 (2026-12-30)
+
+- **Added:** the widgets draw tables with borders, the background of the headers, stripes and really merged cells, as wide as in the web app. Until now a table was only text whose columns were lined up. Long texts wrap in tables with the option `wrap`, and are cut in the others.
+- **Added:** a tap on a table's cell with a link opens it, when the cell shows all of it.
 
 ## 1.25.1: server and web app (2026-12-29)
 
