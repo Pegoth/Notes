@@ -6,6 +6,9 @@ Changes that aren't released yet are listed under Unreleased; a release turns th
 
 ## Unreleased
 
+- **Added (Android app):** the widgets draw tables with borders, the background of the headers, stripes and really merged cells, as wide as in the web app. Until now a table was only text whose columns were lined up. Long texts wrap in tables with the option `wrap`, and are cut in the others.
+- **Added (Android app):** a tap on a table's cell with a link opens it, when the cell shows all of it.
+
 ## 1.25.1: server and web app (2026-12-29)
 
 - **Added: a header column in tables.** Two pipes after the first cell of the first row (`a || b | c`) make the first column a header, with or without a header row. The bar above the table has a button for it, and `sum(left)` leaves the column out.

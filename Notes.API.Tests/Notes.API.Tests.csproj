@@ -33,6 +33,8 @@
         <Compile Include="..\Notes.Droid\Formatting\Calc.cs" Link="Droid\Calc.cs" />
         <Compile Include="..\Notes.Droid\Formatting\LinkHost.cs" Link="Droid\LinkHost.cs" />
         <Compile Include="..\Notes.Droid\Formatting\TableFormat.cs" Link="Droid\TableFormat.cs" />
+        <Compile Include="..\Notes.Droid\Formatting\FittedTable.cs" Link="Droid\FittedTable.cs" />
+        <Compile Include="..\Notes.Droid\Formatting\TableMeasure.cs" Link="Droid\TableMeasure.cs" />
         <Compile Include="..\Notes.Droid\Formatting\TableText.cs" Link="Droid\TableText.cs" />
         <None Include="..\Notes.Client\src\utils\textFormat.cases.json" Link="Droid\textFormat.cases.json" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>

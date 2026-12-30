@@ -3,4 +3,9 @@
 <resources>
     <!-- The text of the widgets' notes and lines; WidgetRenderer measures the checklist boxes at this size -->
     <dimen name="widget_text_size">14sp</dimen>
+
+    <!-- The lines of the widgets' tables, and the space around the texts of their cells: WidgetRenderer calculates the widths of the columns with them -->
+    <dimen name="widget_table_line">1dp</dimen>
+    <dimen name="widget_table_cell_horizontal">4dp</dimen>
+    <dimen name="widget_table_cell_vertical">4dp</dimen>
 </resources>

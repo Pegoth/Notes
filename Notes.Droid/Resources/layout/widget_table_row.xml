@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+
+<!-- A row of a table: its cells (widget_table_cell) beside each other. Its background shows in the gaps between them and is the lines of the table, because WidgetRenderer can set a
+     view's background colour, but not the colour of a drawable's line. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+             android:id="@+id/table_root"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content">
+
+    <!-- The box of a checklist entry that starts with the table, beside its first row -->
+    <TextView
+        android:id="@+id/table_box"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:includeFontPadding="false"
+        android:paddingVertical="@dimen/widget_table_cell_vertical"
+        android:textColor="@color/widget_text"
+        android:textSize="@dimen/widget_text_size"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/table_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- A line across the table, above the row -->
+        <FrameLayout
+            android:id="@+id/table_across"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/table_cells"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:baselineAligned="false"
+            android:orientation="horizontal" />
+    </LinearLayout>
+</FrameLayout>

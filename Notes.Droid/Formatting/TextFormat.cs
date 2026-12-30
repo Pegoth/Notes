@@ -73,6 +73,9 @@ public sealed record FormatRun
 
     public FormatTable? Table { get; init; }
 
+    // A table that is drawn with borders, for the widgets: the run is a line of its own, whose text only stands for it
+    public FittedTable? Fitted { get; init; }
+
     // The address the text opens
     public string? Link { get; init; }
 
@@ -124,6 +127,24 @@ public sealed record ResolveTexts(string DecimalSeparator, string GroupSeparator
         => result is {} value
                ? Calc.FormatResult(value, run.Calc!, DecimalSeparator, GroupSeparator)
                : run.Fallback ?? Error;
+
+    /// <summary>
+    ///     A run of a table's cell as the widgets show it.
+    /// </summary>
+    internal FormatRun ShowCell(FormatRun run, Dictionary<FormatRun, double?> results, bool isHeader)
+        => run with
+        {
+            Text = (run.Calc is not null
+                        ? ShowResult(run, results[run])
+                        : TextFormat.ShowText(run, this)).Replace('\t', ' '),
+            Bold = run.Bold || isHeader,
+            Calc = null,
+            Fallback = null,
+            Tick = null,
+            Link = run.Mismatch
+                       ? null
+                       : run.Link
+        };
 }
 
 /// <summary>
@@ -146,6 +167,11 @@ public static partial class TextFormat
     ///     Superscripts and subscripts are drawn this much smaller than the text around them.
     /// </summary>
     public const float ScriptSize = 0.75f;
+
+    /// <summary>
+    ///     The text of a table that is drawn with borders (the object replacement character).
+    /// </summary>
+    public const char TableMark = '\uFFFC';
 
     private static readonly Dictionary<string, Command> Commands = new(StringComparer.Ordinal)
     {
@@ -515,7 +541,14 @@ public static partial class TextFormat
     /// </summary>
     /// <param name="values">The values of the note's variables by name, in lower case.</param>
     /// <param name="room">The room the tables have; null when it doesn't matter.</param>
-    public static List<FormatRun> Resolve(IEnumerable<FormatRun> runs, IReadOnlyDictionary<string, double> values, ResolveTexts texts, LineRoom? room = null)
+    public static List<FormatRun> Resolve
+    (
+        IEnumerable<FormatRun>              runs,
+        IReadOnlyDictionary<string, double> values,
+        ResolveTexts                        texts,
+        LineRoom?                           room = null,
+        Func<FormatTable, FittedTable?>?    fit  = null
+    )
     {
         var resolved = new List<FormatRun>();
 
@@ -531,7 +564,16 @@ public static partial class TextFormat
 
             if (run.Table is {} table)
             {
-                resolved.AddRange(TableText.Draw(table, values, texts, room ?? LineRoom.Unlimited));
+                if (fit?.Invoke(table) is {} fitted)
+                    resolved.Add(new()
+                    {
+                        Text   = TableMark.ToString(),
+                        Table  = table,
+                        Fitted = fitted
+                    });
+                else
+                    resolved.AddRange(TableText.Draw(table, values, texts, room ?? LineRoom.Unlimited));
+
                 dropLineBreak = false;
                 continue;
             }
